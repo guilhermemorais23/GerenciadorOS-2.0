@@ -33,16 +33,16 @@ export default function OrderDetailsPage(){
     </Panel>
     <Panel>
      <div className="detail-panel-title"><h2>Fotos do atendimento</h2><button className="detail-action">Ver todas <ArrowLeft size={13}/></button></div>
-     <div className="detail-photo-placeholder"><div><Camera size={22}/><b>Fotos antes e depois</b><small>Nenhuma foto adicionada ainda</small></div><button className="btn-secondary">Adicionar fotos</button></div>
+     <div className="detail-photo-placeholder"><div><Camera size={22}/><b>Fotos antes e depois</b><small>Nenhuma foto adicionada ainda</small></div><button className="btn-secondary" disabled title="Upload de arquivos será habilitado na integração">Adicionar fotos · indisponível</button></div>
     </Panel>
     <Panel>
-     <div className="detail-panel-title"><h2>Materiais e peças</h2><button className="detail-action">Adicionar item</button></div>
+     <div className="detail-panel-title"><h2>Materiais e peças</h2><button className="detail-action" disabled title="Registro de materiais será habilitado com o backend">Adicionar item · indisponível</button></div>
      <div className="detail-empty"><Package size={18}/> Nenhum material registrado nesta OS.</div>
     </Panel>
    </section>
    <aside className="detail-side">
     <Panel><div className="detail-panel-title"><h2>Responsável</h2></div><div className="detail-person"><div className="detail-avatar">CS</div><div><b>Carlos Silva</b><small>Técnico · Climatização</small></div></div><div className="detail-contact"><Phone size={15}/> (83) 98888-1234</div><div className="detail-contact"><CalendarClock size={15}/> Hoje · 14:00</div></Panel>
-    <Panel><div className="detail-panel-title"><h2>Cliente</h2></div><div className="detail-person"><div className="detail-avatar client-avatar">HS</div><div><b>Hospital São Lucas</b><small>Cliente corporativo</small></div></div><div className="detail-contact"><MapPin size={15}/> Av. Epitácio Pessoa, 1200 · João Pessoa</div><button className="detail-action full">Abrir cadastro do cliente</button></Panel>
+    <Panel><div className="detail-panel-title"><h2>Cliente</h2></div><div className="detail-person"><div className="detail-avatar client-avatar">HS</div><div><b>Hospital São Lucas</b><small>Cliente corporativo</small></div></div><div className="detail-contact"><MapPin size={15}/> Av. Epitácio Pessoa, 1200 · João Pessoa</div><button className="detail-action full" disabled title="Navegação para cadastro do cliente será vinculada quando os dados estiverem conectados">Cadastro do cliente · indisponível</button></Panel>
     <Panel><div className="detail-panel-title"><h2>Histórico</h2></div><div className="detail-timeline">{steps.map((s,i)=><div className="timeline-item" key={s.title}><div className={s.done?"timeline-marker done":"timeline-marker"}>{s.done&&<CheckCircle2 size={12}/>}</div><div><b>{s.title}</b><small>{s.description}</small><span>{s.time}</span></div></div>)}</div></Panel>
    </aside>
   </div>
