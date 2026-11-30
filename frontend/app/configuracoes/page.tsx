@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Settings, Building2, ClipboardList, Bell, ShieldCheck, Save, UploadCloud, CheckCircle2, ArrowLeft } from "lucide-react";
+import { Building2, ClipboardList, Bell, ShieldCheck, Save, UploadCloud, CheckCircle2 } from "lucide-react";
 
 const initial = { name:"TechManutenção", trade:"Assistência técnica", cnpj:"12.345.678/0001-90", phone:"(83) 3333-0000", email:"contato@techmanutencao.com.br", website:"", zip:"58000-000", street:"Av. Empresarial", number:"100", city:"João Pessoa", state:"PB", defaultPriority:"Média", defaultStatus:"Aguardando triagem", prefix:"OS", nextNumber:"01483", slaHours:"48", notifyEmail:true, notifyOverdue:true, notifyNewOS:false };
 export default function ConfiguracoesPage(){
