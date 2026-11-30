@@ -46,3 +46,5 @@
 .agenda-month-weekdays span{padding:5px 0;}
 .agenda-month-day{min-width:0;}
 @media(max-width:600px){.agenda-month-weekdays{gap:4px;font-size:9px;}}
+
+.os-not-found{max-width:700px;margin:20px auto;display:flex;flex-direction:column;gap:10px;align-items:flex-start}.os-not-found h1{font-size:19px;margin:0}.os-not-found p{color:#91a3b9;line-height:1.6;margin:0 0 8px}
