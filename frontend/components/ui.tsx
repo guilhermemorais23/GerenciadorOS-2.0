@@ -67,17 +67,17 @@ export function Panel({
   children,
   action,
 }: {
-  title: string;
+  title?: string;
   subtitle?: string;
   children: ReactNode;
   action?: ReactNode;
 }) {
   return (
     <section className="panel">
-      <div className="panel-header">
-        <div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
+      {(title || subtitle || action) && <div className="panel-header">
+        <div>{title && <h2>{title}</h2>}{subtitle && <p>{subtitle}</p>}</div>
         {action}
-      </div>
+      </div>}
       {children}
     </section>
   );
