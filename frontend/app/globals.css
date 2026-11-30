@@ -41,3 +41,8 @@
 .agenda-day-selector button.selected{background:#154dba;color:white;border-color:#2b77ed}
 @media(max-width:900px){.content-wrap{padding:20px 16px}.topbar{padding:0 16px}.overview-grid,.lower-grid{grid-template-columns:1fr}.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.page-heading{align-items:flex-start;flex-direction:column}.heading-actions{flex-wrap:wrap}}
 @media(max-width:600px){.sidebar{width:68px}.sidebar .nav-label,.sidebar .brand-text,.sidebar .company-switch{display:none}.sidebar .nav-item{justify-content:center;padding:10px 6px}.topbar{height:auto;min-height:62px;padding:10px}.topbar .searchbox{width:100%}.user-chip>div:nth-child(2),.user-chip>svg{display:none}.user-chip{padding-left:8px}.metric-grid{grid-template-columns:1fr 1fr;gap:8px}.metric-card{padding:12px;min-height:100px;gap:8px}.metric-content strong{font-size:22px}.heading-actions{width:100%}.heading-actions button{flex:1;justify-content:center}.agenda-month-grid{gap:4px}.agenda-month-day{min-height:58px;padding:6px;font-size:11px}.agenda-month-day small{font-size:8px}.agenda-calendar-scroll{overflow-x:auto}.agenda-calendar{min-width:650px}}
+
+.agenda-month-weekdays{grid-column:1/-1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;color:#8ca1ba;font-size:10px;text-align:center;padding:2px 0 5px;}
+.agenda-month-weekdays span{padding:5px 0;}
+.agenda-month-day{min-width:0;}
+@media(max-width:600px){.agenda-month-weekdays{gap:4px;font-size:9px;}}
