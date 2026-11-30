@@ -15,6 +15,7 @@ export default function OrderDetailsPage(){
  const params=useParams<{id:string}>();
  const orderId=String(params.id ?? "01482").replace(/^OS-/, "").padStart(5,"0");
  const [status,setStatus]=useState("Em andamento");
+ if(orderId!=="01482") return <main className="os-page"><div className="detail-back"><button onClick={()=>window.location.href="/os"}><ArrowLeft size={16}/> Voltar para ordens</button></div><section className="panel os-not-found"><h1>OS-{orderId} não encontrada</h1><p>Esta demonstração possui detalhes completos apenas para a OS-01482. Não exibiremos os dados de outra ordem como se fossem desta.</p><SecondaryButton onClick={()=>window.location.href="/os"}>Ver lista de ordens</SecondaryButton></section></main>;
  return <main className="os-page">
   <div className="detail-back"><button onClick={()=>window.location.href="/os"}><ArrowLeft size={16}/> Voltar para ordens</button></div>
   <PageHeader eyebrow={`ORDEM DE SERVIÇO · OS-${orderId}`} title="Manutenção preventiva de AC" description="Hospital São Lucas · Unidade Centro" actions={<><SecondaryButton onClick={()=>window.location.href="/os"}><MoreHorizontal size={16}/> Ações</SecondaryButton><PrimaryButton onClick={()=>setStatus(s=>s==="Em andamento"?"Concluída":"Em andamento")}> {status==="Em andamento"?"Concluir OS":"Reabrir OS"}</PrimaryButton></>}/>
