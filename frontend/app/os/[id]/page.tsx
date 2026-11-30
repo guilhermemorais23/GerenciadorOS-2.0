@@ -1,4 +1,6 @@
 "use client";
+import { useParams } from "next/navigation";
+import { useState } from "react";
 import { ArrowLeft, CalendarClock, CheckCircle2, ClipboardCheck, FileText, MapPin, Phone, UserRound, Wrench, Camera, Package, Clock3, MoreHorizontal } from "lucide-react";
 import { PageHeader, PrimaryButton, SecondaryButton, StatusBadge, Panel } from "@/components/ui";
 
@@ -10,10 +12,13 @@ const steps=[
  {title:"Finalização",description:"Checklist, fotos e confirmação do cliente",time:"Pendente",done:false},
 ];
 export default function OrderDetailsPage(){
+ const params=useParams<{id:string}>();
+ const orderId=String(params.id ?? "01482").replace(/^OS-/, "").padStart(5,"0");
+ const [status,setStatus]=useState("Em andamento");
  return <main className="os-page">
   <div className="detail-back"><button onClick={()=>window.location.href="/os"}><ArrowLeft size={16}/> Voltar para ordens</button></div>
-  <PageHeader eyebrow="ORDEM DE SERVIÇO · OS-01482" title="Manutenção preventiva de AC" description="Hospital São Lucas · Unidade Centro" actions={<><SecondaryButton><MoreHorizontal size={16}/> Ações</SecondaryButton><PrimaryButton>Atualizar status</PrimaryButton></>}/>
-  <div className="detail-status-row"><StatusBadge label="Em andamento"/><span className="priority priority-alta">Prioridade alta</span><span className="detail-muted"><Clock3 size={14}/> Aberta há 2h 18min</span></div>
+  <PageHeader eyebrow={`ORDEM DE SERVIÇO · OS-${orderId}`} title="Manutenção preventiva de AC" description="Hospital São Lucas · Unidade Centro" actions={<><SecondaryButton onClick={()=>window.location.href="/os"}><MoreHorizontal size={16}/> Ações</SecondaryButton><PrimaryButton onClick={()=>setStatus(s=>s==="Em andamento"?"Concluída":"Em andamento")}> {status==="Em andamento"?"Concluir OS":"Reabrir OS"}</PrimaryButton></>}/>
+  <div className="detail-status-row"><StatusBadge label={status}/><span className="priority priority-alta">Prioridade alta</span><span className="detail-muted"><Clock3 size={14}/> Aberta há 2h 18min</span></div>
   <div className="detail-grid">
    <section className="detail-main">
     <Panel>
