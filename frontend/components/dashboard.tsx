@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Activity, AlertTriangle, ArrowUpRight, Bell, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Clock3, LayoutDashboard, MapPin, Menu, Search, Settings, Users, Wrench, X, CircleDollarSign, ChartNoAxesCombined, UserRound, BriefcaseBusiness, ChevronRight, Plus, SlidersHorizontal, MoreHorizontal } from "lucide-react";
+import { Activity, AlertTriangle, ArrowUpRight, Bell, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Clock3, LayoutDashboard, MapPin, Menu, Search, Settings, Users, Wrench, CircleDollarSign, ChartNoAxesCombined, UserRound, BriefcaseBusiness, ChevronRight, Plus, MoreHorizontal } from "lucide-react";
 
 const nav = [
   { section: "PRINCIPAL", items: [{label:"Dashboard",icon:LayoutDashboard},{label:"Ordens de Serviço",icon:ClipboardList},{label:"Agenda",icon:CalendarDays},{label:"Atendimentos",icon:Activity}] },
