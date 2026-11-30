@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { CalendarDays, ChevronDown, Download, Filter, Plus, Search, SlidersHorizontal, MoreHorizontal, ClipboardList } from "lucide-react";
+import { Download, Filter, Plus, Search, MoreHorizontal, ClipboardList } from "lucide-react";
 import { StatusBadge, PageHeader, PrimaryButton, SecondaryButton } from "@/components/ui";
 
 type Order = { code:string; client:string; service:string; technician:string; date:string; status:string; priority:string };
