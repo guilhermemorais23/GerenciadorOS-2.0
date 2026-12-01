@@ -2,7 +2,11 @@ import Fastify, { type FastifyInstance } from "fastify";
 import type { AppConfig } from "./config/env.js";
 import type { PrismaClient } from "./database.js";
 import { registerErrorHandler } from "./errors/error-handler.js";
+import { authRoutes } from "./modules/auth/auth.routes.js";
+import { AuthService } from "./modules/auth/auth.service.js";
 import { healthRoutes } from "./modules/health/health.routes.js";
+import { usersRoutes } from "./modules/users/users.routes.js";
+import { registerAuth, registerOriginCheck } from "./plugins/auth.js";
 import { registerCors } from "./plugins/cors.js";
 import { registerSecurity } from "./plugins/security.js";
 
@@ -42,11 +46,23 @@ export async function buildApp({ config, prisma }: BuildAppOptions): Promise<Fas
     rateLimitWindow: config.RATE_LIMIT_WINDOW,
   });
   await registerCors(app, config.CORS_ORIGINS);
+  registerOriginCheck(app, config.CORS_ORIGINS);
+
+  // Sessão: cada requisição com cookie válido ganha request.auth (usuário + empresa).
+  const authService = new AuthService(prisma, config.SESSION_TTL_HOURS);
+  await registerAuth(app, authService);
 
   await app.register(healthRoutes, { prisma });
 
-  // Rotas de negócio entram aqui, sob o prefixo versionado, a partir da Fase B:
-  // await app.register(customersRoutes, { prefix: "/api/v1/customers", prisma });
+  // API versionada. Rotas de negócio usam requirePermission() e filtram SEMPRE por
+  // request.auth.organizationId — nunca por um organizationId vindo do cliente.
+  await app.register(authRoutes, {
+    prefix: "/api/v1/auth",
+    authService,
+    cookie: { secure: config.COOKIE_SECURE },
+    loginRateLimit: { max: config.LOGIN_RATE_LIMIT_MAX, timeWindow: "15 minutes" },
+  });
+  await app.register(usersRoutes, { prefix: "/api/v1/users", prisma });
 
   return app;
 }

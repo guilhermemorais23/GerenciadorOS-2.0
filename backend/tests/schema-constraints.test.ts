@@ -10,7 +10,7 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
-describe("regras de unicidade por empresa (multiempresa)", () => {
+describe("regras de unicidade (multiempresa)", () => {
   it("mesmo CNPJ pode existir em empresas diferentes, mas não repetido na mesma", async () => {
     const a = await createTestOrganization(prisma, "A");
     const b = await createTestOrganization(prisma, "B");
@@ -33,7 +33,7 @@ describe("regras de unicidade por empresa (multiempresa)", () => {
     expect(await prisma.customer.count({ where: { organizationId: org.id } })).toBe(2);
   });
 
-  it("e-mail de usuário é único dentro da empresa", async () => {
+  it("e-mail de usuário é único no sistema todo (login identifica a empresa pelo e-mail)", async () => {
     const a = await createTestOrganization(prisma, "A");
     const b = await createTestOrganization(prisma, "B");
     const user = (organizationId: string) => ({
@@ -43,7 +43,7 @@ describe("regras de unicidade por empresa (multiempresa)", () => {
       role: "ADMIN",
     });
     await prisma.user.create({ data: user(a.id) });
-    await expect(prisma.user.create({ data: user(b.id) })).resolves.toBeTruthy();
+    await expect(prisma.user.create({ data: user(b.id) })).rejects.toThrow();
     await expect(prisma.user.create({ data: user(a.id) })).rejects.toThrow();
   });
 

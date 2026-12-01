@@ -1,18 +1,49 @@
 // Seed de DESENVOLVIMENTO — dados 100% fictícios, apenas para demonstração local.
 // Rodar:  npm run db:seed
-// É idempotente: se a empresa demo já existir, não faz nada.
+// É idempotente: se a empresa demo já existir, só garante que o admin demo tenha senha.
 import "dotenv/config";
-import { createPrismaClient } from "../src/database.js";
+import { randomBytes } from "node:crypto";
+import { createPrismaClient, type PrismaClient } from "../src/database.js";
+import { hashPassword, PASSWORD_MIN_LENGTH } from "../src/modules/auth/password.js";
 import { nextWorkOrderNumber } from "../src/modules/work-orders/work-order-number.js";
 
 const DEMO_SLUG = "demo-techmanutencao";
+const DEMO_ADMIN_EMAIL = "admin@demo.local";
+
+/**
+ * Garante que o admin demo tenha senha. Usa SEED_ADMIN_PASSWORD do .env; se vazio,
+ * gera uma senha aleatória e mostra UMA vez no terminal. Nenhuma senha fica no código.
+ */
+async function ensureDemoAdminPassword(prisma: PrismaClient) {
+  const admin = await prisma.user.findUnique({ where: { email: DEMO_ADMIN_EMAIL } });
+  if (!admin || admin.passwordHash) return;
+
+  const fromEnv = process.env.SEED_ADMIN_PASSWORD?.trim();
+  if (fromEnv && fromEnv.length < PASSWORD_MIN_LENGTH) {
+    throw new Error(
+      `SEED_ADMIN_PASSWORD precisa ter pelo menos ${PASSWORD_MIN_LENGTH} caracteres.`,
+    );
+  }
+  const password = fromEnv || randomBytes(12).toString("base64url");
+  await prisma.user.update({
+    where: { id: admin.id },
+    data: { passwordHash: await hashPassword(password) },
+  });
+  console.log(`Seed: login demo -> e-mail: ${DEMO_ADMIN_EMAIL}`);
+  console.log(
+    fromEnv
+      ? "Seed: senha definida a partir de SEED_ADMIN_PASSWORD (.env)."
+      : `Seed: senha gerada (anote, não será mostrada de novo): ${password}`,
+  );
+}
 
 async function main() {
   const prisma = createPrismaClient(process.env.DATABASE_URL ?? "file:./prisma/dev.db");
   try {
     const existing = await prisma.organization.findUnique({ where: { slug: DEMO_SLUG } });
     if (existing) {
-      console.log(`Seed: empresa demo já existe (${existing.name}). Nada a fazer.`);
+      console.log(`Seed: empresa demo já existe (${existing.name}).`);
+      await ensureDemoAdminPassword(prisma);
       return;
     }
 
@@ -24,7 +55,7 @@ async function main() {
       data: {
         organizationId: org.id,
         name: "Administrador Demo",
-        email: "admin@demo.local",
+        email: DEMO_ADMIN_EMAIL,
         role: "OWNER",
       },
     });
@@ -102,6 +133,7 @@ async function main() {
     }
 
     console.log(`Seed: empresa demo criada (${org.name}) com clientes, técnicos, serviços e OS.`);
+    await ensureDemoAdminPassword(prisma);
   } finally {
     await prisma.$disconnect();
   }

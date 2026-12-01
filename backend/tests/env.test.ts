@@ -27,6 +27,15 @@ describe("configuração de ambiente", () => {
     expect(() => loadConfig({ ...base, CORS_ORIGINS: "*" })).toThrow(/CORS_ORIGINS/);
   });
 
+  it("cookie seguro: desligado em dev, ligado em produção e obrigatório lá", () => {
+    expect(loadConfig(base).COOKIE_SECURE).toBe(false);
+    expect(loadConfig({ ...base, NODE_ENV: "production" }).COOKIE_SECURE).toBe(true);
+    expect(() => loadConfig({ ...base, NODE_ENV: "production", COOKIE_SECURE: "false" })).toThrow(
+      /COOKIE_SECURE/,
+    );
+    expect(loadConfig(base).SESSION_TTL_HOURS).toBe(168);
+  });
+
   it("resolve o caminho do SQLite a partir da pasta backend/, não do diretório atual", () => {
     const resolved = resolveSqliteUrl("file:./prisma/dev.db");
     expect(resolved).toMatch(/^file:/);

@@ -33,3 +33,37 @@ export async function createTestOrganization(prisma: PrismaClient, name = "Empre
     data: { name, slug: `teste-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` },
   });
 }
+
+export const TEST_PASSWORD = "senha-de-teste-123";
+
+/** Cria usuário com senha (hash real Argon2id) numa empresa. */
+export async function createTestUser(
+  prisma: PrismaClient,
+  organizationId: string,
+  data: { role?: string; email?: string; name?: string; password?: string | null } = {},
+) {
+  const { hashPassword } = await import("../src/modules/auth/password.js");
+  const password = data.password === undefined ? TEST_PASSWORD : data.password;
+  return prisma.user.create({
+    data: {
+      organizationId,
+      name: data.name ?? "Usuário Teste",
+      email: data.email ?? `user-${Math.random().toString(36).slice(2, 10)}@teste.local`,
+      role: data.role ?? "ADMIN",
+      passwordHash: password === null ? null : await hashPassword(password),
+    },
+  });
+}
+
+/** Faz login e devolve o cabeçalho Cookie pronto para as próximas requisições. */
+export async function loginAs(app: FastifyInstance, email: string, password = TEST_PASSWORD) {
+  const res = await app.inject({
+    method: "POST",
+    url: "/api/v1/auth/login",
+    payload: { email, password },
+  });
+  if (res.statusCode !== 200) throw new Error(`login falhou: ${res.statusCode} ${res.body}`);
+  const cookie = res.cookies.find((c) => c.name === "gos_session");
+  if (!cookie) throw new Error("login não retornou cookie de sessão");
+  return { cookie: `gos_session=${cookie.value}`, token: cookie.value, response: res };
+}

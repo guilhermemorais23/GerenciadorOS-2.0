@@ -47,18 +47,41 @@ model User {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
   name  String
-  email String
+  // Único no sistema inteiro: o login identifica a pessoa (e a empresa dela) só pelo e-mail.
+  // Sempre gravado em minúsculas, sem espaços (ver normalizeEmail).
+  email String @unique
   role  String // OWNER | ADMIN | MANAGER | TECHNICIAN | FINANCE
 
-  // Credenciais e sessões entram na Fase B (autenticação), em migration própria.
+  // Hash Argon2id. Nulo = usuário ainda sem senha definida (não consegue entrar).
+  passwordHash String?
+  lastLoginAt  DateTime?
 
   archivedAt DateTime?
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 
   technician Technician?
+  sessions   Session[]
 
-  @@unique([organizationId, email])
+  @@index([organizationId])
+}
+
+// Sessão de login. O navegador guarda o token em cookie httpOnly; aqui fica só o
+// hash SHA-256 do token — quem ler o banco não consegue usar as sessões.
+// Logout/revogação = apagar a linha.
+model Session {
+  id        String @id @default(cuid())
+  tokenHash String @unique
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  expiresAt  DateTime
+  lastSeenAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 model Customer {

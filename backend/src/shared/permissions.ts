@@ -1,0 +1,50 @@
+import type { UserRole } from "./constants.js";
+
+/**
+ * Permissões do sistema. As rotas exigem PERMISSÕES (não papéis), assim mudar o que
+ * cada papel pode fazer é editar só a tabela abaixo.
+ *
+ * Conjunto INICIAL — validar com o produto antes de liberar para clientes.
+ */
+export const PERMISSIONS = [
+  "users:read",
+  "users:manage",
+  "customers:read",
+  "customers:write",
+  "technicians:read",
+  "technicians:write",
+  "services:read",
+  "services:write",
+  "work-orders:read",
+  "work-orders:write",
+  "work-orders:assign",
+  "finance:read",
+  "finance:write",
+  "settings:manage",
+] as const;
+export type Permission = (typeof PERMISSIONS)[number];
+
+const all = [...PERMISSIONS];
+
+export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
+  // Dono da conta: tudo.
+  OWNER: all,
+  // Administrador: tudo (no futuro, sem cobrança/encerramento da conta).
+  ADMIN: all,
+  // Gestor da operação: cadastros, OS e equipe; sem gestão de usuários, configurações
+  // e lançamentos financeiros.
+  MANAGER: all.filter((p) => !["users:manage", "settings:manage", "finance:write"].includes(p)),
+  // Técnico de campo: consulta cadastros e atualiza OS. A restrição "apenas OS atribuídas
+  // a ele" será aplicada no módulo de OS (Fase D).
+  TECHNICIAN: ["customers:read", "services:read", "work-orders:read", "work-orders:write"],
+  // Financeiro: consulta operação e gerencia o financeiro.
+  FINANCE: ["customers:read", "services:read", "work-orders:read", "finance:read", "finance:write"],
+};
+
+export function permissionsFor(role: string): readonly Permission[] {
+  return ROLE_PERMISSIONS[role as UserRole] ?? [];
+}
+
+export function hasPermission(role: string, permission: Permission): boolean {
+  return permissionsFor(role).includes(permission);
+}
