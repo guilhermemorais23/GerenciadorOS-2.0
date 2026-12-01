@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+# Prisma Client gerado (recriado por "npm run db:generate" / postinstall)
+src/generated/
+# Bancos SQLite locais e arquivos auxiliares
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+# Variáveis de ambiente locais (use .env.example como modelo)
+.env
+.env.*
+!.env.example

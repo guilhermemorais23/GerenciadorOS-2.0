@@ -1,0 +1,167 @@
+// Modelo de dados inicial do Gerenciador OS 2.0 (Fase A).
+//
+// Convenções:
+// - IDs: cuid() em texto — não revelam quantidade de registros e funcionam bem no SQLite.
+// - Todo registro de negócio tem organizationId (isolamento multiempresa). As consultas
+//   SEMPRE filtram pela organização da sessão — nunca pelo valor enviado pelo frontend.
+// - Dinheiro em centavos (Int): o SQLite não tem DECIMAL de verdade, e inteiro evita
+//   erros de arredondamento (R$ 10,90 = 1090).
+// - Status/prioridade/papéis são String validadas pela aplicação (src/shared/constants.ts),
+//   para manter uma única fonte de verdade compartilhada com as validações Zod.
+// - archivedAt: "arquivar" em vez de apagar, preservando o histórico das OS.
+// - Relações usam onDelete: Restrict — apagar algo em uso é bloqueado pelo banco.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model Organization {
+  id   String @id @default(cuid())
+  name String
+  slug String @unique
+
+  // Último número de OS emitido nesta empresa. Incrementado dentro de uma transação
+  // (ver src/modules/work-orders/work-order-number.ts) — cada empresa tem sua sequência.
+  workOrderSeq Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users       User[]
+  customers   Customer[]
+  technicians Technician[]
+  services    Service[]
+  workOrders  WorkOrder[]
+}
+
+model User {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  name  String
+  email String
+  role  String // OWNER | ADMIN | MANAGER | TECHNICIAN | FINANCE
+
+  // Credenciais e sessões entram na Fase B (autenticação), em migration própria.
+
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  technician Technician?
+
+  @@unique([organizationId, email])
+}
+
+model Customer {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  type     String // COMPANY | PERSON
+  name     String
+  document String? // CNPJ ou CPF, somente dígitos
+  email    String?
+  phone    String?
+  city     String?
+  address  String?
+  notes    String?
+
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  workOrders WorkOrder[]
+
+  @@unique([organizationId, document])
+  @@index([organizationId, name])
+}
+
+// Técnico = perfil operacional (especialidade, contato de campo).
+// Pode existir sem login (técnico terceirizado, por exemplo); quando tiver acesso ao
+// sistema, aponta para um User pelo userId — sem duplicar nome/e-mail de acesso.
+model Technician {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  userId String? @unique
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  name      String
+  phone     String?
+  email     String?
+  specialty String?
+  city      String?
+  notes     String?
+
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  workOrders WorkOrder[]
+
+  @@index([organizationId, name])
+}
+
+model Service {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  name             String
+  description      String?
+  category         String?
+  estimatedMinutes Int?
+  basePriceCents   Int     @default(0)
+
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  workOrders WorkOrder[]
+
+  @@unique([organizationId, name])
+}
+
+model WorkOrder {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  // Número exibido ao usuário (OS-00001), sequencial por empresa.
+  number Int
+
+  customerId   String
+  customer     Customer    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  serviceId    String?
+  service      Service?    @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  technicianId String?
+  technician   Technician? @relation(fields: [technicianId], references: [id], onDelete: Restrict)
+
+  title       String
+  description String?
+  priority    String // LOW | MEDIUM | HIGH | URGENT
+  status      String // OPEN | SCHEDULED | IN_PROGRESS | WAITING | COMPLETED | CANCELED
+  address     String?
+
+  scheduledStart DateTime?
+  scheduledEnd   DateTime?
+  completedAt    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organizationId, number])
+  @@index([organizationId, status])
+  @@index([organizationId, technicianId, scheduledStart])
+  @@index([customerId])
+}
