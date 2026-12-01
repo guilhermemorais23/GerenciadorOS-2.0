@@ -6,10 +6,11 @@ Produto SaaS de gestão de ordens de serviço (OS), pensado para atender múltip
 Evoluir a versão atual do Gerenciador OS para um produto comercial reutilizável: experiência administrativa para gestores e experiência mobile-first para técnicos, com configuração por empresa.
 
 ## Status
-**Fase A — Base local concluída**
+**Fase B — Autenticação concluída**
 
 - Frontend: todas as telas com layout global (menu lateral, barra superior, botão Voltar). As telas ainda usam **dados de demonstração**.
-- Backend: API Fastify + Prisma + SQLite local, com health check, tratamento de erros, segurança básica e testes. Ainda **sem autenticação e sem rotas de negócio** (Fase B em diante).
+- Backend: API Fastify + Prisma + SQLite local, com login, sessões, papéis/permissões e isolamento entre empresas. Ainda **sem rotas de cadastro** (Fase C em diante).
+- O sistema exige login. O `npm run db:seed` mostra o usuário demo e a senha.
 
 ## Rodar localmente
 
@@ -21,12 +22,13 @@ cd backend
 npm install
 cp .env.example .env
 npm run db:migrate
-npm run db:seed        # opcional: dados fictícios
+npm run db:seed        # dados fictícios + login demo (mostra a senha)
 npm run dev
 
 # Terminal 2 — Frontend (http://localhost:6001)
 cd frontend
 npm install
+cp .env.example .env.local
 npm run dev
 ```
 

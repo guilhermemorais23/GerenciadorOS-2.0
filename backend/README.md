@@ -1,7 +1,7 @@
 # Backend — Gerenciador OS 2.0
 
-API HTTP do Gerenciador OS 2.0. **Fase A:** base local com SQLite, sem autenticação e sem
-rotas de negócio ainda — apenas a fundação (configuração, banco, erros, segurança, testes).
+API HTTP do Gerenciador OS 2.0. **Fase B:** base local com SQLite + autenticação, sessões,
+papéis/permissões e isolamento entre empresas. Rotas de cadastro (clientes, técnicos...) vêm na Fase C.
 
 ## Stack
 
@@ -32,6 +32,9 @@ npm run db:migrate          # cria prisma/dev.db e aplica as migrations
 npm run db:seed             # (opcional) dados fictícios de demonstração
 npm run dev                 # API em http://127.0.0.1:3333
 ```
+
+O `db:seed` mostra no terminal o login do usuário demo (`admin@demo.local`) e uma senha
+gerada — ou usa a senha que você colocar em `SEED_ADMIN_PASSWORD` no `.env`.
 
 Teste: `curl http://127.0.0.1:3333/health` → `{"status":"ok","database":"ok",...}`
 
@@ -87,7 +90,10 @@ backend/
     modules/
       health/              GET /health
       work-orders/         numeração sequencial de OS por empresa
-    shared/                constantes de status/papéis e helper de validação
+    modules/auth/          login, logout, /me, senhas e tokens de sessão
+    modules/users/         listagem de usuários da empresa
+    plugins/auth.ts        cookie, request.auth, requireAuth/requirePermission, checagem de Origin
+    shared/                constantes, permissões, paginação e helper de validação
     generated/prisma/      Prisma Client gerado (não commitado)
   tests/                   testes Vitest
 ```
@@ -95,6 +101,49 @@ backend/
 Módulos de negócio (clientes, técnicos, serviços, OS) seguem o padrão
 `<modulo>.routes.ts` (HTTP) → `<modulo>.service.ts` (regras + banco) → `<modulo>.schemas.ts` (Zod)
 e serão registrados em `src/app.ts` sob o prefixo `/api/v1`.
+
+## Autenticação
+
+| Rota                       | O que faz                                                                          |
+| -------------------------- | ---------------------------------------------------------------------------------- |
+| `POST /api/v1/auth/login`  | `{ email, password }` → dados do usuário, empresa e permissões + cookie de sessão  |
+| `POST /api/v1/auth/logout` | Encerra a sessão atual (sempre 204)                                                |
+| `GET /api/v1/auth/me`      | Quem está logado (401 se não houver sessão válida)                                 |
+| `GET /api/v1/users`        | Usuários **da empresa da sessão** (`?page=&pageSize=&search=`); exige `users:read` |
+
+**Como funciona a sessão**
+
+- Senhas: **Argon2id** (`@node-rs/argon2`), parâmetros mínimos da OWASP (19 MiB, t=2, p=1).
+- No login, o servidor cria um token aleatório de 256 bits e envia em cookie `gos_session`
+  **httpOnly** (o JavaScript da página não lê), **SameSite=Lax** e **Secure** em produção.
+- No banco fica só o **hash SHA-256** do token (tabela `Session`). Quem ler o banco não
+  consegue usar as sessões. Logout apaga a linha — a sessão deixa de valer na hora.
+- Validade: `SESSION_TTL_HOURS` (padrão 7 dias). Não há refresh token: a sessão é verificada
+  no servidor a cada requisição, então não precisa.
+- Usuário arquivado perde o acesso imediatamente, mesmo com sessão aberta.
+- Login errado sempre responde `401 INVALID_CREDENTIALS` com a mesma mensagem e o mesmo
+  tempo de resposta — não revela se o e-mail existe. Limite: `LOGIN_RATE_LIMIT_MAX`
+  tentativas por IP a cada 15 minutos.
+- **CSRF:** cookie SameSite=Lax + requisições que alteram dados vindas de outra origem
+  (cabeçalho `Origin` fora de `CORS_ORIGINS`) são recusadas com 403.
+- **Importante em dev:** frontend e API devem usar o mesmo host (`localhost`). Com
+  `127.0.0.1` num lado e `localhost` no outro, o navegador trata como sites diferentes e
+  não envia o cookie.
+
+**Empresa (tenant) e permissões**
+
+- `request.auth` (preenchido pelo servidor a partir do cookie) traz `userId`,
+  `organizationId`, `role` e `permissions`. Rotas de negócio usam **sempre**
+  `request.auth.organizationId` — qualquer `organizationId` enviado pelo cliente é ignorado.
+- Rotas exigem **permissões**, não papéis: `{ preHandler: requirePermission("customers:write") }`.
+- Tabela papel → permissões em `src/shared/permissions.ts` (conjunto inicial, validar com o produto):
+
+| Papel        | Resumo                                                                                      |
+| ------------ | ------------------------------------------------------------------------------------------- |
+| OWNER, ADMIN | Tudo                                                                                        |
+| MANAGER      | Cadastros, OS, equipe e leitura do financeiro; sem usuários/configurações/lançar financeiro |
+| TECHNICIAN   | Ler clientes e serviços; ler e atualizar OS (restrição "só as minhas" na Fase D)            |
+| FINANCE      | Ler clientes, serviços e OS; financeiro completo                                            |
 
 ## Padrões da API
 
@@ -134,8 +183,7 @@ Detalhes nos comentários de `prisma/schema.prisma`.
   incrementada na mesma transação que cria a OS. Testado com 20 criações simultâneas.
 - **Técnico × Usuário:** `Technician` é o perfil operacional e pode existir sem login;
   quando tiver acesso ao sistema, aponta para um `User` via `userId`.
-- **E-mail de usuário:** único dentro de cada empresa (pode ser revisto na Fase B — ver
-  pendências no relatório da Fase A).
+- **E-mail de usuário:** único no sistema todo — o login descobre a empresa pelo e-mail.
 
 ## Observação sobre `npm audit`
 
