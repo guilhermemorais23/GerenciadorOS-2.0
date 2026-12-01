@@ -40,7 +40,7 @@ export default function ConfiguracoesPage() {
   const save = () =>
     alert("Configurações salvas (demonstração). A persistência será conectada ao backend.");
   return (
-    <main className="settings-page">
+    <div className="settings-page">
       <div className="settings-heading">
         <div>
           <div className="settings-eyebrow">ADMINISTRAÇÃO</div>
@@ -260,6 +260,6 @@ export default function ConfiguracoesPage() {
           </div>
         </section>
       </div>
-    </main>
+    </div>
   );
 }

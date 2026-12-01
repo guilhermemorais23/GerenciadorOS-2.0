@@ -1,8 +1,10 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowLeft, Save, UserRound, Wrench, CalendarClock, MapPin } from "lucide-react";
+import { Save, UserRound, Wrench, CalendarClock, MapPin } from "lucide-react";
 import { PageHeader, PrimaryButton, SecondaryButton } from "@/components/ui";
 export default function NewOrder() {
+  const router = useRouter();
   const [client, setClient] = useState("");
   const [summary, setSummary] = useState("");
   const [service, setService] = useState("");
@@ -18,10 +20,7 @@ export default function NewOrder() {
     alert("OS validada! O cadastro será persistido quando a API estiver conectada.");
   };
   return (
-    <main className="os-page">
-      <button className="text-link" onClick={() => (window.location.href = "/os")}>
-        <ArrowLeft size={15} /> Voltar para ordens
-      </button>
+    <div className="os-page">
       <PageHeader
         eyebrow="ABERTURA DE ATENDIMENTO"
         title="Nova Ordem de Serviço"
@@ -92,9 +91,7 @@ export default function NewOrder() {
             </div>
           </div>
           <div className="new-os-actions">
-            <SecondaryButton onClick={() => (window.location.href = "/os")}>
-              Cancelar
-            </SecondaryButton>
+            <SecondaryButton onClick={() => router.push("/os")}>Cancelar</SecondaryButton>
             <PrimaryButton onClick={submit}>
               <Save size={16} /> Salvar OS
             </PrimaryButton>
@@ -133,6 +130,6 @@ export default function NewOrder() {
           </div>
         </aside>
       </div>
-    </main>
+    </div>
   );
 }

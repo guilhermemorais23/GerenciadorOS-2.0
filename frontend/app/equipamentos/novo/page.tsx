@@ -1,8 +1,10 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowLeft, Save } from "lucide-react";
+import { Save } from "lucide-react";
 import { PageHeader, PrimaryButton, SecondaryButton } from "@/components/ui";
 export default function NewEquipmentPage() {
+  const router = useRouter();
   const [name, setName] = useState("");
   const [client, setClient] = useState("");
   const [brand, setBrand] = useState("");
@@ -12,10 +14,7 @@ export default function NewEquipmentPage() {
   const [install, setInstall] = useState("");
   const [notes, setNotes] = useState("");
   return (
-    <main className="os-page">
-      <button className="detail-back" onClick={() => (window.location.href = "/equipamentos")}>
-        <ArrowLeft size={16} /> Voltar para equipamentos
-      </button>
+    <div className="os-page">
       <PageHeader
         eyebrow="CADASTRO"
         title="Novo equipamento"
@@ -105,9 +104,7 @@ export default function NewEquipmentPage() {
           </div>
         </div>
         <div className="new-os-actions">
-          <SecondaryButton onClick={() => (window.location.href = "/equipamentos")}>
-            Cancelar
-          </SecondaryButton>
+          <SecondaryButton onClick={() => router.push("/equipamentos")}>Cancelar</SecondaryButton>
           <PrimaryButton
             onClick={() => {
               if (!name.trim() || !client) {
@@ -122,6 +119,6 @@ export default function NewEquipmentPage() {
           </PrimaryButton>
         </div>
       </section>
-    </main>
+    </div>
   );
 }

@@ -1,4 +1,5 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   ArrowDownLeft,
@@ -120,6 +121,7 @@ const initial: Transaction[] = [
 ];
 const money = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 export default function Financeiro() {
+  const router = useRouter();
   const [transactions] = useState(initial);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("Todas");
@@ -160,10 +162,7 @@ export default function Financeiro() {
           >
             <Download size={16} /> Exportar
           </button>
-          <button
-            className="finance-primary"
-            onClick={() => (window.location.href = "/financeiro/novo")}
-          >
+          <button className="finance-primary" onClick={() => router.push("/financeiro/novo")}>
             <Plus size={17} /> Nova transação
           </button>
         </div>

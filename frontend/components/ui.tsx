@@ -1,5 +1,15 @@
 import type { ReactNode } from "react";
-import { ChevronRight, Search } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, ChevronRight, Search } from "lucide-react";
+
+/** Botão "Voltar" padrão do sistema. O AppShell o exibe automaticamente em todas as telas. */
+export function BackLink({ href, label }: { href: string; label: string }) {
+  return (
+    <Link href={href} className="back-link">
+      <ArrowLeft size={15} /> {label}
+    </Link>
+  );
+}
 
 export type StatusTone = "blue" | "green" | "amber" | "red" | "gray";
 

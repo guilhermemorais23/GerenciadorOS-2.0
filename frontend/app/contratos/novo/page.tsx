@@ -1,8 +1,10 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowLeft, Save } from "lucide-react";
+import { Save } from "lucide-react";
 import { PageHeader, PrimaryButton, SecondaryButton } from "@/components/ui";
 export default function NewContractPage() {
+  const router = useRouter();
   const [client, setClient] = useState("");
   const [name, setName] = useState("");
   const [type, setType] = useState("Manutenção preventiva");
@@ -12,10 +14,7 @@ export default function NewContractPage() {
   const [scope, setScope] = useState("");
   const [notes, setNotes] = useState("");
   return (
-    <main className="os-page">
-      <button className="detail-back" onClick={() => (window.location.href = "/contratos")}>
-        <ArrowLeft size={16} /> Voltar para contratos
-      </button>
+    <div className="os-page">
       <PageHeader
         eyebrow="GESTÃO DE CONTRATOS"
         title="Novo contrato"
@@ -108,9 +107,7 @@ export default function NewContractPage() {
           </div>
         </div>
         <div className="new-os-actions">
-          <SecondaryButton onClick={() => (window.location.href = "/contratos")}>
-            Cancelar
-          </SecondaryButton>
+          <SecondaryButton onClick={() => router.push("/contratos")}>Cancelar</SecondaryButton>
           <PrimaryButton
             onClick={() => {
               if (!client || !start || !end) {
@@ -133,6 +130,6 @@ export default function NewContractPage() {
           </PrimaryButton>
         </div>
       </section>
-    </main>
+    </div>
   );
 }

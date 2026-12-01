@@ -35,7 +35,7 @@ export default function ReportsPage() {
   const [period, setPeriod] = useState("Últimos 6 meses");
   const max = Math.max(...months.map((x) => x.os));
   return (
-    <main className="os-page">
+    <div className="os-page">
       <PageHeader
         eyebrow="INDICADORES E DESEMPENHO"
         title="Relatórios"
@@ -205,6 +205,6 @@ export default function ReportsPage() {
           </div>
         </Panel>
       </div>
-    </main>
+    </div>
   );
 }

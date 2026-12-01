@@ -1,8 +1,10 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowLeft, Save } from "lucide-react";
+import { Save } from "lucide-react";
 import { PageHeader, PrimaryButton, SecondaryButton } from "@/components/ui";
 export default function NewServicePage() {
+  const router = useRouter();
   const [name, setName] = useState("");
   const [category, setCategory] = useState("Climatização");
   const [desc, setDesc] = useState("");
@@ -10,10 +12,7 @@ export default function NewServicePage() {
   const [price, setPrice] = useState("");
   const [status, setStatus] = useState("Ativo");
   return (
-    <main className="os-page">
-      <button className="detail-back" onClick={() => (window.location.href = "/servicos")}>
-        <ArrowLeft size={16} /> Voltar para serviços
-      </button>
+    <div className="os-page">
       <PageHeader
         eyebrow="CATÁLOGO"
         title="Novo serviço"
@@ -88,9 +87,7 @@ export default function NewServicePage() {
           </div>
         </div>
         <div className="new-os-actions">
-          <SecondaryButton onClick={() => (window.location.href = "/servicos")}>
-            Cancelar
-          </SecondaryButton>
+          <SecondaryButton onClick={() => router.push("/servicos")}>Cancelar</SecondaryButton>
           <PrimaryButton
             onClick={() => {
               if (!name.trim()) {
@@ -109,6 +106,6 @@ export default function NewServicePage() {
           </PrimaryButton>
         </div>
       </section>
-    </main>
+    </div>
   );
 }

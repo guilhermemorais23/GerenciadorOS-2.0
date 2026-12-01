@@ -1,8 +1,10 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowLeft, Save, UserRound, Building2 } from "lucide-react";
+import { Save, UserRound, Building2 } from "lucide-react";
 import { PageHeader, PrimaryButton, SecondaryButton } from "@/components/ui";
 export default function NewClientPage() {
+  const router = useRouter();
   const [kind, setKind] = useState("Empresa");
   const [name, setName] = useState("");
   const [doc, setDoc] = useState("");
@@ -11,10 +13,7 @@ export default function NewClientPage() {
   const [city, setCity] = useState("");
   const [address, setAddress] = useState("");
   return (
-    <main className="os-page">
-      <button className="detail-back" onClick={() => (window.location.href = "/clientes")}>
-        <ArrowLeft size={16} /> Voltar para clientes
-      </button>
+    <div className="os-page">
       <PageHeader
         eyebrow="CADASTRO"
         title="Novo cliente"
@@ -92,9 +91,7 @@ export default function NewClientPage() {
           </div>
         </div>
         <div className="new-os-actions">
-          <SecondaryButton onClick={() => (window.location.href = "/clientes")}>
-            Cancelar
-          </SecondaryButton>
+          <SecondaryButton onClick={() => router.push("/clientes")}>Cancelar</SecondaryButton>
           <PrimaryButton
             onClick={() => {
               if (!name.trim()) {
@@ -119,6 +116,6 @@ export default function NewClientPage() {
           </PrimaryButton>
         </div>
       </section>
-    </main>
+    </div>
   );
 }

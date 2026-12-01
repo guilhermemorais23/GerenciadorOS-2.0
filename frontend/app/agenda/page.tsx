@@ -1,4 +1,5 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ChevronLeft, ChevronRight, Plus, Clock, UserRound, CalendarCheck2 } from "lucide-react";
 import { PageHeader, PrimaryButton, SecondaryButton, Panel } from "@/components/ui";
@@ -102,6 +103,7 @@ const events = [
 ];
 const days = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 export default function AgendaPage() {
+  const router = useRouter();
   const [view, setView] = useState("Semana");
   const [week, setWeek] = useState(0);
   const [filter, setFilter] = useState("Todos");
@@ -120,13 +122,13 @@ export default function AgendaPage() {
   };
   const dateLabel = rangeLabel(week);
   return (
-    <main className="os-page">
+    <div className="os-page">
       <PageHeader
         eyebrow="PLANEJAMENTO"
         title="Agenda"
         description="Visualize os atendimentos e organize a rotina da equipe."
         actions={
-          <PrimaryButton onClick={() => (window.location.href = "/os/nova")}>
+          <PrimaryButton onClick={() => router.push("/os/nova")}>
             <Plus size={16} /> Agendar atendimento
           </PrimaryButton>
         }
@@ -305,9 +307,7 @@ export default function AgendaPage() {
                                     4,
                                 ),
                               }}
-                              onClick={() =>
-                                (window.location.href = "/os/" + e.os.replace("OS-", ""))
-                              }
+                              onClick={() => router.push("/os/" + e.os.replace("OS-", ""))}
                             >
                               <b>
                                 {e.start} · {e.os}
@@ -327,6 +327,6 @@ export default function AgendaPage() {
           </div>
         )}
       </Panel>
-    </main>
+    </div>
   );
 }

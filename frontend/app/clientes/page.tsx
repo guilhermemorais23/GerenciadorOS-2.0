@@ -1,4 +1,5 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Plus, Search, Users, Building2, Phone, MapPin, MoreHorizontal } from "lucide-react";
 import { PageHeader, PrimaryButton, SecondaryButton, Panel } from "@/components/ui";
@@ -53,6 +54,7 @@ const clients = [
   },
 ];
 export default function ClientsPage() {
+  const router = useRouter();
   const [q, setQ] = useState("");
   const filtered = useMemo(
     () =>
@@ -62,13 +64,13 @@ export default function ClientsPage() {
     [q],
   );
   return (
-    <main className="os-page">
+    <div className="os-page">
       <PageHeader
         eyebrow="CADASTROS"
         title="Clientes"
         description="Centralize os dados e o histórico de atendimento dos seus clientes."
         actions={
-          <PrimaryButton onClick={() => (window.location.href = "/clientes/novo")}>
+          <PrimaryButton onClick={() => router.push("/clientes/novo")}>
             <Plus size={16} /> Novo cliente
           </PrimaryButton>
         }
@@ -144,6 +146,6 @@ export default function ClientsPage() {
           {!filtered.length && <div className="os-empty">Nenhum cliente encontrado.</div>}
         </div>
       </Panel>
-    </main>
+    </div>
   );
 }

@@ -1,4 +1,5 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import {
   Plus,
@@ -79,6 +80,7 @@ const records = [
   },
 ];
 export default function ContractsPage() {
+  const router = useRouter();
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState("Todos");
   const filtered = useMemo(
@@ -91,13 +93,13 @@ export default function ContractsPage() {
     [q, filter],
   );
   return (
-    <main className="os-page">
+    <div className="os-page">
       <PageHeader
         eyebrow="GESTÃO DE CLIENTES"
         title="Contratos"
         description="Controle vigência, cobertura, valores e status dos contratos de serviço."
         actions={
-          <PrimaryButton onClick={() => (window.location.href = "/contratos/novo")}>
+          <PrimaryButton onClick={() => router.push("/contratos/novo")}>
             <Plus size={16} /> Novo contrato
           </PrimaryButton>
         }
@@ -197,6 +199,6 @@ export default function ContractsPage() {
           {filtered.length === 0 && <div className="os-empty">Nenhum contrato encontrado.</div>}
         </div>
       </Panel>
-    </main>
+    </div>
   );
 }

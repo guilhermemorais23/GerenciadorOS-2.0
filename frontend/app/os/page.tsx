@@ -1,4 +1,5 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Download, Filter, Plus, Search, MoreHorizontal, ClipboardList } from "lucide-react";
 import { StatusBadge, PageHeader, PrimaryButton, SecondaryButton } from "@/components/ui";
@@ -88,6 +89,7 @@ const orders: Order[] = [
 ];
 const tabs = ["Todas", "Em andamento", "Agendada", "Aguardando", "Concluída", "Atrasada"];
 export default function OrdersPage() {
+  const router = useRouter();
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState("Todas");
   const [priorityFilter, setPriorityFilter] = useState("Todas");
@@ -105,7 +107,7 @@ export default function OrdersPage() {
     [tab, search, priorityFilter],
   );
   return (
-    <main className="os-page">
+    <div className="os-page">
       <PageHeader
         eyebrow="GESTÃO OPERACIONAL"
         title="Ordens de Serviço"
@@ -140,7 +142,7 @@ export default function OrdersPage() {
             >
               <Download size={16} /> Exportar CSV
             </SecondaryButton>
-            <PrimaryButton onClick={() => (window.location.href = "/os/nova")}>
+            <PrimaryButton onClick={() => router.push("/os/nova")}>
               <Plus size={16} /> Nova OS
             </PrimaryButton>
           </>
@@ -224,7 +226,7 @@ export default function OrdersPage() {
                 <tr
                   key={o.code}
                   className="os-click-row"
-                  onClick={() => (window.location.href = "/os/" + o.code)}
+                  onClick={() => router.push("/os/" + o.code)}
                 >
                   <td className="order-id">{o.code}</td>
                   <td>
@@ -273,6 +275,6 @@ export default function OrdersPage() {
           </div>
         </div>
       </section>
-    </main>
+    </div>
   );
 }

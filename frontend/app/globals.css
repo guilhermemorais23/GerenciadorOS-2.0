@@ -3843,3 +3843,126 @@ tbody td small {
     min-width: 650px;
   }
 }
+
+/* ==========================================================================
+   Layout global (AppShell) — menu lateral, barra superior, botão Voltar.
+   Fica no fim do arquivo para prevalecer sobre regras antigas de cada tela.
+   ========================================================================== */
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+}
+a.nav-item,
+a.btn-primary,
+a.btn-secondary,
+a.text-link,
+.back-link {
+  text-decoration: none;
+}
+.nav-item-disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.nav-item-disabled:hover {
+  background: transparent;
+  color: #aab8ca;
+}
+.nav-soon {
+  margin-left: 6px;
+  font-size: 9px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid #2a3e57;
+  color: #8395ae;
+}
+.searchbox input:disabled {
+  cursor: not-allowed;
+}
+.drawer-close,
+.mobile-menu-btn,
+.sidebar-backdrop {
+  display: none;
+}
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 14px;
+  padding: 4px 0;
+  color: #91a5bd;
+  font-size: 12px;
+}
+.back-link:hover {
+  color: #e8eef8;
+}
+/* As telas agora ficam dentro de .content-wrap, que já dá o espaçamento. */
+.os-page {
+  padding: 0;
+}
+@media (max-width: 760px) {
+  .os-page {
+    padding: 0;
+  }
+  .app-shell .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 50;
+    width: 264px;
+    padding: 16px 12px;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+    box-shadow: 0 0 40px #0009;
+  }
+  .app-shell .sidebar.sidebar-open {
+    transform: none;
+  }
+  .app-shell .sidebar .brand {
+    justify-content: flex-start;
+    padding: 0 9px 12px;
+  }
+  .app-shell .sidebar .brand-text {
+    display: flex;
+  }
+  .app-shell .sidebar .company-switch {
+    display: flex;
+  }
+  .app-shell .sidebar .nav-label {
+    display: block;
+  }
+  .app-shell .sidebar .nav-item {
+    justify-content: flex-start;
+    padding: 10px 12px;
+  }
+  .app-shell .sidebar .nav-item span {
+    display: inline;
+  }
+  .app-shell .sidebar .sidebar-toggle,
+  .app-shell .sidebar .sidebar-bottom {
+    display: none;
+  }
+  .app-shell .drawer-close {
+    display: grid;
+    place-items: center;
+    margin-left: auto;
+    border: 0;
+    background: transparent;
+    color: #8598b2;
+    padding: 7px;
+  }
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: #0008;
+  }
+  .mobile-menu-btn {
+    display: grid;
+    flex-shrink: 0;
+  }
+  .topbar {
+    gap: 8px;
+  }
+}

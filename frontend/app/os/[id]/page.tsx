@@ -1,5 +1,5 @@
 "use client";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   ArrowLeft,
@@ -48,25 +48,21 @@ const steps = [
   },
 ];
 export default function OrderDetailsPage() {
+  const router = useRouter();
   const params = useParams<{ id: string }>();
   const orderId = String(params.id ?? "01482")
     .replace(/^OS-/, "")
     .padStart(5, "0");
   const [status, setStatus] = useState("Em andamento");
   return (
-    <main className="os-page">
-      <div className="detail-back">
-        <button onClick={() => (window.location.href = "/os")}>
-          <ArrowLeft size={16} /> Voltar para ordens
-        </button>
-      </div>
+    <div className="os-page">
       <PageHeader
         eyebrow={`ORDEM DE SERVIÇO · OS-${orderId}`}
         title="Manutenção preventiva de AC"
         description="Hospital São Lucas · Unidade Centro"
         actions={
           <>
-            <SecondaryButton onClick={() => (window.location.href = "/os")}>
+            <SecondaryButton onClick={() => router.push("/os")}>
               <MoreHorizontal size={16} /> Ações
             </SecondaryButton>
             <PrimaryButton
@@ -225,6 +221,6 @@ export default function OrderDetailsPage() {
           </Panel>
         </aside>
       </div>
-    </main>
+    </div>
   );
 }

@@ -1,7 +1,9 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowLeft, ArrowDownLeft, ArrowUpRight, Save } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Save } from "lucide-react";
 export default function NewFinanceTransaction() {
+  const router = useRouter();
   const [type, setType] = useState<"receita" | "despesa">("receita");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState("");
@@ -11,12 +13,9 @@ export default function NewFinanceTransaction() {
   const [status, setStatus] = useState("Pendente");
   const [related, setRelated] = useState("");
   return (
-    <main className="finance-form-page">
+    <div className="finance-form-page">
       <header className="finance-heading">
         <div>
-          <button className="finance-back" onClick={() => (window.location.href = "/financeiro")}>
-            <ArrowLeft size={15} /> Voltar ao financeiro
-          </button>
           <div className="finance-eyebrow">FINANCEIRO / NOVA TRANSAÇÃO</div>
           <h1>Adicionar movimentação</h1>
           <p>Registre uma receita ou despesa da empresa.</p>
@@ -114,13 +113,13 @@ export default function NewFinanceTransaction() {
                 return;
               }
               alert("Movimentação validada (demo). Persistência será implementada com o backend.");
-              window.location.href = "/financeiro";
+              router.push("/financeiro");
             }}
           >
             <Save size={16} /> Salvar movimentação
           </button>
         </div>
       </section>
-    </main>
+    </div>
   );
 }

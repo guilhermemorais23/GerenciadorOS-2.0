@@ -1,4 +1,5 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import {
   Plus,
@@ -68,6 +69,7 @@ const services = [
   },
 ];
 export default function ServicesPage() {
+  const router = useRouter();
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("Todas");
   const filtered = useMemo(
@@ -80,13 +82,13 @@ export default function ServicesPage() {
     [q, cat],
   );
   return (
-    <main className="os-page">
+    <div className="os-page">
       <PageHeader
         eyebrow="CATÁLOGO DE SERVIÇOS"
         title="Serviços"
         description="Organize os serviços oferecidos, valores de referência e tempo estimado."
         actions={
-          <PrimaryButton onClick={() => (window.location.href = "/servicos/novo")}>
+          <PrimaryButton onClick={() => router.push("/servicos/novo")}>
             <Plus size={16} /> Novo serviço
           </PrimaryButton>
         }
@@ -181,6 +183,6 @@ export default function ServicesPage() {
           {!filtered.length && <div className="os-empty">Nenhum serviço encontrado.</div>}
         </div>
       </Panel>
-    </main>
+    </div>
   );
 }

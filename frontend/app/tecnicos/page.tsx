@@ -1,4 +1,5 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import {
   Plus,
@@ -80,6 +81,7 @@ const technicians = [
   },
 ];
 export default function TechniciansPage() {
+  const router = useRouter();
   const [q, setQ] = useState("");
   const filtered = useMemo(
     () =>
@@ -89,13 +91,13 @@ export default function TechniciansPage() {
     [q],
   );
   return (
-    <main className="os-page">
+    <div className="os-page">
       <PageHeader
         eyebrow="GESTÃO DE EQUIPE"
         title="Técnicos"
         description="Organize sua equipe de campo, especialidades e disponibilidade."
         actions={
-          <PrimaryButton onClick={() => (window.location.href = "/tecnicos/novo")}>
+          <PrimaryButton onClick={() => router.push("/tecnicos/novo")}>
             <Plus size={16} /> Novo técnico
           </PrimaryButton>
         }
@@ -185,6 +187,6 @@ export default function TechniciansPage() {
           {!filtered.length && <div className="os-empty">Nenhum técnico encontrado.</div>}
         </div>
       </Panel>
-    </main>
+    </div>
   );
 }

@@ -1,18 +1,17 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowLeft, UserPlus, Send, ShieldCheck } from "lucide-react";
+import { UserPlus, Send, ShieldCheck } from "lucide-react";
 export default function InviteUser() {
+  const router = useRouter();
   const [name, setName] = useState(""),
     [email, setEmail] = useState(""),
     [role, setRole] = useState("Técnico"),
     [notes, setNotes] = useState("");
   return (
-    <main className="users-form-page">
+    <div className="users-form-page">
       <header className="users-heading">
         <div>
-          <button className="users-back" onClick={() => (window.location.href = "/usuarios")}>
-            <ArrowLeft size={15} /> Voltar para usuários
-          </button>
           <div className="users-eyebrow">USUÁRIOS / NOVO ACESSO</div>
           <h1>Convidar usuário</h1>
           <p>Adicione alguém à equipe e defina seu nível de acesso.</p>
@@ -90,13 +89,13 @@ export default function InviteUser() {
               alert(
                 "Convite validado (demo). Envio e persistência serão conectados posteriormente.",
               );
-              window.location.href = "/usuarios";
+              router.push("/usuarios");
             }}
           >
             <Send size={16} /> Enviar convite
           </button>
         </footer>
       </section>
-    </main>
+    </div>
   );
 }

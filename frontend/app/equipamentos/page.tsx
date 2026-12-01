@@ -1,4 +1,5 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import {
   Plus,
@@ -85,6 +86,7 @@ const equipment = [
   },
 ];
 export default function EquipmentPage() {
+  const router = useRouter();
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState("Todos");
   const data = useMemo(
@@ -100,13 +102,13 @@ export default function EquipmentPage() {
     [q, filter],
   );
   return (
-    <main className="os-page">
+    <div className="os-page">
       <PageHeader
         eyebrow="CADASTRO E HISTÓRICO"
         title="Equipamentos"
         description="Equipamentos dos clientes, identificações e histórico de manutenção."
         actions={
-          <PrimaryButton onClick={() => (window.location.href = "/equipamentos/novo")}>
+          <PrimaryButton onClick={() => router.push("/equipamentos/novo")}>
             <Plus size={16} /> Novo equipamento
           </PrimaryButton>
         }
@@ -201,6 +203,6 @@ export default function EquipmentPage() {
           {data.length === 0 && <div className="os-empty">Nenhum equipamento encontrado.</div>}
         </div>
       </Panel>
-    </main>
+    </div>
   );
 }

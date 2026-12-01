@@ -1,8 +1,10 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowLeft, Save } from "lucide-react";
+import { Save } from "lucide-react";
 import { PageHeader, PrimaryButton, SecondaryButton } from "@/components/ui";
 export default function NewTechnicianPage() {
+  const router = useRouter();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -10,10 +12,7 @@ export default function NewTechnicianPage() {
   const [specialty, setSpecialty] = useState("Climatização");
   const [notes, setNotes] = useState("");
   return (
-    <main className="os-page">
-      <button className="detail-back" onClick={() => (window.location.href = "/tecnicos")}>
-        <ArrowLeft size={16} /> Voltar para técnicos
-      </button>
+    <div className="os-page">
       <PageHeader
         eyebrow="CADASTRO DE EQUIPE"
         title="Novo técnico"
@@ -84,9 +83,7 @@ export default function NewTechnicianPage() {
           </div>
         </div>
         <div className="new-os-actions">
-          <SecondaryButton onClick={() => (window.location.href = "/tecnicos")}>
-            Cancelar
-          </SecondaryButton>
+          <SecondaryButton onClick={() => router.push("/tecnicos")}>Cancelar</SecondaryButton>
           <PrimaryButton
             onClick={() => {
               if (!name.trim() || !phone.trim()) {
@@ -105,6 +102,6 @@ export default function NewTechnicianPage() {
           </PrimaryButton>
         </div>
       </section>
-    </main>
+    </div>
   );
 }

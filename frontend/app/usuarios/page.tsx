@@ -1,4 +1,5 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import {
   Users,
@@ -64,6 +65,7 @@ const seed: U[] = [
   },
 ];
 export default function UsersPage() {
+  const router = useRouter();
   const [users] = useState(seed),
     [search, setSearch] = useState(""),
     [filter, setFilter] = useState("Todos");
@@ -86,7 +88,7 @@ export default function UsersPage() {
           <h1>Usuários e permissões</h1>
           <p>Controle quem acessa o sistema e o que cada pessoa pode fazer.</p>
         </div>
-        <button className="users-primary" onClick={() => (window.location.href = "/usuarios/novo")}>
+        <button className="users-primary" onClick={() => router.push("/usuarios/novo")}>
           <UserPlus size={17} /> Convidar usuário
         </button>
       </header>
