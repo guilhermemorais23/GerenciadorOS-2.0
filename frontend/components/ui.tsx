@@ -1,19 +1,19 @@
 import type { ReactNode } from "react";
-import { ChevronRight, Plus, Search } from "lucide-react";
+import { ChevronRight, Search } from "lucide-react";
 
 export type StatusTone = "blue" | "green" | "amber" | "red" | "gray";
 
 const statusToneByLabel: Record<string, StatusTone> = {
   "Em andamento": "blue",
-  "Agendada": "amber",
-  "Aguardando": "gray",
-  "Concluída": "green",
-  "Cancelada": "red",
-  "Atrasada": "red",
-  "Ativo": "green",
-  "Inativo": "gray",
-  "Disponível": "green",
-  "Offline": "gray",
+  Agendada: "amber",
+  Aguardando: "gray",
+  Concluída: "green",
+  Cancelada: "red",
+  Atrasada: "red",
+  Ativo: "green",
+  Inativo: "gray",
+  Disponível: "green",
+  Offline: "gray",
 };
 
 export function StatusBadge({ label, tone }: { label: string; tone?: StatusTone }) {
@@ -44,19 +44,47 @@ export function PageHeader({
   );
 }
 
-export function PrimaryButton({ children, onClick }: { children: ReactNode; onClick?: () => void }) {
-  return <button className="btn-primary" onClick={onClick}>{children}</button>;
+export function PrimaryButton({
+  children,
+  onClick,
+}: {
+  children: ReactNode;
+  onClick?: () => void;
+}) {
+  return (
+    <button className="btn-primary" onClick={onClick}>
+      {children}
+    </button>
+  );
 }
 
-export function SecondaryButton({ children, onClick }: { children: ReactNode; onClick?: () => void }) {
-  return <button className="btn-secondary" onClick={onClick}>{children}</button>;
+export function SecondaryButton({
+  children,
+  onClick,
+}: {
+  children: ReactNode;
+  onClick?: () => void;
+}) {
+  return (
+    <button className="btn-secondary" onClick={onClick}>
+      {children}
+    </button>
+  );
 }
 
-export function SearchField({ placeholder = "Buscar...", value, onChange }: { placeholder?: string; value?: string; onChange?: (value: string) => void }) {
+export function SearchField({
+  placeholder = "Buscar...",
+  value,
+  onChange,
+}: {
+  placeholder?: string;
+  value?: string;
+  onChange?: (value: string) => void;
+}) {
   return (
     <div className="searchbox">
       <Search size={17} />
-      <input value={value} onChange={e => onChange?.(e.target.value)} placeholder={placeholder} />
+      <input value={value} onChange={(e) => onChange?.(e.target.value)} placeholder={placeholder} />
     </div>
   );
 }
@@ -74,15 +102,25 @@ export function Panel({
 }) {
   return (
     <section className="panel">
-      {(title || subtitle || action) && <div className="panel-header">
-        <div>{title && <h2>{title}</h2>}{subtitle && <p>{subtitle}</p>}</div>
-        {action}
-      </div>}
+      {(title || subtitle || action) && (
+        <div className="panel-header">
+          <div>
+            {title && <h2>{title}</h2>}
+            {subtitle && <p>{subtitle}</p>}
+          </div>
+          {action}
+        </div>
+      )}
       {children}
     </section>
   );
 }
 
 export function ViewAllLink({ children, onClick }: { children: ReactNode; onClick?: () => void }) {
-  return <button className="text-link" onClick={onClick}>{children}<ChevronRight size={15} /></button>;
+  return (
+    <button className="text-link" onClick={onClick}>
+      {children}
+      <ChevronRight size={15} />
+    </button>
+  );
 }
