@@ -15,12 +15,15 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
+import type { Permission } from "./auth";
 
 export type NavItem = {
   label: string;
   icon: LucideIcon;
   /** Rota do módulo. Sem href = módulo ainda não implementado (aparece como "Em breve"). */
   href?: string;
+  /** Permissão necessária para ver o item e abrir a tela. Sem permissão = todos logados. */
+  permission?: Permission;
 };
 
 export type NavGroup = { section: string; items: NavItem[] };
@@ -31,17 +34,22 @@ export const navGroups: NavGroup[] = [
     section: "PRINCIPAL",
     items: [
       { label: "Dashboard", icon: LayoutDashboard, href: "/" },
-      { label: "Ordens de Serviço", icon: ClipboardList, href: "/os" },
-      { label: "Agenda", icon: CalendarDays, href: "/agenda" },
+      {
+        label: "Ordens de Serviço",
+        icon: ClipboardList,
+        href: "/os",
+        permission: "work-orders:read",
+      },
+      { label: "Agenda", icon: CalendarDays, href: "/agenda", permission: "work-orders:read" },
       { label: "Atendimentos", icon: Activity },
     ],
   },
   {
     section: "CADASTROS",
     items: [
-      { label: "Clientes", icon: Users, href: "/clientes" },
-      { label: "Técnicos", icon: UserRound, href: "/tecnicos" },
-      { label: "Serviços", icon: Wrench, href: "/servicos" },
+      { label: "Clientes", icon: Users, href: "/clientes", permission: "customers:read" },
+      { label: "Técnicos", icon: UserRound, href: "/tecnicos", permission: "technicians:read" },
+      { label: "Serviços", icon: Wrench, href: "/servicos", permission: "services:read" },
       { label: "Equipamentos", icon: BriefcaseBusiness, href: "/equipamentos" },
       { label: "Contratos", icon: FileSignature, href: "/contratos" },
     ],
@@ -50,20 +58,40 @@ export const navGroups: NavGroup[] = [
     section: "GESTÃO",
     items: [
       { label: "Relatórios", icon: ChartNoAxesCombined, href: "/relatorios" },
-      { label: "Financeiro", icon: CircleDollarSign, href: "/financeiro" },
+      {
+        label: "Financeiro",
+        icon: CircleDollarSign,
+        href: "/financeiro",
+        permission: "finance:read",
+      },
       { label: "Mapas", icon: MapPin },
     ],
   },
   {
     section: "CONFIGURAÇÕES",
     items: [
-      { label: "Usuários e Permissões", icon: ShieldCheck, href: "/usuarios" },
-      { label: "Configurações", icon: Settings, href: "/configuracoes" },
+      {
+        label: "Usuários e Permissões",
+        icon: ShieldCheck,
+        href: "/usuarios",
+        permission: "users:read",
+      },
+      {
+        label: "Configurações",
+        icon: Settings,
+        href: "/configuracoes",
+        permission: "settings:manage",
+      },
     ],
   },
 ];
 
 const modules = navGroups.flatMap((g) => g.items).filter((i) => i.href && i.href !== "/");
+
+/** Permissão exigida pela rota atual (ex.: /financeiro/novo -> finance:read). */
+export function requiredPermission(pathname: string): Permission | undefined {
+  return modules.find((m) => pathname === m.href || pathname.startsWith(m.href + "/"))?.permission;
+}
 
 /** Item do menu que corresponde à rota atual (ex.: /clientes/novo -> Clientes). */
 export function isNavItemActive(item: NavItem, pathname: string): boolean {

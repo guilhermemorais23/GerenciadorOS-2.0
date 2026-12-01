@@ -1,26 +1,84 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Activity, Bell, ChevronDown, Menu, Search, UserRound, X } from "lucide-react";
-import { getBackTarget, isNavItemActive, navGroups } from "@/lib/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  Activity,
+  Bell,
+  ChevronDown,
+  Loader2,
+  LogOut,
+  Menu,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  UserRound,
+  WifiOff,
+  X,
+} from "lucide-react";
+import { getBackTarget, isNavItemActive, navGroups, requiredPermission } from "@/lib/navigation";
+import { initials, ROLE_LABELS, useAuth, type Session } from "@/lib/auth";
 import { BackLink } from "@/components/ui";
 
+/** Rotas abertas, sem login e sem o layout do sistema. */
+const PUBLIC_ROUTES = ["/login"];
+
 /**
- * Layout global: menu lateral + barra superior + área de conteúdo.
- * Aplicado a todas as rotas pelo app/layout.tsx.
- * - Desktop: menu pode ser recolhido (só ícones).
- * - Celular (<= 760px): menu vira uma gaveta aberta pelo botão na barra superior.
+ * Porteiro do sistema: decide o que mostrar conforme a sessão.
+ * Atenção: isto é conforto de navegação — a proteção real dos dados é feita pela API,
+ * que recusa qualquer requisição sem sessão válida ou sem permissão.
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const { state, refresh } = useAuth();
+  const isPublic = PUBLIC_ROUTES.includes(pathname);
+
+  useEffect(() => {
+    if (!isPublic && state.status === "unauthenticated") {
+      const next = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname)}`;
+      router.replace(`/login${next}`);
+    }
+  }, [isPublic, state.status, pathname, router]);
+
+  if (isPublic) return <>{children}</>;
+
+  if (state.status === "error") {
+    return (
+      <FullScreenMessage
+        icon={<WifiOff size={26} />}
+        title="Servidor indisponível"
+        text={state.error.message}
+        action={
+          <button className="btn-primary" onClick={() => void refresh()}>
+            <RefreshCw size={16} /> Tentar novamente
+          </button>
+        }
+      />
+    );
+  }
+
+  if (state.status !== "authenticated") {
+    return (
+      <FullScreenMessage icon={<Loader2 size={26} className="spin" />} title="Carregando..." />
+    );
+  }
+
+  return <ShellLayout session={state.session}>{children}</ShellLayout>;
+}
+
+function ShellLayout({ session, children }: { session: Session; children: ReactNode }) {
+  const pathname = usePathname();
+  const { can } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const back = getBackTarget(pathname);
   // Na gaveta do celular o menu aparece sempre completo, mesmo se recolhido no desktop.
   const isCollapsed = collapsed && !drawerOpen;
   const closeDrawer = () => setDrawerOpen(false);
+  const needed = requiredPermission(pathname);
+  const allowed = !needed || can(needed);
 
   return (
     <div className="app-shell">
@@ -52,55 +110,58 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
         </div>
         {!isCollapsed && (
-          <div className="company-switch" title="Seleção de empresa disponível após o login">
-            <div className="company-avatar">TM</div>
+          <div className="company-switch" title={session.organization.name}>
+            <div className="company-avatar">{initials(session.organization.name)}</div>
             <span>
-              <b>TechManutenção</b>
-              <small>Empresa (demonstração)</small>
+              <b>{session.organization.name}</b>
+              <small>Empresa</small>
             </span>
-            <ChevronDown size={16} />
           </div>
         )}
         <nav>
-          {navGroups.map((group) => (
-            <div className="nav-group" key={group.section}>
-              <div className="nav-label">{!isCollapsed && group.section}</div>
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                if (!item.href) {
+          {navGroups.map((group) => {
+            const items = group.items.filter((item) => !item.permission || can(item.permission));
+            if (items.length === 0) return null;
+            return (
+              <div className="nav-group" key={group.section}>
+                <div className="nav-label">{!isCollapsed && group.section}</div>
+                {items.map((item) => {
+                  const Icon = item.icon;
+                  if (!item.href) {
+                    return (
+                      <span
+                        key={item.label}
+                        className="nav-item nav-item-disabled"
+                        title={`${item.label} — em breve`}
+                        aria-disabled
+                      >
+                        <Icon size={18} />
+                        {!isCollapsed && (
+                          <span>
+                            {item.label} <small className="nav-soon">Em breve</small>
+                          </span>
+                        )}
+                      </span>
+                    );
+                  }
+                  const active = isNavItemActive(item, pathname);
                   return (
-                    <span
+                    <Link
                       key={item.label}
-                      className="nav-item nav-item-disabled"
-                      title={`${item.label} — em breve`}
-                      aria-disabled
+                      href={item.href}
+                      className={`nav-item ${active ? "active" : ""}`}
+                      aria-current={active ? "page" : undefined}
+                      title={item.label}
+                      onClick={closeDrawer}
                     >
                       <Icon size={18} />
-                      {!isCollapsed && (
-                        <span>
-                          {item.label} <small className="nav-soon">Em breve</small>
-                        </span>
-                      )}
-                    </span>
+                      {!isCollapsed && <span>{item.label}</span>}
+                    </Link>
                   );
-                }
-                const active = isNavItemActive(item, pathname);
-                return (
-                  <Link
-                    key={item.label}
-                    href={item.href}
-                    className={`nav-item ${active ? "active" : ""}`}
-                    aria-current={active ? "page" : undefined}
-                    title={item.label}
-                    onClick={closeDrawer}
-                  >
-                    <Icon size={18} />
-                    {!isCollapsed && <span>{item.label}</span>}
-                  </Link>
-                );
-              })}
-            </div>
-          ))}
+                })}
+              </div>
+            );
+          })}
         </nav>
         <div className="sidebar-bottom">
           <button className="nav-item" onClick={() => setCollapsed(!collapsed)}>
@@ -131,23 +192,101 @@ export function AppShell({ children }: { children: ReactNode }) {
             <button className="icon-btn" aria-label="Ajuda">
               <span className="help-mark">?</span>
             </button>
-            <div className="user-chip">
-              <div className="user-avatar">
-                <UserRound size={19} />
-              </div>
-              <div>
-                <b>Guilherme Morais</b>
-                <small>Administrador</small>
-              </div>
-              <ChevronDown size={16} />
-            </div>
+            <UserMenu session={session} />
           </div>
         </header>
         <main className="content-wrap">
           {back && <BackLink href={back.href} label={back.label} />}
-          {children}
+          {allowed ? (
+            children
+          ) : (
+            <div className="access-denied">
+              <ShieldAlert size={26} />
+              <h1>Acesso não permitido</h1>
+              <p>
+                Seu perfil ({ROLE_LABELS[session.user.role] ?? session.user.role}) não tem acesso a
+                esta área. Fale com o administrador da empresa se precisar.
+              </p>
+            </div>
+          )}
         </main>
       </div>
+    </div>
+  );
+}
+
+function UserMenu({ session }: { session: Session }) {
+  const { logout } = useAuth();
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  // Fecha o menu ao clicar fora.
+  useEffect(() => {
+    if (!open) return;
+    const onClick = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onClick);
+    return () => document.removeEventListener("mousedown", onClick);
+  }, [open]);
+
+  const handleLogout = async () => {
+    setLeaving(true);
+    await logout().catch(() => undefined);
+    router.replace("/login");
+  };
+
+  return (
+    <div className="user-menu" ref={ref}>
+      <button
+        className="user-chip"
+        onClick={() => setOpen(!open)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+      >
+        <div className="user-avatar">
+          <UserRound size={19} />
+        </div>
+        <div>
+          <b>{session.user.name}</b>
+          <small>{ROLE_LABELS[session.user.role] ?? session.user.role}</small>
+        </div>
+        <ChevronDown size={16} />
+      </button>
+      {open && (
+        <div className="user-dropdown" role="menu">
+          <div className="user-dropdown-head">
+            <b>{session.user.name}</b>
+            <small>{session.user.email}</small>
+          </div>
+          <button role="menuitem" onClick={() => void handleLogout()} disabled={leaving}>
+            <LogOut size={16} /> {leaving ? "Saindo..." : "Sair"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FullScreenMessage({
+  icon,
+  title,
+  text,
+  action,
+}: {
+  icon: ReactNode;
+  title: string;
+  text?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="fullscreen-message" role="status">
+      <div className="fullscreen-icon">{icon}</div>
+      <h1>{title}</h1>
+      {text && <p>{text}</p>}
+      {action}
     </div>
   );
 }
