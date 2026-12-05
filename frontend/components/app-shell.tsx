@@ -4,8 +4,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  Activity,
-  Bell,
   Building2,
   ChevronDown,
   Loader2,
@@ -21,6 +19,8 @@ import {
 import { getBackTarget, isNavItemActive, navGroups, requiredPermission } from "@/lib/navigation";
 import { initials, ROLE_LABELS, useAuth, type Session } from "@/lib/auth";
 import { BackLink } from "@/components/ui";
+import { BrandLogo } from "@/components/brand-logo";
+import { NotificationMenu } from "@/components/notification-menu";
 
 /** Rotas abertas, sem login e sem o layout do sistema. */
 const PUBLIC_ROUTES = ["/login"];
@@ -114,15 +114,7 @@ function ShellLayout({ session, children }: { session: Session; children: ReactN
         aria-label="Menu principal"
       >
         <div className="brand">
-          <div className="brand-mark">
-            <Activity size={22} />
-          </div>
-          {!isCollapsed && (
-            <div className="brand-text">
-              <b>Gerenciador</b>
-              <span>OS 2.0</span>
-            </div>
-          )}
+          <BrandLogo showText={!isCollapsed} />
           <button
             className="sidebar-toggle"
             onClick={() => setCollapsed(!collapsed)}
@@ -211,10 +203,7 @@ function ShellLayout({ session, children }: { session: Session; children: ReactN
             <kbd>Ctrl K</kbd>
           </div>
           <div className="top-actions">
-            <button className="icon-btn notification" aria-label="Notificações">
-              <Bell size={19} />
-              <i />
-            </button>
+            <NotificationMenu enabled={session.kind === "organization"} />
             <button className="icon-btn" aria-label="Ajuda">
               <span className="help-mark">?</span>
             </button>

@@ -23,9 +23,9 @@ datasource db {
 }
 
 model Organization {
-  id   String @id @default(cuid())
-  name String
-  slug String @unique
+  id     String @id @default(cuid())
+  name   String
+  slug   String @unique
   // Instalações existentes migram com TEAM/ACTIVE para preservar a demonstração.
   plan   String @default("TEAM") // BASIC | TEAM
   status String @default("ACTIVE") // ACTIVE | SUSPENDED
@@ -37,17 +37,18 @@ model Organization {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users       User[]
-  addons      OrganizationAddon[]
-  invitations Invitation[]
-  customers   Customer[]
-  technicians Technician[]
-  services    Service[]
-  workOrders  WorkOrder[]
+  users         User[]
+  addons        OrganizationAddon[]
+  invitations   Invitation[]
+  customers     Customer[]
+  technicians   Technician[]
+  services      Service[]
+  workOrders    WorkOrder[]
+  notifications Notification[]
 }
 
 model User {
-  id             String       @id @default(cuid())
+  id             String        @id @default(cuid())
   organizationId String?
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
@@ -65,9 +66,10 @@ model User {
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 
-  technician Technician?
-  sessions   Session[]
-  createdInvitations Invitation[] @relation("InvitationCreator")
+  technician         Technician?
+  sessions           Session[]
+  createdInvitations Invitation[]   @relation("InvitationCreator")
+  notifications      Notification[]
 
   @@index([organizationId])
 }
@@ -220,8 +222,38 @@ model WorkOrder {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  notifications Notification[]
+
   @@unique([organizationId, number])
   @@index([organizationId, status])
   @@index([organizationId, technicianId, scheduledStart])
   @@index([customerId])
+}
+
+// Aviso exibido no sino do topo para UM usuário (cada pessoa tem seu próprio "lido").
+// Sempre filtrado pela empresa e pelo usuário da sessão.
+model Notification {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Evento que gerou o aviso. Hoje: WORK_ORDER_SENT (OS enviada ao cliente).
+  type    String
+  // Cor no sino: SUCCESS (verde) | ERROR (vermelho).
+  level   String
+  title   String
+  message String
+
+  // OS relacionada (se a OS for apagada, o aviso fica sem vínculo).
+  workOrderId String?
+  workOrder   WorkOrder? @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@index([organizationId])
+  @@index([workOrderId])
 }

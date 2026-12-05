@@ -2,7 +2,8 @@
 
 import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Activity, Eye, EyeOff, Loader2, LogIn } from "lucide-react";
+import { Eye, EyeOff, Loader2, LogIn } from "lucide-react";
+import { BrandLogo } from "@/components/brand-logo";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -57,13 +58,7 @@ function LoginForm() {
   return (
     <form className="login-card" onSubmit={handleSubmit} noValidate>
       <div className="login-brand">
-        <div className="brand-mark">
-          <Activity size={22} />
-        </div>
-        <div className="brand-text">
-          <b>Gerenciador</b>
-          <span>OS 2.0</span>
-        </div>
+        <BrandLogo size={64} />
       </div>
       <div className="login-heading">
         <h1>Entrar</h1>

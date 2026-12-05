@@ -12,6 +12,31 @@
 }
 * {
   box-sizing: border-box;
+  /* Barra de rolagem fina e discreta (Firefox e Chrome/Edge recentes). */
+  scrollbar-width: thin;
+  scrollbar-color: #21334a transparent;
+}
+/* Barra de rolagem no Chrome/Edge (WebKit): fina, sem setas e sem fundo, e só
+   o "polegar" escuro aparece, clareando ao passar o mouse. */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #21334a;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #33506f;
+}
+::-webkit-scrollbar-button {
+  display: none;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 body {
   margin: 0;
@@ -61,27 +86,35 @@ button {
   border-bottom: 1px solid #192a40;
   margin-bottom: 14px;
 }
+/* Ícone da logo: quadrado escuro com borda azul brilhante (ver components/brand-logo.tsx). */
 .brand-mark {
   width: 36px;
   height: 36px;
-  border-radius: 12px;
+  flex-shrink: 0;
+  border-radius: 28%;
   display: grid;
   place-items: center;
   color: #5ba1ff;
-  background: linear-gradient(135deg, #0d3d96, #0b2340);
-  border: 1px solid #2456a1;
+  background: radial-gradient(circle at 35% 30%, #12305c, #08142a 70%);
+  border: 1.5px solid #2b9bff;
+  box-shadow:
+    0 0 10px #2b9bff55,
+    inset 0 0 8px #2b9bff33;
 }
 .brand-text {
   display: flex;
   flex-direction: column;
-  font-size: 15px;
-  line-height: 1.1;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.05;
+  color: #f2f6fc;
 }
 .brand-text span {
-  font-size: 12px;
-  color: #4b91ff;
-  margin-top: 3px;
-  font-weight: 700;
+  font-size: 14px;
+  color: #2b9bff;
+  margin-top: 2px;
+  font-weight: 800;
 }
 .sidebar-toggle {
   margin-left: auto;
@@ -4121,6 +4154,127 @@ button.user-chip {
   background: #14253a;
 }
 
+/* Lista de notificações aberta pelo sino do topo. */
+.notification-menu {
+  position: relative;
+}
+.notification-dropdown {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 6px;
+  z-index: 60;
+  box-shadow: 0 16px 40px #0008;
+}
+.notification-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 10px 12px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 6px;
+}
+.notification-head b {
+  font-size: 13px;
+}
+.notification-head button {
+  border: 0;
+  background: transparent;
+  color: var(--blue2);
+  font-size: 12px;
+  padding: 2px 4px;
+}
+.notification-head button:hover {
+  text-decoration: underline;
+}
+.notification-dropdown ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.notification-empty {
+  color: var(--muted);
+  font-size: 13px;
+  padding: 14px 10px;
+  margin: 0;
+}
+/* Cada notificação tem borda lateral e ícone na cor do tipo: verde = deu certo, vermelho = erro. */
+.notification-item {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  text-align: left;
+  border: 0;
+  border-left: 3px solid transparent;
+  background: transparent;
+  border-radius: 8px;
+  padding: 10px;
+}
+.notification-item:hover {
+  background: #14253a;
+}
+.notification-item.success {
+  border-left-color: #22c55e;
+  background: #22c55e14;
+}
+.notification-item.error {
+  border-left-color: #ef4444;
+  background: #ef444414;
+}
+.notification-item.read {
+  opacity: 0.65;
+}
+.notification-item.success .notification-icon,
+.notification-item.success b {
+  color: #4ade80;
+}
+.notification-item.error .notification-icon,
+.notification-item.error b {
+  color: #f87171;
+}
+.notification-icon {
+  display: grid;
+  place-items: center;
+  margin-top: 1px;
+}
+.notification-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+.notification-body b {
+  font-size: 13px;
+}
+.notification-body small {
+  color: #b7c5d8;
+  font-size: 12px;
+}
+.notification-body em {
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+}
+.notification-unread {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--blue2);
+  margin-top: 5px;
+  flex-shrink: 0;
+}
+
 .fullscreen-message,
 .access-denied {
   display: flex;
@@ -4156,4 +4310,17 @@ button.user-chip {
 /* A regra antiga de celular esconde .brand-text em todo lugar; no login ele deve aparecer. */
 .login-brand .brand-text {
   display: flex;
+}
+/* No login a logo aparece maior e centralizada, como capa. */
+.login-brand {
+  justify-content: center;
+  gap: 16px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+.login-brand .brand-text {
+  font-size: 26px;
+}
+.login-brand .brand-text span {
+  font-size: 22px;
 }

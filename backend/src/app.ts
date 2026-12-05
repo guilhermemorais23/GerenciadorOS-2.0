@@ -6,6 +6,7 @@ import { authRoutes } from "./modules/auth/auth.routes.js";
 import { AuthService } from "./modules/auth/auth.service.js";
 import { healthRoutes } from "./modules/health/health.routes.js";
 import { usersRoutes } from "./modules/users/users.routes.js";
+import { notificationsRoutes } from "./modules/notifications/notifications.routes.js";
 import { invitationRoutes, platformRoutes } from "./modules/platform/platform.routes.js";
 import { registerAuth, registerOriginCheck } from "./plugins/auth.js";
 import { registerCors } from "./plugins/cors.js";
@@ -64,6 +65,7 @@ export async function buildApp({ config, prisma }: BuildAppOptions): Promise<Fas
     loginRateLimit: { max: config.LOGIN_RATE_LIMIT_MAX, timeWindow: "15 minutes" },
   });
   await app.register(usersRoutes, { prefix: "/api/v1/users", prisma });
+  await app.register(notificationsRoutes, { prefix: "/api/v1/notifications", prisma });
   const platformOptions = {
     prisma,
     appUrl: config.APP_URL,
