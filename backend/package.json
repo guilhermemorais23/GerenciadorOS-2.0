@@ -23,7 +23,9 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "db:reset": "prisma migrate reset",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "platform:create-admin": "tsx src/scripts/create-platform-admin.ts",
+    "platform:reset-admin-password": "tsx src/scripts/reset-platform-admin.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

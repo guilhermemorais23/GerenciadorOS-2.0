@@ -26,6 +26,9 @@ model Organization {
   id   String @id @default(cuid())
   name String
   slug String @unique
+  // Instalações existentes migram com TEAM/ACTIVE para preservar a demonstração.
+  plan   String @default("TEAM") // BASIC | TEAM
+  status String @default("ACTIVE") // ACTIVE | SUSPENDED
 
   // Último número de OS emitido nesta empresa. Incrementado dentro de uma transação
   // (ver src/modules/work-orders/work-order-number.ts) — cada empresa tem sua sequência.
@@ -35,6 +38,8 @@ model Organization {
   updatedAt DateTime @updatedAt
 
   users       User[]
+  addons      OrganizationAddon[]
+  invitations Invitation[]
   customers   Customer[]
   technicians Technician[]
   services    Service[]
@@ -43,8 +48,8 @@ model Organization {
 
 model User {
   id             String       @id @default(cuid())
-  organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
   name  String
   // Único no sistema inteiro: o login identifica a pessoa (e a empresa dela) só pelo e-mail.
@@ -62,8 +67,40 @@ model User {
 
   technician Technician?
   sessions   Session[]
+  createdInvitations Invitation[] @relation("InvitationCreator")
 
   @@index([organizationId])
+}
+
+// Extras são ativados por empresa sem acoplar a existência do extra ao plano.
+model OrganizationAddon {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  addon          String // TIME_CLOCK
+  enabledAt      DateTime     @default(now())
+
+  @@unique([organizationId, addon])
+  @@index([organizationId])
+}
+
+// O hash do token é único; o token original só existe no link apresentado ao criador.
+model Invitation {
+  id             String       @id @default(cuid())
+  tokenHash      String       @unique
+  email          String
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  role           String       @default("OWNER")
+  expiresAt      DateTime
+  usedAt         DateTime?
+  revokedAt      DateTime?
+  createdById    String?
+  createdBy      User?        @relation("InvitationCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([email])
 }
 
 // Sessão de login. O navegador guarda o token em cookie httpOnly; aqui fica só o

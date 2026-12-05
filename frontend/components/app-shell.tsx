@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
   Bell,
+  Building2,
   ChevronDown,
   Loader2,
   LogOut,
@@ -33,14 +34,22 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { state, refresh } = useAuth();
-  const isPublic = PUBLIC_ROUTES.includes(pathname);
+  const isPublic = PUBLIC_ROUTES.includes(pathname) || pathname.startsWith("/convite/");
 
   useEffect(() => {
+    if (state.status === "authenticated" && !isPublic) {
+      if (state.session.kind === "platform" && !pathname.startsWith("/plataforma")) {
+        router.replace("/plataforma");
+      }
+      if (state.session.kind === "organization" && pathname.startsWith("/plataforma")) {
+        router.replace("/");
+      }
+    }
     if (!isPublic && state.status === "unauthenticated") {
       const next = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname)}`;
       router.replace(`/login${next}`);
     }
-  }, [isPublic, state.status, pathname, router]);
+  }, [isPublic, state, pathname, router]);
 
   if (isPublic) return <>{children}</>;
 
@@ -73,12 +82,29 @@ function ShellLayout({ session, children }: { session: Session; children: ReactN
   const { can } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const back = getBackTarget(pathname);
+  const back =
+    session.kind === "platform" && pathname.startsWith("/plataforma")
+      ? pathname === "/plataforma"
+        ? null
+        : { href: "/plataforma", label: "Voltar para Empresas" }
+      : getBackTarget(pathname);
   // Na gaveta do celular o menu aparece sempre completo, mesmo se recolhido no desktop.
   const isCollapsed = collapsed && !drawerOpen;
   const closeDrawer = () => setDrawerOpen(false);
-  const needed = requiredPermission(pathname);
-  const allowed = !needed || can(needed);
+  const needed = session.kind === "organization" ? requiredPermission(pathname) : undefined;
+  const wrongArea =
+    (session.kind === "platform" && !pathname.startsWith("/plataforma")) ||
+    (session.kind === "organization" && pathname.startsWith("/plataforma"));
+  const allowed = !wrongArea && (!needed || can(needed));
+  const groups =
+    session.kind === "platform"
+      ? [
+          {
+            section: "PLATAFORMA",
+            items: [{ label: "Empresas", icon: Building2, href: "/plataforma" }],
+          },
+        ]
+      : navGroups;
 
   return (
     <div className="app-shell">
@@ -109,7 +135,7 @@ function ShellLayout({ session, children }: { session: Session; children: ReactN
             <X size={18} />
           </button>
         </div>
-        {!isCollapsed && (
+        {!isCollapsed && session.kind === "organization" && (
           <div className="company-switch" title={session.organization.name}>
             <div className="company-avatar">{initials(session.organization.name)}</div>
             <span>
@@ -119,7 +145,7 @@ function ShellLayout({ session, children }: { session: Session; children: ReactN
           </div>
         )}
         <nav>
-          {navGroups.map((group) => {
+          {groups.map((group) => {
             const items = group.items.filter((item) => !item.permission || can(item.permission));
             if (items.length === 0) return null;
             return (

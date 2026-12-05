@@ -26,6 +26,7 @@ const envSchema = z.object({
         .filter(Boolean),
     )
     .pipe(z.array(z.url({ message: "CORS_ORIGINS deve conter URLs completas" })).min(1)),
+  APP_URL: z.string().url().default("http://localhost:6001"),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(300),
   RATE_LIMIT_WINDOW: z.string().min(1).default("1 minute"),
   // Tentativas de login por IP a cada 15 minutos.

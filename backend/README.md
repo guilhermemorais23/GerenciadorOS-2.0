@@ -1,7 +1,7 @@
 # Backend — Gerenciador OS 2.0
 
-API HTTP do Gerenciador OS 2.0. **Fase B:** base local com SQLite + autenticação, sessões,
-papéis/permissões e isolamento entre empresas. Rotas de cadastro (clientes, técnicos...) vêm na Fase C.
+API HTTP do Gerenciador OS 2.0. Inclui autenticação, sessões, permissões por plano, camada
+administrativa da plataforma e isolamento dos dados de cada empresa.
 
 ## Stack
 
@@ -36,28 +36,35 @@ npm run dev                 # API em http://127.0.0.1:3333
 O `db:seed` mostra no terminal o login do usuário demo (`admin@demo.local`) e uma senha
 gerada — ou usa a senha que você colocar em `SEED_ADMIN_PASSWORD` no `.env`.
 
+Para inicializar o painel da plataforma, rode `npm run platform:create-admin` depois das
+migrations e guarde a senha aleatória exibida. Se precisar recuperar o acesso, use
+`npm run platform:reset-admin-password`; o comando troca a senha e encerra as sessões ativas.
+Configure `APP_URL` com a URL pública do frontend para montar links de convite.
+
 Teste: `curl http://127.0.0.1:3333/health` → `{"status":"ok","database":"ok",...}`
 
 O frontend roda em `http://localhost:6001`, que já é a origem liberada em `CORS_ORIGINS`.
 
 ## Comandos
 
-| Comando               | O que faz                                                                    |
-| --------------------- | ---------------------------------------------------------------------------- |
-| `npm run dev`         | Servidor em modo desenvolvimento (reinicia ao salvar)                        |
-| `npm run build`       | Compila para `dist/`                                                         |
-| `npm start`           | Roda a versão compilada                                                      |
-| `npm test`            | Testes automatizados (usam `prisma/test.db`, recriado a cada execução)       |
-| `npm run typecheck`   | Verificação de tipos                                                         |
-| `npm run lint`        | ESLint                                                                       |
-| `npm run format`      | Formata o código com Prettier                                                |
-| `npm run db:generate` | Regenera o Prisma Client (após mudar o `schema.prisma`)                      |
-| `npm run db:validate` | Valida o `schema.prisma`                                                     |
-| `npm run db:migrate`  | Cria/aplica migration em desenvolvimento (pede um nome para a mudança)       |
-| `npm run db:deploy`   | Aplica migrations existentes sem criar novas                                 |
-| `npm run db:seed`     | Insere a empresa demo (não duplica se já existir)                            |
-| `npm run db:studio`   | Abre o Prisma Studio para ver os dados no navegador                          |
-| `npm run db:reset`    | **Apaga todos os dados locais** e recria o banco (o Prisma pede confirmação) |
+| Comando                                 | O que faz                                                                        |
+| --------------------------------------- | -------------------------------------------------------------------------------- |
+| `npm run dev`                           | Servidor em modo desenvolvimento (reinicia ao salvar)                            |
+| `npm run build`                         | Compila para `dist/`                                                             |
+| `npm start`                             | Roda a versão compilada                                                          |
+| `npm test`                              | Testes automatizados (usam `prisma/test.db`, recriado a cada execução)           |
+| `npm run typecheck`                     | Verificação de tipos                                                             |
+| `npm run lint`                          | ESLint                                                                           |
+| `npm run format`                        | Formata o código com Prettier                                                    |
+| `npm run db:generate`                   | Regenera o Prisma Client (após mudar o `schema.prisma`)                          |
+| `npm run db:validate`                   | Valida o `schema.prisma`                                                         |
+| `npm run db:migrate`                    | Cria/aplica migration em desenvolvimento (pede um nome para a mudança)           |
+| `npm run db:deploy`                     | Aplica migrations existentes sem criar novas                                     |
+| `npm run db:seed`                       | Insere a empresa demo (não duplica se já existir)                                |
+| `npm run db:studio`                     | Abre o Prisma Studio para ver os dados no navegador                              |
+| `npm run db:reset`                      | **Apaga todos os dados locais** e recria o banco (o Prisma pede confirmação)     |
+| `npm run platform:create-admin`         | Cria o primeiro administrador da plataforma e mostra uma senha aleatória uma vez |
+| `npm run platform:reset-admin-password` | Redefine a senha do administrador e revoga as sessões existentes                 |
 
 ### Resetar o banco local
 

@@ -3,6 +3,7 @@ import {
   BriefcaseBusiness,
   CalendarDays,
   ChartNoAxesCombined,
+  Clock3,
   CircleDollarSign,
   ClipboardList,
   FileSignature,
@@ -50,14 +51,25 @@ export const navGroups: NavGroup[] = [
       { label: "Clientes", icon: Users, href: "/clientes", permission: "customers:read" },
       { label: "Técnicos", icon: UserRound, href: "/tecnicos", permission: "technicians:read" },
       { label: "Serviços", icon: Wrench, href: "/servicos", permission: "services:read" },
-      { label: "Equipamentos", icon: BriefcaseBusiness, href: "/equipamentos" },
-      { label: "Contratos", icon: FileSignature, href: "/contratos" },
+      {
+        label: "Equipamentos",
+        icon: BriefcaseBusiness,
+        href: "/equipamentos",
+        permission: "equipment:read",
+      },
+      { label: "Contratos", icon: FileSignature, href: "/contratos", permission: "contracts:read" },
     ],
   },
   {
     section: "GESTÃO",
     items: [
-      { label: "Relatórios", icon: ChartNoAxesCombined, href: "/relatorios" },
+      {
+        label: "Relatórios",
+        icon: ChartNoAxesCombined,
+        href: "/relatorios",
+        permission: "reports:read",
+      },
+      { label: "Ponto", icon: Clock3, permission: "time-clock:read" },
       {
         label: "Financeiro",
         icon: CircleDollarSign,

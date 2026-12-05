@@ -13,18 +13,33 @@ export type Permission =
   | "technicians:write"
   | "services:read"
   | "services:write"
+  | "equipment:read"
+  | "equipment:write"
+  | "contracts:read"
+  | "contracts:write"
+  | "reports:read"
   | "work-orders:read"
   | "work-orders:write"
   | "work-orders:assign"
   | "finance:read"
   | "finance:write"
+  | "time-clock:read"
+  | "time-clock:write"
   | "settings:manage";
 
-export type Session = {
+type SessionBase = {
   user: { id: string; name: string; email: string; role: string };
-  organization: { id: string; name: string; slug: string };
   permissions: Permission[];
 };
+
+export type Session =
+  | (SessionBase & { kind: "platform" })
+  | (SessionBase & {
+      kind: "organization";
+      organization: { id: string; name: string; slug: string };
+      plan: "BASIC" | "TEAM";
+      addons: string[];
+    });
 
 type AuthState =
   | { status: "loading" }
@@ -34,7 +49,7 @@ type AuthState =
 
 type AuthContextValue = {
   state: AuthState;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<Session>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
   can: (permission: Permission) => boolean;
@@ -75,6 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       body: { email, password },
     });
     setState({ status: "authenticated", session });
+    return session;
   }, []);
 
   const logout = useCallback(async () => {
@@ -106,6 +122,7 @@ export function useAuth(): AuthContextValue {
 
 export const ROLE_LABELS: Record<string, string> = {
   OWNER: "Proprietário",
+  PLATFORM_ADMIN: "Dono da plataforma",
   ADMIN: "Administrador",
   MANAGER: "Gestor",
   TECHNICIAN: "Técnico",

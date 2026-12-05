@@ -83,8 +83,8 @@ describe("POST /api/v1/auth/login", () => {
 
   it("senha errada, e-mail inexistente, usuário sem senha e arquivado -> mesma resposta 401", async () => {
     const { user } = await setupUser();
-    const semSenha = await createTestUser(prisma, user.organizationId, { password: null });
-    const arquivado = await createTestUser(prisma, user.organizationId);
+    const semSenha = await createTestUser(prisma, user.organizationId!, { password: null });
+    const arquivado = await createTestUser(prisma, user.organizationId!);
     await prisma.user.update({ where: { id: arquivado.id }, data: { archivedAt: new Date() } });
 
     const attempts = [

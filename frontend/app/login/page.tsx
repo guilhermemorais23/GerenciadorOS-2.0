@@ -23,9 +23,13 @@ function LoginForm() {
   const [error, setError] = useState<string | null>(null);
 
   // Já está logado? Vai direto para o sistema.
+  // Destino depende do tipo de sessão: dono da plataforma vai para /plataforma.
+  const sessionKind = state.status === "authenticated" ? state.session.kind : null;
   useEffect(() => {
-    if (state.status === "authenticated") router.replace(next);
-  }, [state.status, next, router]);
+    if (sessionKind) {
+      router.replace(sessionKind === "platform" ? "/plataforma" : next);
+    }
+  }, [sessionKind, next, router]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -36,8 +40,8 @@ function LoginForm() {
     }
     setSubmitting(true);
     try {
-      await login(email, password);
-      router.replace(next);
+      const session = await login(email, password);
+      router.replace(session.kind === "platform" ? "/plataforma" : next);
     } catch (err) {
       setError(
         err instanceof ApiError

@@ -2,7 +2,8 @@ import cookie from "@fastify/cookie";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { AppError } from "../errors/app-error.js";
 import type { AuthContext, AuthService } from "../modules/auth/auth.service.js";
-import { hasPermission, type Permission } from "../shared/permissions.js";
+import type { OrganizationAuthContext } from "../modules/auth/auth.service.js";
+import type { Permission } from "../shared/permissions.js";
 
 export const SESSION_COOKIE = "gos_session";
 
@@ -74,11 +75,31 @@ export function requireAuth(request: FastifyRequest): AuthContext {
   return request.auth;
 }
 
+/** Exige uma sessão vinculada a uma empresa para impedir acesso cruzado da plataforma. */
+export function requireOrganizationAuth(request: FastifyRequest): OrganizationAuthContext {
+  const auth = requireAuth(request);
+  if (auth.kind !== "organization") {
+    throw new AppError(403, "FORBIDDEN", "Esta área exige uma sessão de empresa.");
+  }
+  return auth;
+}
+
+/** Guarda exclusiva das rotas administrativas da plataforma. */
+export function requirePlatformAdmin(
+  request: FastifyRequest,
+): Extract<AuthContext, { kind: "platform" }> {
+  const auth = requireAuth(request);
+  if (auth.kind !== "platform") {
+    throw new AppError(403, "FORBIDDEN", "Você não tem permissão para acessar a plataforma.");
+  }
+  return auth;
+}
+
 /** preHandler para rotas: exige login e a permissão informada. */
 export function requirePermission(permission: Permission) {
   return async (request: FastifyRequest) => {
-    const auth = requireAuth(request);
-    if (!hasPermission(auth.role, permission)) {
+    const auth = requireOrganizationAuth(request);
+    if (!auth.permissions.includes(permission)) {
       throw new AppError(403, "FORBIDDEN", "Você não tem permissão para esta ação.");
     }
   };

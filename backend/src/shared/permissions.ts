@@ -15,12 +15,19 @@ export const PERMISSIONS = [
   "technicians:write",
   "services:read",
   "services:write",
+  "equipment:read",
+  "equipment:write",
+  "contracts:read",
+  "contracts:write",
+  "reports:read",
   "work-orders:read",
   "work-orders:write",
   "work-orders:assign",
   "finance:read",
   "finance:write",
   "settings:manage",
+  "time-clock:read",
+  "time-clock:write",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 

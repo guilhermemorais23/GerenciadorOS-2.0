@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { useAuth } from "@/lib/auth";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -59,6 +62,7 @@ function Badge({ label, tone }: { label: string; tone: string }) {
   return <span className={`badge badge-${tone}`}>{label}</span>;
 }
 export default function Dashboard() {
+  const { can } = useAuth();
   return (
     <>
       <div className="page-heading">
@@ -230,45 +234,47 @@ export default function Dashboard() {
             </table>
           </div>
         </div>
-        <div className="panel team-panel">
-          <div className="panel-header">
-            <div>
-              <h2>Equipe hoje</h2>
-              <p>Disponibilidade dos técnicos</p>
+        {can("work-orders:assign") && (
+          <div className="panel team-panel">
+            <div className="panel-header">
+              <div>
+                <h2>Equipe hoje</h2>
+                <p>Disponibilidade dos técnicos</p>
+              </div>
+              <Link className="text-link" href="/tecnicos">
+                Equipe <ChevronRight size={15} />
+              </Link>
             </div>
-            <Link className="text-link" href="/tecnicos">
-              Equipe <ChevronRight size={15} />
-            </Link>
+            <TeamRow
+              initials="CS"
+              name="Carlos Silva"
+              role="Climatização"
+              status="Em atendimento"
+              tone="blue"
+            />
+            <TeamRow
+              initials="MC"
+              name="Mariana Costa"
+              role="Elétrica"
+              status="Disponível"
+              tone="green"
+            />
+            <TeamRow
+              initials="RG"
+              name="Rafael Gomes"
+              role="Refrigeração"
+              status="Em atendimento"
+              tone="blue"
+            />
+            <TeamRow
+              initials="JP"
+              name="João Pereira"
+              role="Instalação"
+              status="Offline"
+              tone="gray"
+            />
           </div>
-          <TeamRow
-            initials="CS"
-            name="Carlos Silva"
-            role="Climatização"
-            status="Em atendimento"
-            tone="blue"
-          />
-          <TeamRow
-            initials="MC"
-            name="Mariana Costa"
-            role="Elétrica"
-            status="Disponível"
-            tone="green"
-          />
-          <TeamRow
-            initials="RG"
-            name="Rafael Gomes"
-            role="Refrigeração"
-            status="Em atendimento"
-            tone="blue"
-          />
-          <TeamRow
-            initials="JP"
-            name="João Pereira"
-            role="Instalação"
-            status="Offline"
-            tone="gray"
-          />
-        </div>
+        )}
       </section>
       <section className="panel alerts-panel">
         <div className="panel-header">
