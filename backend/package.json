@@ -24,8 +24,8 @@
     "db:seed": "prisma db seed",
     "db:reset": "prisma migrate reset",
     "db:studio": "prisma studio",
-    "platform:create-admin": "tsx src/scripts/create-platform-admin.ts",
-    "platform:reset-admin-password": "tsx src/scripts/reset-platform-admin.ts"
+    "platform:create-admin": "tsx --env-file-if-exists=.env src/scripts/create-platform-admin.ts",
+    "platform:reset-admin-password": "tsx --env-file-if-exists=.env src/scripts/reset-platform-admin.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",
