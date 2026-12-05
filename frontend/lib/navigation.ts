@@ -25,6 +25,11 @@ export type NavItem = {
   href?: string;
   /** Permissão necessária para ver o item e abrir a tela. Sem permissão = todos logados. */
   permission?: Permission;
+  /**
+   * Quando informado, o item fica destacado só na própria rota e nestes prefixos (evita que
+   * "/plataforma" acenda junto com "/plataforma/metricas").
+   */
+  activePrefixes?: string[];
 };
 
 export type NavGroup = { section: string; items: NavItem[] };
@@ -108,6 +113,12 @@ export function requiredPermission(pathname: string): Permission | undefined {
 /** Item do menu que corresponde à rota atual (ex.: /clientes/novo -> Clientes). */
 export function isNavItemActive(item: NavItem, pathname: string): boolean {
   if (!item.href) return false;
+  if (item.activePrefixes) {
+    return (
+      pathname === item.href ||
+      item.activePrefixes.some((prefix) => pathname === prefix || pathname.startsWith(prefix + "/"))
+    );
+  }
   if (item.href === "/") return pathname === "/";
   return pathname === item.href || pathname.startsWith(item.href + "/");
 }

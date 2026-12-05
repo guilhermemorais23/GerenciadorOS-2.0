@@ -41,6 +41,16 @@ migrations e guarde a senha aleatória exibida. Se precisar recuperar o acesso, 
 `npm run platform:reset-admin-password`; o comando troca a senha e encerra as sessões ativas.
 Configure `APP_URL` com a URL pública do frontend para montar links de convite.
 
+### Alertas por e-mail ao dono da plataforma
+
+`ALERT_EMAIL` define quem recebe os avisos: empresa ativou o acesso, convite vence em 24 h,
+convite venceu sem uso e erro novo no sistema. Os erros também aparecem em
+`/plataforma/erros`. O envio usa a API do [Resend](https://resend.com) com `RESEND_API_KEY`.
+Sem a chave, o e-mail **não é enviado** e só aparece no log do servidor, o que é o normal em
+desenvolvimento. O endereço de teste do Resend (`onboarding@resend.dev`) só entrega para o
+e-mail dono da conta Resend; com domínio próprio verificado, ajuste `MAIL_FROM`.
+A verificação de convites roda ao subir o servidor e depois a cada hora.
+
 Teste: `curl http://127.0.0.1:3333/health` → `{"status":"ok","database":"ok",...}`
 
 O frontend roda em `http://localhost:6001`, que já é a origem liberada em `CORS_ORIGINS`.

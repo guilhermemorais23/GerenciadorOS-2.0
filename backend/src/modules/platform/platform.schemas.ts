@@ -35,3 +35,9 @@ export const acceptInvitationSchema = z.object({
   name: name.optional(),
   password: z.string().min(8).max(128),
 });
+
+export const listErrorsSchema = z.object({
+  status: z.enum(["open", "resolved", "all"]).default("open"),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});

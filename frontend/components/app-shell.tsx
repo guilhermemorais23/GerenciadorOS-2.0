@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Building2,
+  ChartNoAxesCombined,
   ChevronDown,
   Loader2,
   LogOut,
@@ -12,6 +13,7 @@ import {
   RefreshCw,
   Search,
   ShieldAlert,
+  TriangleAlert,
   UserRound,
   WifiOff,
   X,
@@ -82,11 +84,12 @@ function ShellLayout({ session, children }: { session: Session; children: ReactN
   const { can } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Na plataforma, só as telas de empresa (cadastro/detalhe) têm "Voltar".
   const back =
     session.kind === "platform" && pathname.startsWith("/plataforma")
-      ? pathname === "/plataforma"
-        ? null
-        : { href: "/plataforma", label: "Voltar para Empresas" }
+      ? pathname.startsWith("/plataforma/empresas")
+        ? { href: "/plataforma", label: "Voltar para Empresas" }
+        : null
       : getBackTarget(pathname);
   // Na gaveta do celular o menu aparece sempre completo, mesmo se recolhido no desktop.
   const isCollapsed = collapsed && !drawerOpen;
@@ -101,7 +104,16 @@ function ShellLayout({ session, children }: { session: Session; children: ReactN
       ? [
           {
             section: "PLATAFORMA",
-            items: [{ label: "Empresas", icon: Building2, href: "/plataforma" }],
+            items: [
+              {
+                label: "Empresas",
+                icon: Building2,
+                href: "/plataforma",
+                activePrefixes: ["/plataforma/empresas"],
+              },
+              { label: "Métricas", icon: ChartNoAxesCombined, href: "/plataforma/metricas" },
+              { label: "Erros", icon: TriangleAlert, href: "/plataforma/erros" },
+            ],
           },
         ]
       : navGroups;

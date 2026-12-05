@@ -7,6 +7,7 @@ import { effectivePermissions } from "../../shared/plans.js";
 import { hashPassword } from "../auth/password.js";
 import { generateSessionToken, hashSessionToken } from "../auth/session-token.js";
 import { toSessionResponse } from "../auth/auth.service.js";
+import type { PlatformAlerts } from "../alerts/platform-alerts.js";
 
 const INVITATION_DAYS = 7;
 const invalidInvitation = () =>
@@ -30,6 +31,7 @@ export class PlatformService {
     private readonly prisma: PrismaClient,
     private readonly appUrl: string,
     private readonly sessionTtlHours: number,
+    private readonly alerts?: PlatformAlerts,
   ) {}
 
   async list(query: { search?: string; page: number; pageSize: number }) {
@@ -339,6 +341,14 @@ export class PlatformService {
         data: { tokenHash: hashSessionToken(sessionToken), userId: account.id, expiresAt },
       });
       return account;
+    });
+    // Avisa o dono da plataforma por e-mail, sem atrasar a resposta para quem aceitou.
+    void this.alerts?.organizationActivated({
+      organizationId: user.organization!.id,
+      organizationName: user.organization!.name,
+      ownerName: user.name,
+      ownerEmail: user.email,
+      at: acceptedAt,
     });
     const addons = user.organization!.addons.map((addon) => addon.addon);
     return {

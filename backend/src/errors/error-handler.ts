@@ -1,4 +1,4 @@
-import type { FastifyError, FastifyInstance } from "fastify";
+import type { FastifyError, FastifyInstance, FastifyRequest } from "fastify";
 import { ZodError } from "zod";
 import { AppError, type ErrorResponse } from "./app-error.js";
 
@@ -24,7 +24,11 @@ function body(code: string, message: string, details?: unknown): ErrorResponse {
  * aqui decidimos status HTTP e o que é seguro mostrar ao cliente.
  * Erros inesperados (500) nunca expõem mensagem interna nem stack trace.
  */
-export function registerErrorHandler(app: FastifyInstance) {
+export function registerErrorHandler(
+  app: FastifyInstance,
+  // Chamado em todo erro inesperado (500), sem esperar — usado pelo painel de erros da plataforma.
+  onUnexpectedError?: (error: Error, request: FastifyRequest) => Promise<void>,
+) {
   app.setErrorHandler((error: FastifyError | Error, request, reply) => {
     if (error instanceof ZodError) {
       return reply.status(400).send(
@@ -50,6 +54,7 @@ export function registerErrorHandler(app: FastifyInstance) {
     }
 
     request.log.error({ err: error }, "Erro inesperado ao processar a requisição");
+    if (onUnexpectedError) void onUnexpectedError(error, request);
     return reply
       .status(500)
       .send(body("INTERNAL_ERROR", "Erro interno. Tente novamente em instantes."));

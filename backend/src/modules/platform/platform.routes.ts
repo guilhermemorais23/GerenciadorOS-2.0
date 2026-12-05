@@ -10,10 +10,14 @@ import {
   acceptInvitationSchema,
   createOrganizationSchema,
   invitationTokenParamsSchema,
+  listErrorsSchema,
   listOrganizationsSchema,
   updateOrganizationSchema,
 } from "./platform.schemas.js";
 import { PlatformService } from "./platform.service.js";
+import type { PlatformAlerts } from "../alerts/platform-alerts.js";
+import { PlatformMetricsService } from "./platform-metrics.service.js";
+import { SystemErrorsService } from "./system-errors.service.js";
 
 export type PlatformRoutesOptions = {
   prisma: PrismaClient;
@@ -21,10 +25,11 @@ export type PlatformRoutesOptions = {
   sessionTtlHours: number;
   cookie: SessionCookieOptions;
   publicRateLimit: { max: number; timeWindow: string };
+  alerts?: PlatformAlerts;
 };
 
 export async function platformRoutes(app: FastifyInstance, opts: PlatformRoutesOptions) {
-  const service = new PlatformService(opts.prisma, opts.appUrl, opts.sessionTtlHours);
+  const service = new PlatformService(opts.prisma, opts.appUrl, opts.sessionTtlHours, opts.alerts);
   const platformOnly = async (request: Parameters<typeof requirePlatformAdmin>[0]) =>
     requirePlatformAdmin(request);
 
@@ -54,6 +59,27 @@ export async function platformRoutes(app: FastifyInstance, opts: PlatformRoutesO
     },
   );
 
+  // Métricas do negócio para o painel do dono da plataforma.
+  const metrics = new PlatformMetricsService(opts.prisma);
+  app.get("/metrics", { preHandler: platformOnly }, async () => metrics.summary());
+
+  // Erros inesperados agrupados (painel /plataforma/erros).
+  const errors = new SystemErrorsService(opts.prisma);
+  app.get("/errors", { preHandler: platformOnly }, async (request) => {
+    const query = parse(listErrorsSchema, request.query);
+    return errors.list(query);
+  });
+  app.get<{ Params: { id: string } }>(
+    "/errors/:id",
+    { preHandler: platformOnly },
+    async (request) => errors.detail(request.params.id),
+  );
+  app.post<{ Params: { id: string } }>(
+    "/errors/:id/resolve",
+    { preHandler: platformOnly },
+    async (request) => errors.resolve(request.params.id),
+  );
+
   app.post<{ Params: { id: string } }>(
     "/organizations/:id/invitations",
     { preHandler: platformOnly },
@@ -65,7 +91,7 @@ export async function platformRoutes(app: FastifyInstance, opts: PlatformRoutesO
 }
 
 export async function invitationRoutes(app: FastifyInstance, opts: PlatformRoutesOptions) {
-  const service = new PlatformService(opts.prisma, opts.appUrl, opts.sessionTtlHours);
+  const service = new PlatformService(opts.prisma, opts.appUrl, opts.sessionTtlHours, opts.alerts);
   app.get<{ Params: { token: string } }>(
     "/:token",
     { config: { rateLimit: opts.publicRateLimit }, logLevel: "silent" },

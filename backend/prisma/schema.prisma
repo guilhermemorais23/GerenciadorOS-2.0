@@ -88,18 +88,21 @@ model OrganizationAddon {
 
 // O hash do token é único; o token original só existe no link apresentado ao criador.
 model Invitation {
-  id             String       @id @default(cuid())
-  tokenHash      String       @unique
-  email          String
-  organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  role           String       @default("OWNER")
-  expiresAt      DateTime
-  usedAt         DateTime?
-  revokedAt      DateTime?
-  createdById    String?
-  createdBy      User?        @relation("InvitationCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt      DateTime     @default(now())
+  id                  String       @id @default(cuid())
+  tokenHash           String       @unique
+  email               String
+  organizationId      String
+  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  role                String       @default("OWNER")
+  expiresAt           DateTime
+  usedAt              DateTime?
+  revokedAt           DateTime?
+  // Avisos por e-mail ao dono da plataforma já enviados (evita repetir).
+  expiringAlertSentAt DateTime?
+  expiredAlertSentAt  DateTime?
+  createdById         String?
+  createdBy           User?        @relation("InvitationCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt           DateTime     @default(now())
 
   @@index([organizationId, createdAt])
   @@index([email])
@@ -256,4 +259,26 @@ model Notification {
   @@index([userId, createdAt])
   @@index([organizationId])
   @@index([workOrderId])
+}
+
+// Erro inesperado (500) agrupado por "impressão digital" (método + rota + tipo + mensagem).
+// Mostrado ao dono da plataforma em /plataforma/erros. Não guarda corpo da requisição,
+// cookies nem senhas.
+model SystemError {
+  id             String  @id @default(cuid())
+  fingerprint    String  @unique
+  method         String
+  route          String
+  errorName      String
+  message        String
+  stack          String?
+  // Empresa da última ocorrência (se a requisição era de uma sessão de empresa).
+  organizationId String?
+
+  count       Int       @default(1)
+  firstSeenAt DateTime  @default(now())
+  lastSeenAt  DateTime  @default(now())
+  resolvedAt  DateTime?
+
+  @@index([resolvedAt, lastSeenAt])
 }

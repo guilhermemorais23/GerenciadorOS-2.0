@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
 import { loadConfig, type AppConfig } from "../src/config/env.js";
 import { createPrismaClient, type PrismaClient } from "../src/database.js";
+import type { Mailer } from "../src/modules/alerts/mailer.js";
 
 export const TEST_DATABASE_URL = "file:./prisma/test.db";
 
@@ -22,8 +23,9 @@ export function testPrisma(): PrismaClient {
 export async function testApp(
   overrides: Record<string, string> = {},
   prisma: PrismaClient = testPrisma(),
+  mailer?: Mailer,
 ): Promise<{ app: FastifyInstance; prisma: PrismaClient }> {
-  const app = await buildApp({ config: testConfig(overrides), prisma });
+  const app = await buildApp({ config: testConfig(overrides), prisma, mailer });
   return { app, prisma };
 }
 

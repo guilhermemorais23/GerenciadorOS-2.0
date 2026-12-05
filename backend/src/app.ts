@@ -2,6 +2,9 @@ import Fastify, { type FastifyInstance } from "fastify";
 import type { AppConfig } from "./config/env.js";
 import type { PrismaClient } from "./database.js";
 import { registerErrorHandler } from "./errors/error-handler.js";
+import { ErrorTracker } from "./modules/alerts/error-tracker.js";
+import { LogMailer, ResendMailer, type Mailer } from "./modules/alerts/mailer.js";
+import { PlatformAlerts } from "./modules/alerts/platform-alerts.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
 import { AuthService } from "./modules/auth/auth.service.js";
 import { healthRoutes } from "./modules/health/health.routes.js";
@@ -15,13 +18,28 @@ import { registerSecurity } from "./plugins/security.js";
 export type BuildAppOptions = {
   config: AppConfig;
   prisma: PrismaClient;
+  /** Envio de e-mail. Padrão: Resend se houver RESEND_API_KEY, senão só log. Testes passam um em memória. */
+  mailer?: Mailer;
 };
+
+declare module "fastify" {
+  interface FastifyInstance {
+    /** Alertas por e-mail ao dono da plataforma (usado também pela verificação de convites). */
+    platformAlerts: PlatformAlerts;
+    /** Registro de erros 500 (também usado pela limpeza periódica). */
+    errorTracker: ErrorTracker;
+  }
+}
 
 /**
  * Monta a aplicação sem abrir porta — server.ts chama listen(), e os testes usam
  * app.inject() direto, sem rede.
  */
-export async function buildApp({ config, prisma }: BuildAppOptions): Promise<FastifyInstance> {
+export async function buildApp({
+  config,
+  prisma,
+  mailer,
+}: BuildAppOptions): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
       level: config.LOG_LEVEL,
@@ -42,7 +60,20 @@ export async function buildApp({ config, prisma }: BuildAppOptions): Promise<Fas
     bodyLimit: 1_048_576, // 1 MB — uploads terão estratégia própria.
   });
 
-  registerErrorHandler(app);
+  // Alertas ao dono da plataforma e registro de erros inesperados (painel /plataforma/erros).
+  const alerts = new PlatformAlerts(
+    mailer ??
+      (config.RESEND_API_KEY
+        ? new ResendMailer(config.RESEND_API_KEY, config.MAIL_FROM)
+        : new LogMailer(app.log)),
+    config.ALERT_EMAIL,
+    config.APP_URL,
+    app.log,
+  );
+  app.decorate("platformAlerts", alerts);
+  const errorTracker = new ErrorTracker(prisma, alerts, app.log);
+  app.decorate("errorTracker", errorTracker);
+  registerErrorHandler(app, (error, request) => errorTracker.record(error, request));
   await registerSecurity(app, {
     rateLimitMax: config.RATE_LIMIT_MAX,
     rateLimitWindow: config.RATE_LIMIT_WINDOW,
@@ -72,6 +103,7 @@ export async function buildApp({ config, prisma }: BuildAppOptions): Promise<Fas
     sessionTtlHours: config.SESSION_TTL_HOURS,
     cookie: { secure: config.COOKIE_SECURE },
     publicRateLimit: { max: 10, timeWindow: "15 minutes" },
+    alerts,
   };
   await app.register(platformRoutes, { prefix: "/api/v1/platform", ...platformOptions });
   await app.register(invitationRoutes, { prefix: "/api/v1/invitations", ...platformOptions });
