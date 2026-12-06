@@ -1,37 +1,51 @@
-import Fastify from "fastify";
-import cors from "@fastify/cors";
-import helmet from "@fastify/helmet";
-import rateLimit from "@fastify/rate-limit";
+import { buildApp } from "./app.js";
+import { loadConfig } from "./config/env.js";
+import { createPrismaClient } from "./database.js";
+import { runInvitationAlerts } from "./modules/alerts/invitation-alerts.job.js";
 
-const env = {
-  host: process.env.API_HOST ?? "0.0.0.0",
-  port: Number(process.env.API_PORT ?? 3333),
-  frontendOrigin: process.env.FRONTEND_ORIGIN ?? "http://localhost:3000",
-};
+/** De quanto em quanto tempo verifica convites vencendo/vencidos (1 hora). */
+const INVITATION_CHECK_MS = 60 * 60 * 1000;
 
-const app = Fastify({ logger: true });
+async function main() {
+  const config = loadConfig();
+  const prisma = createPrismaClient(config.DATABASE_URL);
+  const app = await buildApp({ config, prisma });
 
-await app.register(helmet);
-await app.register(cors, { origin: env.frontendOrigin });
-await app.register(rateLimit, { max: 100, timeWindow: "1 minute" });
+  // Tarefas de hora em hora: avisos de convite por e-mail e limpeza de erros antigos.
+  const checkInvitations = () =>
+    runInvitationAlerts(prisma, app.platformAlerts)
+      .then((r) => {
+        if (r.expiring || r.expired) app.log.info(r, "Alertas de convite enviados");
+      })
+      .catch((err: unknown) => app.log.error({ err }, "Falha na verificação de convites"))
+      .then(() => app.errorTracker.purgeOldResolved())
+      .catch((err: unknown) => app.log.error({ err }, "Falha na limpeza de erros antigos"));
+  const invitationTimer = setInterval(() => void checkInvitations(), INVITATION_CHECK_MS);
+  invitationTimer.unref();
 
-app.get("/health", async () => ({
-  status: "ok",
-  service: "gerenciador-os-api",
-  timestamp: new Date().toISOString(),
-}));
+  // Encerramento limpo (Ctrl+C / parada do processo): fecha conexões antes de sair.
+  const shutdown = async (signal: string) => {
+    app.log.info({ signal }, "Encerrando servidor...");
+    clearInterval(invitationTimer);
+    await app.close();
+    await prisma.$disconnect();
+    process.exit(0);
+  };
+  process.once("SIGINT", () => void shutdown("SIGINT"));
+  process.once("SIGTERM", () => void shutdown("SIGTERM"));
 
-app.setErrorHandler((error, _request, reply) => {
-  app.log.error(error);
-  reply.status(error.statusCode ?? 500).send({
-    error: "INTERNAL_SERVER_ERROR",
-    message: "Não foi possível processar a solicitação.",
-  });
-});
-
-try {
-  await app.listen({ host: env.host, port: env.port });
-} catch (error) {
-  app.log.error(error);
-  process.exit(1);
+  try {
+    await app.listen({ host: config.HOST, port: config.PORT });
+    void checkInvitations();
+  } catch (err) {
+    app.log.error({ err }, "Falha ao iniciar o servidor");
+    await prisma.$disconnect();
+    process.exit(1);
+  }
 }
+
+main().catch((err: unknown) => {
+  // Erros de configuração chegam aqui antes do logger existir.
+  console.error(err instanceof Error ? err.message : err);
+  process.exit(1);
+});
