@@ -13,6 +13,7 @@ import { customersRoutes } from "./modules/customers/customers.routes.js";
 import { servicesRoutes } from "./modules/services/services.routes.js";
 import { techniciansRoutes } from "./modules/technicians/technicians.routes.js";
 import { notificationsRoutes } from "./modules/notifications/notifications.routes.js";
+import { workOrdersRoutes } from "./modules/work-orders/work-orders.routes.js";
 import { invitationRoutes, platformRoutes } from "./modules/platform/platform.routes.js";
 import { registerAuth, registerOriginCheck } from "./plugins/auth.js";
 import { registerCors } from "./plugins/cors.js";
@@ -103,6 +104,8 @@ export async function buildApp({
   await app.register(customersRoutes, { prefix: "/api/v1/customers", prisma });
   await app.register(techniciansRoutes, { prefix: "/api/v1/technicians", prisma });
   await app.register(servicesRoutes, { prefix: "/api/v1/services", prisma });
+  // Ordens de serviço e agenda (Fase D).
+  await app.register(workOrdersRoutes, { prefix: "/api/v1/work-orders", prisma });
   await app.register(notificationsRoutes, { prefix: "/api/v1/notifications", prisma });
   const platformOptions = {
     prisma,

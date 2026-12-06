@@ -139,6 +139,9 @@ export default function TechniciansPage() {
                   <th>TELEFONE</th>
                   <th>CIDADE</th>
                   <th>ACESSO AO APP</th>
+                  <th className="num" title="OS em aberto / concluídas">
+                    OS ATIVAS / CONCLUÍDAS
+                  </th>
                   {canWrite && <th className="num">AÇÕES</th>}
                 </tr>
               </thead>
@@ -169,6 +172,11 @@ export default function TechniciansPage() {
                     </td>
                     <td className={technician.hasAccess ? undefined : "muted"}>
                       {technician.hasAccess ? "Com acesso" : "Sem acesso"}
+                    </td>
+                    <td className="num">
+                      {/* Contadores reais de OS (Fase D): em aberto / concluídas. */}
+                      <b>{technician.activeWorkOrders}</b>
+                      <span className="muted"> / {technician.completedWorkOrders}</span>
                     </td>
                     {canWrite && (
                       <td>

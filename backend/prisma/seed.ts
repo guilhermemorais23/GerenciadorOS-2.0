@@ -37,6 +37,12 @@ async function ensureDemoAdminPassword(prisma: PrismaClient) {
   );
 }
 
+/** Amanhã às `hour` horas no horário de Brasília (UTC-3). */
+function tomorrowAt(hour: number): Date {
+  const d = new Date(Date.now() + 86_400_000);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), hour + 3));
+}
+
 async function main() {
   const prisma = createPrismaClient(process.env.DATABASE_URL ?? "file:./prisma/dev.db");
   try {
@@ -115,6 +121,9 @@ async function main() {
         title: "Instalação elétrica",
         priority: "MEDIUM",
         status: "SCHEDULED",
+        // Agendada exige data: amanhã, 14h-17h (horário de Brasília).
+        scheduledStart: tomorrowAt(14),
+        scheduledEnd: tomorrowAt(17),
       },
       {
         customerId: padaria!.id,

@@ -1,256 +1,396 @@
 "use client";
-import { useParams, useRouter } from "next/navigation";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
 import { useState } from "react";
 import {
-  ArrowLeft,
+  AlertTriangle,
   CalendarClock,
-  CheckCircle2,
-  ClipboardCheck,
-  MapPin,
-  Phone,
   Camera,
-  Package,
+  CheckCircle2,
   Clock3,
-  MoreHorizontal,
+  FileText,
+  List,
+  Mail,
+  MapPin,
+  Package,
+  Pencil,
+  Phone,
 } from "lucide-react";
-import { PageHeader, PrimaryButton, SecondaryButton, StatusBadge, Panel } from "@/components/ui";
+import { PageHeader, Panel, StatusBadge } from "@/components/ui";
+import { LoadState } from "@/components/cadastros";
+import { ApiError } from "@/lib/api";
+import { initials, useAuth } from "@/lib/auth";
+import { formatMoney, formatPhone } from "@/lib/format";
+import {
+  PRIORITY_LABELS,
+  TRANSITION_LABELS,
+  describeEvent,
+  displayStatus,
+  formatDateTime,
+  formatSchedule,
+  orderPath,
+  ordersApi,
+  priorityClass,
+  type WorkOrderDetail,
+  type WorkOrderStatus,
+} from "@/lib/ordens";
+import { useApiQuery } from "@/lib/use-api";
 
-const steps = [
-  {
-    title: "OS criada",
-    description: "Solicitação registrada pelo administrador",
-    time: "30 nov · 09:12",
-    done: true,
-  },
-  {
-    title: "Técnico designado",
-    description: "Carlos Silva foi vinculado à ordem",
-    time: "30 nov · 09:20",
-    done: true,
-  },
-  {
-    title: "Atendimento iniciado",
-    description: "Técnico iniciou o atendimento no local",
-    time: "30 nov · 14:06",
-    done: true,
-  },
-  {
-    title: "Execução do serviço",
-    description: "Diagnóstico e manutenção em andamento",
-    time: "Em andamento",
-    done: false,
-  },
-  {
-    title: "Finalização",
-    description: "Checklist, fotos e confirmação do cliente",
-    time: "Pendente",
-    done: false,
-  },
-];
+/** "há 5 min", "há 3 h", "há 2 dias" desde a abertura. */
+function since(iso: string) {
+  const minutes = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60_000));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours} h`;
+  return `${Math.floor(hours / 24)} dias`;
+}
+
+/** Status que pedem confirmação antes (não têm volta). */
+const FINAL: WorkOrderStatus[] = ["COMPLETED", "CANCELED"];
+
+/** /os/[id] — detalhe da OS: dados, itens com total, responsável, cliente e histórico. */
 export default function OrderDetailsPage() {
-  const router = useRouter();
-  const params = useParams<{ id: string }>();
-  const orderId = String(params.id ?? "01482")
-    .replace(/^OS-/, "")
-    .padStart(5, "0");
-  const [status, setStatus] = useState("Em andamento");
-  // A demonstração só tem dados da OS-01482: outras ordens mostram "não encontrada" em vez
-  // de exibir os dados de outra OS como se fossem desta.
-  if (orderId !== "01482") {
+  const { id } = useParams<{ id: string }>();
+  const { can } = useAuth();
+  const query = useApiQuery<WorkOrderDetail>(orderPath(id));
+  const [busy, setBusy] = useState<WorkOrderStatus | null>(null);
+  const [confirming, setConfirming] = useState<WorkOrderStatus | null>(null);
+  const [actionError, setActionError] = useState("");
+  const order = query.data && query.data.id === id ? query.data : undefined;
+
+  if (!order) {
     return (
       <div className="os-page">
-        <section className="panel os-not-found">
-          <h1>OS-{orderId} não encontrada</h1>
-          <p>
-            Esta demonstração possui detalhes completos apenas para a OS-01482. Não exibiremos os
-            dados de outra ordem como se fossem desta.
-          </p>
-          <SecondaryButton onClick={() => router.push("/os")}>Ver lista de ordens</SecondaryButton>
-        </section>
+        <LoadState error={query.error} onRetry={query.reload} listHref="/os" />
       </div>
     );
   }
+
+  async function changeStatus(status: WorkOrderStatus) {
+    setBusy(status);
+    setActionError("");
+    try {
+      await ordersApi.changeStatus(order!.id, status);
+      setConfirming(null);
+      query.reload();
+    } catch (err) {
+      setActionError(
+        err instanceof ApiError ? err.message : "Não foi possível mudar o status. Tente de novo.",
+      );
+      // Se outra pessoa mudou a OS, recarrega para mostrar o estado atual.
+      if (err instanceof ApiError && err.status === 409) query.reload();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const status = displayStatus(order);
+  const { transitions } = order.permissions;
+  // Botão principal: o próximo passo natural; os demais ficam como secundários.
+  const primary = (["COMPLETED", "IN_PROGRESS", "SCHEDULED"] as WorkOrderStatus[]).find((s) =>
+    transitions.includes(s),
+  );
+  const secondary = transitions.filter((s) => s !== primary);
+  const canOpenCustomer = can("customers:write") && !order.customer.archived;
+
+  const actionButton = (target: WorkOrderStatus, isPrimary: boolean) => (
+    <button
+      key={target}
+      type="button"
+      className={target === "CANCELED" ? "btn-danger" : isPrimary ? "btn-primary" : "btn-secondary"}
+      disabled={busy !== null}
+      onClick={() => (FINAL.includes(target) ? setConfirming(target) : void changeStatus(target))}
+    >
+      {target === "COMPLETED" && <CheckCircle2 size={16} />}
+      {busy === target ? "Aguarde…" : TRANSITION_LABELS[target]}
+    </button>
+  );
+
   return (
     <div className="os-page">
       <PageHeader
-        eyebrow={`ORDEM DE SERVIÇO · OS-${orderId}`}
-        title="Manutenção preventiva de AC"
-        description="Hospital São Lucas · Unidade Centro"
+        eyebrow={`ORDEM DE SERVIÇO · ${order.code}`}
+        title={order.title}
+        description={`${order.customer.name}${order.customer.city ? ` · ${order.customer.city}` : ""}`}
         actions={
           <>
-            <SecondaryButton onClick={() => router.push("/os")}>
-              <MoreHorizontal size={16} /> Lista de OS
-            </SecondaryButton>
-            <PrimaryButton
-              onClick={() =>
-                setStatus((s) => (s === "Em andamento" ? "Concluída" : "Em andamento"))
-              }
-            >
-              {" "}
-              {status === "Em andamento" ? "Concluir OS" : "Reabrir OS"}
-            </PrimaryButton>
+            <Link className="btn-secondary" href="/os">
+              <List size={16} /> Lista de OS
+            </Link>
+            {order.permissions.canEdit && (
+              <Link className="btn-secondary" href={`/os/${encodeURIComponent(order.id)}/editar`}>
+                <Pencil size={16} /> Editar
+              </Link>
+            )}
+            {primary && actionButton(primary, true)}
           </>
         }
       />
       <div className="detail-status-row">
-        <StatusBadge label={status} />
-        <span className="priority priority-alta">Prioridade alta</span>
-        <span className="detail-muted">
-          <Clock3 size={14} /> Aberta há 2h 18min
+        <StatusBadge label={status.label} tone={status.tone} />
+        <span className={priorityClass(order.priority)}>
+          Prioridade {PRIORITY_LABELS[order.priority].toLowerCase()}
         </span>
+        <span className="detail-muted">
+          <Clock3 size={14} /> Aberta há {since(order.createdAt)}
+        </span>
+        {secondary.length > 0 && (
+          <span className="os-status-actions">
+            {secondary.map((target) => actionButton(target, false))}
+          </span>
+        )}
       </div>
+
+      {confirming && (
+        <div className={`cad-notice ${confirming === "CANCELED" ? "danger" : "info"} os-confirm`}>
+          <b>
+            {confirming === "COMPLETED" ? `Concluir a ${order.code}?` : `Cancelar a ${order.code}?`}
+          </b>{" "}
+          {confirming === "COMPLETED"
+            ? "Depois de concluída, a OS não pode mais ser editada. A gestão recebe o aviso no sino."
+            : "A OS cancelada sai da agenda e não pode ser reaberta."}
+          <div className="cad-confirm">
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={busy !== null}
+              onClick={() => setConfirming(null)}
+            >
+              Voltar
+            </button>
+            <button
+              type="button"
+              className={confirming === "CANCELED" ? "btn-danger solid" : "btn-primary"}
+              disabled={busy !== null}
+              onClick={() => void changeStatus(confirming)}
+            >
+              {busy ? "Aguarde…" : confirming === "COMPLETED" ? "Sim, concluir" : "Sim, cancelar"}
+            </button>
+          </div>
+        </div>
+      )}
+      {actionError && (
+        <div className="cad-notice danger" role="alert">
+          {actionError}
+        </div>
+      )}
+      {order.overdue && (
+        <div className="cad-notice warning" role="status">
+          <AlertTriangle size={15} aria-hidden /> O horário previsto de término (
+          {formatDateTime(order.scheduledEnd)}) já passou e a OS ainda não foi concluída.
+        </div>
+      )}
+
       <div className="detail-grid">
         <section className="detail-main">
           <Panel>
             <div className="detail-panel-title">
               <h2>Resumo do atendimento</h2>
-              <span className="detail-muted">Atualizado há 8 min</span>
+              <span className="detail-muted">Atualizada {formatDateTime(order.updatedAt)}</span>
             </div>
             <div className="detail-summary-grid">
               <div>
-                <small>Equipamento</small>
-                <b>Ar-condicionado split · 24.000 BTUs</b>
+                <small>Serviço principal</small>
+                <b>
+                  {order.service ? order.service.name : "Não definido"}
+                  {order.service?.archived && <span className="os-archived-tag">arquivado</span>}
+                </b>
               </div>
               <div>
                 <small>Solicitação</small>
-                <b>Revisão preventiva e limpeza de filtros</b>
+                <b>{order.title}</b>
               </div>
               <div>
                 <small>Agendamento</small>
-                <b>Hoje, 30 nov · 14:00–16:00</b>
+                <b>{formatSchedule(order.scheduledStart, order.scheduledEnd)}</b>
               </div>
               <div>
                 <small>Local</small>
-                <b>Bloco B · 3º andar</b>
+                <b>{order.address || order.customer.address || "Não informado"}</b>
               </div>
             </div>
             <div className="detail-description">
               <small>DESCRIÇÃO</small>
-              <p>
-                Realizar manutenção preventiva no equipamento, verificar funcionamento, limpar
-                filtros e conferir possíveis ruídos ou vazamentos.
-              </p>
+              <p>{order.description || "Sem descrição."}</p>
             </div>
           </Panel>
+
           <Panel>
             <div className="detail-panel-title">
-              <h2>Checklist de execução</h2>
-              <span className="detail-progress">2 de 5 itens</span>
+              <h2>Serviços e materiais</h2>
+              <span className="detail-progress os-money">{formatMoney(order.totalCents)}</span>
             </div>
-            <div className="detail-checklist">
-              <div className="check-done">
-                <CheckCircle2 size={17} /> Inspeção visual do equipamento
+            {order.items.length === 0 ? (
+              <div className="detail-empty">
+                <Package size={18} /> Nenhum item registrado nesta OS.
               </div>
-              <div className="check-done">
-                <CheckCircle2 size={17} /> Verificação de funcionamento
+            ) : (
+              <div className="os-table-scroll">
+                <table className="cad-table os-items-table">
+                  <thead>
+                    <tr>
+                      <th>ITEM</th>
+                      <th className="num">QTD.</th>
+                      <th className="num">VALOR UNIT.</th>
+                      <th className="num">TOTAL</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {order.items.map((item) => (
+                      <tr key={item.id}>
+                        <td>
+                          <b>{item.description}</b>
+                          <span className={`cad-tag ${item.kind === "MATERIAL" ? "person" : ""}`}>
+                            {item.kind === "SERVICE" ? "Serviço" : "Material"}
+                          </span>
+                        </td>
+                        <td className="num">{item.quantity}</td>
+                        <td className="num os-money">{formatMoney(item.unitPriceCents)}</td>
+                        <td className="num os-money">{formatMoney(item.totalCents)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td colSpan={3}>Total da OS</td>
+                      <td className="num os-money">
+                        <b>{formatMoney(order.totalCents)}</b>
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
               </div>
-              <div>
-                <ClipboardCheck size={17} /> Limpeza dos filtros
-              </div>
-              <div>
-                <ClipboardCheck size={17} /> Conferência de pressão e temperatura
-              </div>
-              <div>
-                <ClipboardCheck size={17} /> Registrar conclusão e orientação ao cliente
-              </div>
-            </div>
+            )}
           </Panel>
+
+          {order.status === "COMPLETED" && (
+            <Panel>
+              <div className="detail-panel-title">
+                <h2>Documento da OS</h2>
+              </div>
+              <div className="detail-photo-placeholder">
+                <div>
+                  <FileText size={22} />
+                  <b>Concluída em {formatDateTime(order.completedAt)}</b>
+                  <small>PDF da OS e envio ao cliente chegam na próxima etapa.</small>
+                </div>
+                <button className="btn-secondary" disabled title="Disponível na próxima etapa">
+                  <Mail size={15} /> Enviar ao cliente · em breve
+                </button>
+              </div>
+            </Panel>
+          )}
+
           <Panel>
             <div className="detail-panel-title">
               <h2>Fotos do atendimento</h2>
-              <button className="detail-action">
-                Ver todas <ArrowLeft size={13} />
-              </button>
             </div>
             <div className="detail-photo-placeholder">
               <div>
                 <Camera size={22} />
                 <b>Fotos antes e depois</b>
-                <small>Nenhuma foto adicionada ainda</small>
+                <small>Envio de fotos chega em uma próxima etapa.</small>
               </div>
-              <button
-                className="btn-secondary"
-                disabled
-                title="Upload de arquivos será habilitado na integração"
-              >
-                Adicionar fotos · indisponível
+              <button className="btn-secondary" disabled title="Disponível em uma próxima etapa">
+                Adicionar fotos · em breve
               </button>
-            </div>
-          </Panel>
-          <Panel>
-            <div className="detail-panel-title">
-              <h2>Materiais e peças</h2>
-              <button
-                className="detail-action"
-                disabled
-                title="Registro de materiais será habilitado com o backend"
-              >
-                Adicionar item · indisponível
-              </button>
-            </div>
-            <div className="detail-empty">
-              <Package size={18} /> Nenhum material registrado nesta OS.
             </div>
           </Panel>
         </section>
+
         <aside className="detail-side">
           <Panel>
             <div className="detail-panel-title">
               <h2>Responsável</h2>
             </div>
-            <div className="detail-person">
-              <div className="detail-avatar">CS</div>
-              <div>
-                <b>Carlos Silva</b>
-                <small>Técnico · Climatização</small>
-              </div>
-            </div>
+            {order.technician ? (
+              <>
+                <div className="detail-person">
+                  <div className="detail-avatar">{initials(order.technician.name)}</div>
+                  <div>
+                    <b>
+                      {order.technician.name}
+                      {order.technician.archived && (
+                        <span className="os-archived-tag">arquivado</span>
+                      )}
+                    </b>
+                    <small>
+                      Técnico{order.technician.specialty ? ` · ${order.technician.specialty}` : ""}
+                    </small>
+                  </div>
+                </div>
+                {order.technician.phone && (
+                  <div className="detail-contact">
+                    <Phone size={15} /> {formatPhone(order.technician.phone)}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="detail-empty">Sem técnico atribuído.</div>
+            )}
             <div className="detail-contact">
-              <Phone size={15} /> (83) 98888-1234
-            </div>
-            <div className="detail-contact">
-              <CalendarClock size={15} /> Hoje · 14:00
+              <CalendarClock size={15} /> {formatSchedule(order.scheduledStart, order.scheduledEnd)}
             </div>
           </Panel>
+
           <Panel>
             <div className="detail-panel-title">
               <h2>Cliente</h2>
             </div>
             <div className="detail-person">
-              <div className="detail-avatar client-avatar">HS</div>
+              <div className="detail-avatar client-avatar">{initials(order.customer.name)}</div>
               <div>
-                <b>Hospital São Lucas</b>
-                <small>Cliente corporativo</small>
+                <b>
+                  {order.customer.name}
+                  {order.customer.archived && <span className="os-archived-tag">arquivado</span>}
+                </b>
+                <small>{order.customer.type === "COMPANY" ? "Empresa" : "Pessoa"}</small>
               </div>
             </div>
-            <div className="detail-contact">
-              <MapPin size={15} /> Av. Epitácio Pessoa, 1200 · João Pessoa
-            </div>
-            <button
-              className="detail-action full"
-              disabled
-              title="Navegação para cliente será vinculada quando os dados estiverem conectados"
-            >
-              Cadastro do cliente · indisponível
-            </button>
+            {order.customer.phone && (
+              <div className="detail-contact">
+                <Phone size={15} /> {formatPhone(order.customer.phone)}
+              </div>
+            )}
+            {(order.customer.address || order.customer.city) && (
+              <div className="detail-contact">
+                <MapPin size={15} />{" "}
+                {[order.customer.address, order.customer.city].filter(Boolean).join(" · ")}
+              </div>
+            )}
+            {canOpenCustomer && (
+              <Link
+                className="detail-action full"
+                href={`/clientes/${encodeURIComponent(order.customer.id)}`}
+              >
+                Abrir cadastro do cliente
+              </Link>
+            )}
           </Panel>
+
           <Panel>
             <div className="detail-panel-title">
               <h2>Histórico</h2>
             </div>
             <div className="detail-timeline">
-              {steps.map((s) => (
-                <div className="timeline-item" key={s.title}>
-                  <div className={s.done ? "timeline-marker done" : "timeline-marker"}>
-                    {s.done && <CheckCircle2 size={12} />}
+              {[...order.events].reverse().map((event) => {
+                const text = describeEvent(event);
+                return (
+                  <div className="timeline-item" key={event.id}>
+                    <div className="timeline-marker done">
+                      <CheckCircle2 size={12} />
+                    </div>
+                    <div>
+                      <b>{text.title}</b>
+                      <small>{text.detail}</small>
+                      <span>
+                        {formatDateTime(event.createdAt)} · {event.userName}
+                      </span>
+                    </div>
                   </div>
-                  <div>
-                    <b>{s.title}</b>
-                    <small>{s.description}</small>
-                    <span>{s.time}</span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </Panel>
         </aside>

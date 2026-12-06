@@ -68,8 +68,9 @@ model User {
 
   technician         Technician?
   sessions           Session[]
-  createdInvitations Invitation[]   @relation("InvitationCreator")
+  createdInvitations Invitation[]     @relation("InvitationCreator")
   notifications      Notification[]
+  workOrderEvents    WorkOrderEvent[]
 
   @@index([organizationId])
 }
@@ -192,7 +193,8 @@ model Service {
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 
-  workOrders WorkOrder[]
+  workOrders     WorkOrder[]
+  workOrderItems WorkOrderItem[]
 
   @@unique([organizationId, name])
 }
@@ -218,19 +220,79 @@ model WorkOrder {
   status      String // OPEN | SCHEDULED | IN_PROGRESS | WAITING | COMPLETED | CANCELED
   address     String?
 
+  // Agendamento: os dois juntos ou nenhum (fim sempre depois do início).
   scheduledStart DateTime?
   scheduledEnd   DateTime?
   completedAt    DateTime?
+  canceledAt     DateTime?
+
+  // Soma dos itens em centavos. Calculada SEMPRE no servidor (nunca vem do navegador).
+  totalCents Int @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   notifications Notification[]
+  items         WorkOrderItem[]
+  events        WorkOrderEvent[]
 
   @@unique([organizationId, number])
   @@index([organizationId, status])
   @@index([organizationId, technicianId, scheduledStart])
+  @@index([organizationId, scheduledStart])
+  @@index([organizationId, completedAt])
+  @@index([organizationId, createdAt])
   @@index([customerId])
+}
+
+// Item da OS (serviço ou material). A OS guarda o PRÓPRIO preço: descrição e valor são
+// copiados do cadastro do serviço no momento em que o item entra e podem ser editados.
+// Mudar o preço no cadastro depois NÃO altera OS existentes.
+model WorkOrderItem {
+  id             String    @id @default(cuid())
+  organizationId String
+  workOrderId    String
+  workOrder      WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  // Serviço de origem (só referência; o preço vale o que está gravado aqui).
+  serviceId      String?
+  service        Service?  @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+
+  kind           String // SERVICE | MATERIAL
+  description    String
+  quantity       Int
+  unitPriceCents Int
+  // quantity x unitPriceCents, gravado para o histórico não depender de recálculo.
+  totalCents     Int
+  position       Int
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([workOrderId, position])
+  @@index([organizationId])
+  @@index([serviceId])
+}
+
+// Histórico da OS para auditoria: quem fez o quê e quando. Só cresce (nunca editado).
+// userName é copiado no momento do evento para o histórico continuar legível mesmo se
+// o usuário for arquivado ou renomeado.
+model WorkOrderEvent {
+  id             String    @id @default(cuid())
+  organizationId String
+  workOrderId    String
+  workOrder      WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userName       String
+
+  // CREATED | STATUS_CHANGED | ASSIGNED | RESCHEDULED | UPDATED
+  type      String
+  fromValue String?
+  toValue   String?
+  createdAt DateTime @default(now())
+
+  @@index([workOrderId, createdAt])
+  @@index([organizationId])
 }
 
 // Aviso exibido no sino do topo para UM usuário (cada pessoa tem seu próprio "lido").

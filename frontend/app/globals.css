@@ -4753,3 +4753,407 @@ button:disabled {
     font-size: 16px;
   }
 }
+
+/* ==========================================================================
+   Ordens de Serviço e Agenda (Fase D): itens da OS, busca de cliente, avisos de
+   conflito, agenda real e painel. Cores novas sempre em par escuro/claro.
+   ========================================================================== */
+:root {
+  --warn-bg: #2b2112;
+  --warn-line: #6b5223;
+  --warn-text: #ffd994;
+  --info-line: #3a8cff;
+  --info-bg: #3a8cff14;
+  --info-text: #8fc0ff;
+  --os-archived-bg: #2a2f3a;
+  --os-archived-text: #b9c3d1;
+  --os-picker-hover: #17304f;
+  --agenda-green-bg: #143528;
+  --agenda-green-text: #b9f0d5;
+  --agenda-conflict: #ff6b78;
+  --agenda-today: #3a8cff;
+  --priority-urgent: #ff5c6c;
+}
+:root[data-theme="light"] {
+  --warn-bg: #fff6e0;
+  --warn-line: #f0cf86;
+  --warn-text: #7a4f00;
+  --info-line: #1264ed;
+  --info-bg: #1264ed12;
+  --info-text: #0f4fb8;
+  --os-archived-bg: #eceff3;
+  --os-archived-text: #4a5563;
+  --os-picker-hover: #e8f0ff;
+  --agenda-green-bg: #e3f6ec;
+  --agenda-green-text: #0f5c34;
+  --agenda-conflict: #c8263a;
+  --agenda-today: #1264ed;
+  --priority-urgent: #b4122a;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.priority-urgente {
+  color: var(--priority-urgent);
+  font-weight: 700;
+}
+/* Selo "arquivado" ao lado do nome de cliente/técnico/serviço numa OS antiga. */
+.os-archived-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  vertical-align: middle;
+  background: var(--os-archived-bg);
+  color: var(--os-archived-text);
+}
+.os-money {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.os-table .num,
+.os-items-table .num {
+  text-align: right;
+}
+.os-table td.muted {
+  color: var(--muted);
+}
+.os-table .order-id a {
+  color: inherit;
+  text-decoration: none;
+}
+.os-table .order-id a:hover {
+  text-decoration: underline;
+}
+.os-row-sub {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+.os-toolbar.cad-filters {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.os-toolbar input[type="date"].cad-select {
+  min-height: 38px;
+}
+.os-filter-customer {
+  max-width: 220px;
+}
+.os-pagination-wrap {
+  padding: 0 18px 14px;
+}
+/* Avisos amarelos (conflito de horário, OS atrasada). */
+.cad-notice.warning {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.cad-notice.warning a {
+  color: inherit;
+  font-weight: 700;
+}
+.cad-notice.warning svg {
+  vertical-align: -2px;
+}
+.os-page > .cad-notice {
+  margin-bottom: 14px;
+}
+.os-confirm .cad-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.os-status-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+.os-status-actions .btn-secondary,
+.os-status-actions .btn-danger {
+  min-height: 36px;
+  font-size: 12px;
+}
+.detail-status-row {
+  flex-wrap: wrap;
+}
+a.detail-action {
+  text-decoration: none;
+}
+.os-items-table tfoot td {
+  border-top: 1px solid var(--line);
+  font-weight: 600;
+}
+/* Busca de cliente no formulário da OS. */
+.os-picker {
+  position: relative;
+}
+.os-picker-list {
+  position: absolute;
+  z-index: 30;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  max-height: 280px;
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 14px 30px var(--sombra-00000088);
+}
+.os-picker-list li.muted {
+  padding: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.os-picker-list button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  padding: 9px 10px;
+  min-height: 44px;
+}
+.os-picker-list button:hover,
+.os-picker-list button:focus-visible {
+  background: var(--os-picker-hover);
+}
+.os-picker-list button small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.os-picked {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel2);
+}
+/* Itens da OS (serviços e materiais). */
+.os-items {
+  margin: 18px 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.os-items-head h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.os-items-head span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.os-item-list {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.os-item-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 80px 130px 110px auto;
+  align-items: end;
+  gap: 8px;
+}
+.os-item-row > .cad-tag {
+  align-self: center;
+  margin: 0;
+}
+.os-item-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--cad-label);
+}
+.os-item-total {
+  align-self: center;
+  text-align: right;
+}
+.os-items-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.os-items-actions .btn-secondary {
+  min-height: 38px;
+}
+.os-items-sum {
+  margin-left: auto;
+  font-size: 14px;
+}
+@media (max-width: 760px) {
+  .os-item-row {
+    grid-template-columns: 1fr 1fr;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  .os-item-row > .cad-tag,
+  .os-item-desc {
+    grid-column: 1 / -1;
+  }
+  .os-item-total {
+    text-align: left;
+  }
+  .os-item-row .icon-btn {
+    justify-self: end;
+  }
+  .os-items-sum {
+    margin-left: 0;
+    width: 100%;
+  }
+  .os-status-actions {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+/* Sino: azul = informação (ex.: OS atribuída a você). */
+.notification-item.info {
+  border-left-color: var(--info-line);
+  background: var(--info-bg);
+}
+.notification-item.info .notification-icon,
+.notification-item.info b {
+  color: var(--info-text);
+}
+/* Agenda real. */
+.agenda-calendar.agenda-single {
+  grid-template-columns: 55px minmax(0, 1fr);
+  min-width: 0;
+}
+.agenda-event.green {
+  background: var(--agenda-green-bg);
+  border-left-color: #28b87e;
+  color: var(--agenda-green-text);
+}
+.agenda-event.conflict {
+  outline: 2px solid var(--agenda-conflict);
+  outline-offset: -2px;
+}
+.agenda-event.selected {
+  box-shadow: 0 0 0 2px var(--agenda-today);
+  z-index: 2;
+}
+.agenda-event b svg {
+  color: var(--agenda-conflict);
+  margin-right: 3px;
+}
+.agenda-legend .green {
+  background: #28b87e;
+}
+.agenda-legend .conflict {
+  background: transparent;
+  border: 2px solid var(--agenda-conflict);
+}
+.agenda-day-head.today b,
+.agenda-month-day.today b {
+  color: var(--agenda-today);
+}
+.agenda-event-panel {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 50;
+  width: 380px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  box-shadow: 0 16px 40px var(--sombra-00000088);
+}
+.agenda-event-panel h2 {
+  font-size: 14px;
+}
+.agenda-event-meta {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.agenda-reschedule {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+}
+.agenda-reschedule label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--cad-label);
+}
+.agenda-event-panel .cad-notice {
+  margin: 10px 0;
+}
+.agenda-event-panel .cad-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+@media (max-width: 760px) {
+  .agenda-event-panel {
+    right: 12px;
+    left: 12px;
+    bottom: 12px;
+    width: auto;
+  }
+  .agenda-reschedule .form-input {
+    font-size: 16px;
+  }
+}
+/* Painel: cartões e alertas viram links para a lista. */
+a.metric-card,
+a.alert-item {
+  color: inherit;
+  text-decoration: none;
+}
+a.metric-card:hover {
+  border-color: var(--blue2);
+}
+.dash-period select {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+/* Detalhe da OS no celular: a coluna não pode crescer com a tabela de itens (ela rola
+   dentro do próprio painel). */
+.detail-main,
+.detail-side {
+  min-width: 0;
+}
+.os-items-table {
+  min-width: 480px;
+}
+@media (max-width: 760px) {
+  .detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
