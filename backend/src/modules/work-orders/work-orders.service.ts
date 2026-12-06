@@ -36,6 +36,9 @@ export type Actor = {
   permissions: readonly Permission[];
 };
 
+/** Máximo de OS lidas para montar a série diária do painel. */
+const SUMMARY_MAX_ROWS = 20_000;
+
 /** Duração padrão de um agendamento quando o serviço não tem tempo estimado. */
 const DEFAULT_DURATION_MINUTES = 60;
 
@@ -446,7 +449,9 @@ export class WorkOrdersService {
       // Atualiza só se ainda está no mesmo status: se alguém concluiu a OS no meio do
       // caminho, esta edição é recusada em vez de mexer numa OS já fechada.
       const result = await tx.workOrder.updateMany({
-        where: { id, organizationId: orgId, status: current.status },
+        // O escopo de novo: se a OS foi reatribuída no meio do caminho, o técnico
+        // antigo não grava mais nela.
+        where: { AND: [this.scope(actor), { id, status: current.status }] },
         data,
       });
       if (result.count === 0) {
@@ -562,7 +567,9 @@ export class WorkOrdersService {
       // Só muda se o status ainda é o que foi lido (dois cliques ao mesmo tempo não
       // concluem a OS duas vezes nem passam por cima um do outro).
       const result = await tx.workOrder.updateMany({
-        where: { id, organizationId: orgId, status: current.status },
+        // O escopo de novo: se a OS foi reatribuída no meio do caminho, o técnico
+        // antigo não grava mais nela.
+        where: { AND: [this.scope(actor), { id, status: current.status }] },
         data,
       });
       if (result.count === 0) {
@@ -660,10 +667,14 @@ export class WorkOrdersService {
         this.prisma.workOrder.findMany({
           where: { AND: [scope, { status: "COMPLETED", completedAt: period }] },
           select: { completedAt: true },
+          // Teto de segurança: o painel é de até 1 ano; empresas muito grandes têm a
+          // série diária truncada em vez de pesar no servidor.
+          take: SUMMARY_MAX_ROWS,
         }),
         this.prisma.workOrder.findMany({
           where: { AND: [scope, { createdAt: period }] },
           select: { createdAt: true },
+          take: SUMMARY_MAX_ROWS,
         }),
         this.prisma.workOrder.count({
           where: {

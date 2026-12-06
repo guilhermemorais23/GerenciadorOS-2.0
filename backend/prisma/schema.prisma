@@ -241,6 +241,7 @@ model WorkOrder {
   @@index([organizationId, technicianId, scheduledStart])
   @@index([organizationId, scheduledStart])
   @@index([organizationId, completedAt])
+  @@index([organizationId, createdAt])
   @@index([customerId])
 }
 

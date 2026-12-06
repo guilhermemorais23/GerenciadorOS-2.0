@@ -65,6 +65,7 @@ CREATE INDEX "WorkOrder_organizationId_status_idx" ON "WorkOrder"("organizationI
 CREATE INDEX "WorkOrder_organizationId_technicianId_scheduledStart_idx" ON "WorkOrder"("organizationId", "technicianId", "scheduledStart");
 CREATE INDEX "WorkOrder_organizationId_scheduledStart_idx" ON "WorkOrder"("organizationId", "scheduledStart");
 CREATE INDEX "WorkOrder_organizationId_completedAt_idx" ON "WorkOrder"("organizationId", "completedAt");
+CREATE INDEX "WorkOrder_organizationId_createdAt_idx" ON "WorkOrder"("organizationId", "createdAt");
 CREATE INDEX "WorkOrder_customerId_idx" ON "WorkOrder"("customerId");
 CREATE UNIQUE INDEX "WorkOrder_organizationId_number_key" ON "WorkOrder"("organizationId", "number");
 PRAGMA foreign_keys=ON;
