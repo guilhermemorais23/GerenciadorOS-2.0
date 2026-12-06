@@ -1,187 +1,182 @@
 "use client";
-import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+
+import Link from "next/link";
+import { useState } from "react";
+import { Plus } from "lucide-react";
+import { PageHeader, Panel } from "@/components/ui";
 import {
-  Plus,
-  Search,
-  Layers3,
-  CheckCircle2,
-  PauseCircle,
-  MoreHorizontal,
-  Clock3,
-  Tag,
-} from "lucide-react";
-import { PageHeader, PrimaryButton, Panel, StatusBadge } from "@/components/ui";
-const services = [
-  {
-    name: "Manutenção preventiva de ar-condicionado",
-    category: "Climatização",
-    desc: "Inspeção, limpeza e revisão preventiva do equipamento.",
-    duration: "2h",
-    price: "R$ 220,00",
-    status: "Ativo",
-    tone: "green",
-  },
-  {
-    name: "Instalação elétrica residencial",
-    category: "Elétrica",
-    desc: "Instalação e adequação de circuitos e pontos elétricos.",
-    duration: "3h",
-    price: "R$ 350,00",
-    status: "Ativo",
-    tone: "green",
-  },
-  {
-    name: "Reparo de refrigerador",
-    category: "Refrigeração",
-    desc: "Diagnóstico e reparo de falhas em refrigeradores.",
-    duration: "2h 30min",
-    price: "R$ 180,00",
-    status: "Ativo",
-    tone: "green",
-  },
-  {
-    name: "Instalação de split",
-    category: "Climatização",
-    desc: "Instalação de equipamento split, incluindo testes operacionais.",
-    duration: "4h",
-    price: "R$ 550,00",
-    status: "Ativo",
-    tone: "green",
-  },
-  {
-    name: "Revisão de quadro elétrico",
-    category: "Elétrica",
-    desc: "Revisão de conexões, proteções e componentes do quadro.",
-    duration: "1h 30min",
-    price: "R$ 160,00",
-    status: "Ativo",
-    tone: "green",
-  },
-  {
-    name: "Visita técnica / diagnóstico",
-    category: "Diagnóstico",
-    desc: "Visita para identificar causa do problema e recomendar solução.",
-    duration: "1h",
-    price: "R$ 90,00",
-    status: "Inativo",
-    tone: "gray",
-  },
-];
+  ListFilters,
+  ListState,
+  Pagination,
+  RowActions,
+  SelectFilter,
+} from "@/components/cadastros";
+import { ApiError } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import {
+  SERVICE_CATEGORIES_PATH,
+  servicesApi,
+  type ListStatus,
+  type Paginated,
+  type Service,
+} from "@/lib/cadastros";
+import { formatDuration, formatMoney } from "@/lib/format";
+import { useApiQuery, useDebouncedValue } from "@/lib/use-api";
+
+/** Tabela de serviços e preços de referência da empresa. */
 export default function ServicesPage() {
-  const router = useRouter();
-  const [q, setQ] = useState("");
-  const [cat, setCat] = useState("Todas");
-  const filtered = useMemo(
-    () =>
-      services.filter(
-        (s) =>
-          [s.name, s.category, s.desc].join(" ").toLowerCase().includes(q.toLowerCase()) &&
-          (cat === "Todas" || s.category === cat),
-      ),
-    [q, cat],
+  const { can } = useAuth();
+  const canWrite = can("services:write");
+  const [searchInput, setSearchInput] = useState("");
+  const search = useDebouncedValue(searchInput.trim());
+  const [category, setCategory] = useState("");
+  const [status, setStatus] = useState<ListStatus>("active");
+  const [page, setPage] = useState(1);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState("");
+
+  const list = useApiQuery<Paginated<Service>>(
+    servicesApi.listPath({ page, search, status, filters: { category } }),
   );
+  // Categorias já usadas pela empresa, para o filtro. Se falhar, o filtro só fica vazio.
+  const categories = useApiQuery<{ data: string[] }>(SERVICE_CATEGORIES_PATH);
+  const rows = list.data?.data ?? [];
+
+  // Qualquer mudança de filtro volta para a página 1.
+  const changeFilter =
+    <T,>(setter: (value: T) => void) =>
+    (value: T) => {
+      setter(value);
+      setPage(1);
+    };
+
+  async function toggleArchive(service: Service) {
+    const archived = service.archivedAt !== null;
+    const question = archived
+      ? `Desarquivar "${service.name}"? Ele volta a aparecer na hora de abrir uma OS.`
+      : `Arquivar "${service.name}"? Ele sai da lista na hora de abrir uma OS; as OS antigas não mudam.`;
+    if (!window.confirm(question)) return;
+    setBusyId(service.id);
+    setActionError("");
+    try {
+      await (archived ? servicesApi.unarchive(service.id) : servicesApi.archive(service.id));
+      // Se era o último item da página, volta uma página; senão recarrega a mesma.
+      if (rows.length === 1 && page > 1) setPage(page - 1);
+      else list.reload();
+      categories.reload();
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Não foi possível concluir a ação.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div className="os-page">
       <PageHeader
-        eyebrow="CATÁLOGO DE SERVIÇOS"
+        eyebrow="CADASTROS"
         title="Serviços"
-        description="Organize os serviços oferecidos, valores de referência e tempo estimado."
+        description="Sua tabela de serviços e preços de referência."
         actions={
-          <PrimaryButton onClick={() => router.push("/servicos/novo")}>
-            <Plus size={16} /> Novo serviço
-          </PrimaryButton>
+          canWrite && (
+            <Link className="btn-primary" href="/servicos/novo">
+              <Plus size={16} /> Novo serviço
+            </Link>
+          )
         }
       />
-      <div className="service-metrics">
-        <div>
-          <Layers3 />
-          <small>Serviços cadastrados</small>
-          <b>24</b>
-        </div>
-        <div>
-          <CheckCircle2 />
-          <small>Ativos</small>
-          <b className="stat-green">21</b>
-        </div>
-        <div>
-          <PauseCircle />
-          <small>Inativos</small>
-          <b>3</b>
-        </div>
-        <div>
-          <Tag />
-          <small>Categorias</small>
-          <b>6</b>
-        </div>
-      </div>
-      <Panel title="Catálogo" subtitle="Tabela de serviços e valores de referência">
-        <div className="clients-toolbar">
-          <div className="searchbox">
-            <Search size={16} />
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Buscar serviço ou categoria"
-            />
+      <Panel>
+        <ListFilters
+          search={searchInput}
+          onSearch={changeFilter(setSearchInput)}
+          placeholder="Buscar serviço ou categoria"
+          status={status}
+          onStatus={changeFilter(setStatus)}
+        >
+          <SelectFilter
+            label="Categoria"
+            value={category}
+            options={categories.data?.data ?? []}
+            onChange={changeFilter(setCategory)}
+          />
+        </ListFilters>
+        {actionError && (
+          <div className="cad-notice danger" role="alert">
+            {actionError}
           </div>
-          <select
-            className="form-input service-filter"
-            value={cat}
-            onChange={(e) => setCat(e.target.value)}
-          >
-            <option>Todas</option>
-            <option>Climatização</option>
-            <option>Elétrica</option>
-            <option>Refrigeração</option>
-            <option>Diagnóstico</option>
-          </select>
-        </div>
-        <div className="os-table-scroll">
-          <table className="service-table">
-            <thead>
-              <tr>
-                <th>SERVIÇO</th>
-                <th>CATEGORIA</th>
-                <th>DURAÇÃO EST.</th>
-                <th>PREÇO BASE</th>
-                <th>STATUS</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((s) => (
-                <tr key={s.name}>
-                  <td>
-                    <b>{s.name}</b>
-                    <small>{s.desc}</small>
-                  </td>
-                  <td>
-                    <span className="service-category">{s.category}</span>
-                  </td>
-                  <td>
-                    <span className="service-duration">
-                      <Clock3 size={13} />
-                      {s.duration}
-                    </span>
-                  </td>
-                  <td>
-                    <b className="service-price">{s.price}</b>
-                  </td>
-                  <td>
-                    <StatusBadge label={s.status} tone={s.tone as "green" | "gray"} />
-                  </td>
-                  <td>
-                    <button className="icon-btn small">
-                      <MoreHorizontal size={17} />
-                    </button>
-                  </td>
+        )}
+        <ListState
+          loading={list.loading}
+          error={list.error}
+          onRetry={list.reload}
+          total={list.data?.meta.total}
+          filtered={Boolean(search || category)}
+          status={status}
+          noun="serviços"
+          firstTime={
+            <>
+              <b>Você ainda não tem serviços.</b>
+              <p>Cadastre os serviços que você faz para agilizar a abertura das OS.</p>
+              {canWrite && (
+                <Link className="btn-primary" href="/servicos/novo">
+                  <Plus size={16} /> Cadastrar primeiro serviço
+                </Link>
+              )}
+            </>
+          }
+        >
+          <div className="os-table-scroll">
+            <table className="clients-table cad-table">
+              <thead>
+                <tr>
+                  <th>SERVIÇO</th>
+                  <th>CATEGORIA</th>
+                  <th>DURAÇÃO ESTIMADA</th>
+                  <th className="num">PREÇO BASE</th>
+                  {canWrite && <th className="num">AÇÕES</th>}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          {!filtered.length && <div className="os-empty">Nenhum serviço encontrado.</div>}
-        </div>
+              </thead>
+              <tbody>
+                {rows.map((service) => (
+                  <tr key={service.id}>
+                    <td>
+                      <b>{service.name}</b>
+                      <small>{service.description ?? "sem descrição"}</small>
+                    </td>
+                    <td>
+                      <span className="cad-tag">{service.category}</span>
+                    </td>
+                    <td className={service.estimatedMinutes === null ? "muted" : undefined}>
+                      {formatDuration(service.estimatedMinutes)}
+                    </td>
+                    <td className="num">{formatMoney(service.basePriceCents)}</td>
+                    {canWrite && (
+                      <td>
+                        <RowActions
+                          editHref={`/servicos/${encodeURIComponent(service.id)}`}
+                          archived={service.archivedAt !== null}
+                          busy={busyId === service.id}
+                          onToggleArchive={() => void toggleArchive(service)}
+                        />
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {list.data && (
+            <Pagination
+              shown={rows.length}
+              total={list.data.meta.total}
+              page={list.data.meta.page}
+              totalPages={list.data.meta.totalPages}
+              noun="serviços"
+              onPage={setPage}
+            />
+          )}
+          <p className="cad-field-hint">O preço base é só sugestão: na OS dá para mudar o valor.</p>
+        </ListState>
       </Panel>
     </div>
   );

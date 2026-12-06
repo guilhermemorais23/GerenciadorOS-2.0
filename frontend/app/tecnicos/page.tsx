@@ -1,191 +1,201 @@
 "use client";
-import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+
+import Link from "next/link";
+import { useState } from "react";
+import { Plus } from "lucide-react";
+import { PageHeader, Panel } from "@/components/ui";
 import {
-  Plus,
-  Search,
-  Users,
-  CheckCircle2,
-  Clock3,
-  AlertCircle,
-  MapPin,
-  MoreHorizontal,
-} from "lucide-react";
-import { PageHeader, PrimaryButton, SecondaryButton, Panel, StatusBadge } from "@/components/ui";
-const technicians = [
-  {
-    name: "Carlos Silva",
-    initials: "CS",
-    role: "Climatização",
-    phone: "(83) 98888-1234",
-    city: "João Pessoa · PB",
-    status: "Em atendimento",
-    tone: "blue",
-    orders: 3,
-    completed: 142,
-  },
-  {
-    name: "Mariana Costa",
-    initials: "MC",
-    role: "Elétrica",
-    phone: "(83) 98888-4567",
-    city: "João Pessoa · PB",
-    status: "Disponível",
-    tone: "green",
-    orders: 0,
-    completed: 118,
-  },
-  {
-    name: "Rafael Gomes",
-    initials: "RG",
-    role: "Refrigeração",
-    phone: "(83) 98888-7890",
-    city: "Cabedelo · PB",
-    status: "Em atendimento",
-    tone: "blue",
-    orders: 2,
-    completed: 96,
-  },
-  {
-    name: "João Pereira",
-    initials: "JP",
-    role: "Instalação",
-    phone: "(83) 98888-0123",
-    city: "João Pessoa · PB",
-    status: "Offline",
-    tone: "gray",
-    orders: 0,
-    completed: 87,
-  },
-  {
-    name: "Ana Souza",
-    initials: "AS",
-    role: "Elétrica · Climatização",
-    phone: "(83) 98888-3322",
-    city: "Bayeux · PB",
-    status: "Disponível",
-    tone: "green",
-    orders: 0,
-    completed: 64,
-  },
-  {
-    name: "Pedro Lima",
-    initials: "PL",
-    role: "Refrigeração",
-    phone: "(83) 98888-5544",
-    city: "João Pessoa · PB",
-    status: "Em atendimento",
-    tone: "blue",
-    orders: 1,
-    completed: 52,
-  },
-];
+  ListFilters,
+  ListState,
+  Pagination,
+  RowActions,
+  SelectFilter,
+} from "@/components/cadastros";
+import { ApiError } from "@/lib/api";
+import { initials, useAuth } from "@/lib/auth";
+import {
+  TECHNICIAN_SPECIALTIES_PATH,
+  techniciansApi,
+  type ListStatus,
+  type Paginated,
+  type Technician,
+} from "@/lib/cadastros";
+import { formatPhone } from "@/lib/format";
+import { useApiQuery, useDebouncedValue } from "@/lib/use-api";
+
+/**
+ * Lista de técnicos (só no plano Equipe: no Básico a permissão technicians:read não existe,
+ * então o menu some e o AppShell bloqueia a rota).
+ */
 export default function TechniciansPage() {
-  const router = useRouter();
-  const [q, setQ] = useState("");
-  const filtered = useMemo(
-    () =>
-      technicians.filter((t) =>
-        [t.name, t.role, t.city, t.phone].join(" ").toLowerCase().includes(q.toLowerCase()),
-      ),
-    [q],
+  const { can } = useAuth();
+  const canWrite = can("technicians:write");
+  const [searchInput, setSearchInput] = useState("");
+  const search = useDebouncedValue(searchInput.trim());
+  const [specialty, setSpecialty] = useState("");
+  const [status, setStatus] = useState<ListStatus>("active");
+  const [page, setPage] = useState(1);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState("");
+
+  const list = useApiQuery<Paginated<Technician>>(
+    techniciansApi.listPath({ page, search, status, filters: { specialty } }),
   );
+  // Especialidades já usadas pela empresa, para o filtro. Se falhar, o filtro só fica vazio.
+  const specialties = useApiQuery<{ data: string[] }>(TECHNICIAN_SPECIALTIES_PATH);
+  const rows = list.data?.data ?? [];
+
+  // Qualquer mudança de filtro volta para a página 1.
+  const changeFilter =
+    <T,>(setter: (value: T) => void) =>
+    (value: T) => {
+      setter(value);
+      setPage(1);
+    };
+
+  async function toggleArchive(technician: Technician) {
+    const archived = technician.archivedAt !== null;
+    const question = archived
+      ? `Desarquivar "${technician.name}"? Ele volta para a lista e para "atribuir OS".`
+      : `Arquivar "${technician.name}"? Ele sai da lista e de "atribuir OS"; as OS que ele já fez continuam com o nome dele.`;
+    if (!window.confirm(question)) return;
+    setBusyId(technician.id);
+    setActionError("");
+    try {
+      await (archived
+        ? techniciansApi.unarchive(technician.id)
+        : techniciansApi.archive(technician.id));
+      // Se era o último item da página, volta uma página; senão recarrega a mesma.
+      if (rows.length === 1 && page > 1) setPage(page - 1);
+      else list.reload();
+      specialties.reload();
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Não foi possível concluir a ação.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div className="os-page">
       <PageHeader
-        eyebrow="GESTÃO DE EQUIPE"
+        eyebrow="CADASTROS · PLANO EQUIPE"
         title="Técnicos"
-        description="Organize sua equipe de campo, especialidades e disponibilidade."
+        description="A equipe que recebe as ordens de serviço."
         actions={
-          <PrimaryButton onClick={() => router.push("/tecnicos/novo")}>
-            <Plus size={16} /> Novo técnico
-          </PrimaryButton>
+          canWrite && (
+            <Link className="btn-primary" href="/tecnicos/novo">
+              <Plus size={16} /> Novo técnico
+            </Link>
+          )
         }
       />
-      <div className="tech-metrics">
-        <div>
-          <Users />
-          <small>Técnicos cadastrados</small>
-          <b>18</b>
-        </div>
-        <div>
-          <CheckCircle2 />
-          <small>Disponíveis</small>
-          <b className="stat-green">7</b>
-        </div>
-        <div>
-          <Clock3 />
-          <small>Em atendimento</small>
-          <b className="stat-blue">9</b>
-        </div>
-        <div>
-          <AlertCircle />
-          <small>Offline</small>
-          <b>2</b>
-        </div>
-      </div>
-      <Panel title="Equipe técnica" subtitle="Status, especialidades e produtividade">
-        <div className="clients-toolbar">
-          <div className="searchbox">
-            <Search size={16} />
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Buscar técnico, especialidade, telefone ou cidade"
-            />
+      <Panel>
+        <ListFilters
+          search={searchInput}
+          onSearch={changeFilter(setSearchInput)}
+          placeholder="Buscar por nome, especialidade, telefone ou cidade"
+          status={status}
+          onStatus={changeFilter(setStatus)}
+        >
+          <SelectFilter
+            label="Especialidade"
+            value={specialty}
+            options={specialties.data?.data ?? []}
+            onChange={changeFilter(setSpecialty)}
+          />
+        </ListFilters>
+        {actionError && (
+          <div className="cad-notice danger" role="alert">
+            {actionError}
           </div>
-          <SecondaryButton>Filtros</SecondaryButton>
-        </div>
-        <div className="os-table-scroll">
-          <table className="tech-table">
-            <thead>
-              <tr>
-                <th>TÉCNICO</th>
-                <th>ESPECIALIDADE</th>
-                <th>LOCALIZAÇÃO</th>
-                <th>STATUS</th>
-                <th>OS ATIVAS</th>
-                <th>CONCLUÍDAS</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((t) => (
-                <tr key={t.name}>
-                  <td>
-                    <div className="tech-table-person">
-                      <span className="tech-avatar">{t.initials}</span>
-                      <div>
-                        <b>{t.name}</b>
-                        <small>{t.phone}</small>
-                      </div>
-                    </div>
-                  </td>
-                  <td>{t.role}</td>
-                  <td>
-                    <span className="client-location">
-                      <MapPin size={13} />
-                      {t.city}
-                    </span>
-                  </td>
-                  <td>
-                    <StatusBadge label={t.status} tone={t.tone as "blue" | "green" | "gray"} />
-                  </td>
-                  <td>
-                    <b className="tech-active-count">{t.orders}</b>
-                  </td>
-                  <td>{t.completed}</td>
-                  <td>
-                    <button className="icon-btn small">
-                      <MoreHorizontal size={17} />
-                    </button>
-                  </td>
+        )}
+        <ListState
+          loading={list.loading}
+          error={list.error}
+          onRetry={list.reload}
+          total={list.data?.meta.total}
+          filtered={Boolean(search || specialty)}
+          status={status}
+          noun="técnicos"
+          firstTime={
+            <>
+              <b>Você ainda não tem técnicos.</b>
+              <p>Cadastre a sua equipe para poder atribuir as ordens de serviço.</p>
+              {canWrite && (
+                <Link className="btn-primary" href="/tecnicos/novo">
+                  <Plus size={16} /> Cadastrar primeiro técnico
+                </Link>
+              )}
+            </>
+          }
+        >
+          <div className="os-table-scroll">
+            <table className="clients-table cad-table">
+              <thead>
+                <tr>
+                  <th>TÉCNICO</th>
+                  <th>ESPECIALIDADE</th>
+                  <th>TELEFONE</th>
+                  <th>CIDADE</th>
+                  <th>ACESSO AO APP</th>
+                  {canWrite && <th className="num">AÇÕES</th>}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          {!filtered.length && <div className="os-empty">Nenhum técnico encontrado.</div>}
-        </div>
+              </thead>
+              <tbody>
+                {rows.map((technician) => (
+                  <tr key={technician.id}>
+                    <td>
+                      <div className="tech-table-person">
+                        <span className="tech-avatar" aria-hidden>
+                          {initials(technician.name)}
+                        </span>
+                        <div>
+                          <b>{technician.name}</b>
+                          <small>{technician.email ?? "sem e-mail"}</small>
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      {technician.specialty ? (
+                        <span className="cad-tag">{technician.specialty}</span>
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
+                    </td>
+                    <td>{formatPhone(technician.phone)}</td>
+                    <td className={technician.city ? undefined : "muted"}>
+                      {technician.city ?? "—"}
+                    </td>
+                    <td className={technician.hasAccess ? undefined : "muted"}>
+                      {technician.hasAccess ? "Com acesso" : "Sem acesso"}
+                    </td>
+                    {canWrite && (
+                      <td>
+                        <RowActions
+                          editHref={`/tecnicos/${encodeURIComponent(technician.id)}`}
+                          archived={technician.archivedAt !== null}
+                          busy={busyId === technician.id}
+                          onToggleArchive={() => void toggleArchive(technician)}
+                        />
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {list.data && (
+            <Pagination
+              shown={rows.length}
+              total={list.data.meta.total}
+              page={list.data.meta.page}
+              totalPages={list.data.meta.totalPages}
+              noun="técnicos"
+              onPage={setPage}
+            />
+          )}
+        </ListState>
       </Panel>
     </div>
   );

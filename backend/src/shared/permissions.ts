@@ -41,11 +41,24 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
   // Gestor da operação: cadastros, OS e equipe; sem gestão de usuários, configurações
   // e lançamentos financeiros.
   MANAGER: all.filter((p) => !["users:manage", "settings:manage", "finance:write"].includes(p)),
-  // Técnico de campo: consulta cadastros e atualiza OS. A restrição "apenas OS atribuídas
-  // a ele" será aplicada no módulo de OS (Fase D).
-  TECHNICIAN: ["customers:read", "services:read", "work-orders:read", "work-orders:write"],
-  // Financeiro: consulta operação e gerencia o financeiro.
-  FINANCE: ["customers:read", "services:read", "work-orders:read", "finance:read", "finance:write"],
+  // Técnico de campo: consulta cadastros (clientes, serviços e equipe) e atualiza OS.
+  // A restrição "apenas OS atribuídas a ele" será aplicada no módulo de OS (Fase D).
+  TECHNICIAN: [
+    "customers:read",
+    "technicians:read",
+    "services:read",
+    "work-orders:read",
+    "work-orders:write",
+  ],
+  // Financeiro: consulta operação (cadastros e OS) e gerencia o financeiro.
+  FINANCE: [
+    "customers:read",
+    "technicians:read",
+    "services:read",
+    "work-orders:read",
+    "finance:read",
+    "finance:write",
+  ],
 };
 
 export function permissionsFor(role: string): readonly Permission[] {
