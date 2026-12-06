@@ -1,14 +1,15 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, CheckCircle2, XCircle } from "lucide-react";
+import { Bell, CheckCircle2, Info, XCircle } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 
 /** Aviso como vem da API (GET /api/v1/notifications). */
 type AppNotification = {
   id: string;
   type: string;
-  level: "SUCCESS" | "ERROR";
+  level: "SUCCESS" | "ERROR" | "INFO";
   title: string;
   message: string;
   workOrderId: string | null;
@@ -33,10 +34,12 @@ function timeAgo(iso: string) {
 
 /**
  * Sino do topo: busca os avisos do usuário na API, mostra o ponto vermelho quando há
- * não lidos e abre a lista ao clicar. Verde = deu certo, vermelho = erro.
+ * não lidos e abre a lista ao clicar. Verde = deu certo, vermelho = erro, azul = informação
+ * (ex.: OS atribuída a você). Aviso ligado a uma OS abre a OS ao ser clicado.
  * `enabled` fica falso para o dono da plataforma, que não tem avisos de empresa.
  */
 export function NotificationMenu({ enabled = true }: { enabled?: boolean }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<NotificationList>({ items: [], unread: 0 });
   const [failed, setFailed] = useState(false);
@@ -94,7 +97,7 @@ export function NotificationMenu({ enabled = true }: { enabled?: boolean }) {
       items: current.items.map((n) => (n.id === item.id ? { ...n, readAt: now } : n)),
       unread: Math.max(0, current.unread - 1),
     }));
-    apiFetch(`/api/v1/notifications/${item.id}/read`, { method: "POST" }).catch(
+    apiFetch(`/api/v1/notifications/${encodeURIComponent(item.id)}/read`, { method: "POST" }).catch(
       () => void fetchNotifications(),
     );
   };
@@ -141,17 +144,30 @@ export function NotificationMenu({ enabled = true }: { enabled?: boolean }) {
           ) : (
             <ul>
               {data.items.map((item) => {
-                const kind = item.level === "ERROR" ? "error" : "success";
+                const kind =
+                  item.level === "ERROR" ? "error" : item.level === "INFO" ? "info" : "success";
                 return (
                   <li key={item.id}>
                     <button
                       type="button"
                       role="menuitem"
                       className={`notification-item ${kind} ${item.readAt ? "read" : ""}`}
-                      onClick={() => markRead(item)}
+                      onClick={() => {
+                        markRead(item);
+                        if (item.workOrderId) {
+                          setOpen(false);
+                          router.push(`/os/${encodeURIComponent(item.workOrderId)}`);
+                        }
+                      }}
                     >
                       <span className="notification-icon">
-                        {kind === "success" ? <CheckCircle2 size={18} /> : <XCircle size={18} />}
+                        {kind === "success" ? (
+                          <CheckCircle2 size={18} />
+                        ) : kind === "info" ? (
+                          <Info size={18} />
+                        ) : (
+                          <XCircle size={18} />
+                        )}
                       </span>
                       <span className="notification-body">
                         <b>{item.title}</b>

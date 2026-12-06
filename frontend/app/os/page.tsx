@@ -1,111 +1,133 @@
 "use client";
-import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
-import { Download, Filter, Plus, Search, MoreHorizontal, ClipboardList } from "lucide-react";
-import { StatusBadge, PageHeader, PrimaryButton, SecondaryButton } from "@/components/ui";
 
-type Order = {
-  code: string;
-  client: string;
-  service: string;
-  technician: string;
-  date: string;
-  status: string;
-  priority: string;
-};
-const orders: Order[] = [
-  {
-    code: "OS-01482",
-    client: "Hospital São Lucas",
-    service: "Manutenção preventiva de AC",
-    technician: "Carlos Silva",
-    date: "30 nov, 14:00",
-    status: "Em andamento",
-    priority: "Alta",
-  },
-  {
-    code: "OS-01481",
-    client: "Clínica Vida",
-    service: "Instalação elétrica",
-    technician: "Mariana Costa",
-    date: "30 nov, 15:30",
-    status: "Agendada",
-    priority: "Média",
-  },
-  {
-    code: "OS-01480",
-    client: "Laboratório Central",
-    service: "Revisão de equipamento",
-    technician: "Rafael Gomes",
-    date: "30 nov, 16:00",
-    status: "Aguardando",
-    priority: "Baixa",
-  },
-  {
-    code: "OS-01479",
-    client: "Hotel Boa Viagem",
-    service: "Reparo de climatização",
-    technician: "João Pereira",
-    date: "29 nov, 11:20",
-    status: "Concluída",
-    priority: "Alta",
-  },
-  {
-    code: "OS-01478",
-    client: "Edifício Atlântico",
-    service: "Inspeção técnica",
-    technician: "Carlos Silva",
-    date: "29 nov, 09:00",
-    status: "Atrasada",
-    priority: "Alta",
-  },
-  {
-    code: "OS-01477",
-    client: "Residencial Jardins",
-    service: "Manutenção de quadro",
-    technician: "Mariana Costa",
-    date: "28 nov, 13:30",
-    status: "Concluída",
-    priority: "Média",
-  },
-  {
-    code: "OS-01476",
-    client: "Centro Empresarial",
-    service: "Ar-condicionado",
-    technician: "Rafael Gomes",
-    date: "28 nov, 10:00",
-    status: "Em andamento",
-    priority: "Média",
-  },
-  {
-    code: "OS-01475",
-    client: "Mercado União",
-    service: "Reparo emergencial",
-    technician: "João Pereira",
-    date: "27 nov, 17:00",
-    status: "Aguardando",
-    priority: "Alta",
-  },
-];
-const tabs = ["Todas", "Em andamento", "Agendada", "Aguardando", "Concluída", "Atrasada"];
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { ClipboardList, Download, Loader2, Plus, RefreshCw, Search } from "lucide-react";
+import { PageHeader, SecondaryButton, StatusBadge } from "@/components/ui";
+import { Pagination } from "@/components/cadastros";
+import { useAuth } from "@/lib/auth";
+import {
+  customersApi,
+  techniciansApi,
+  type Customer,
+  type Paginated,
+  type Technician,
+} from "@/lib/cadastros";
+import { formatMoney } from "@/lib/format";
+import {
+  LIST_TABS,
+  PRIORITIES,
+  PRIORITY_LABELS,
+  canOpenOrders,
+  displayStatus,
+  formatDateTime,
+  orderListPath,
+  priorityClass,
+  summaryPath,
+  type DashboardSummary,
+  type OrderListParams,
+  type WorkOrderPriority,
+  type WorkOrderSummaryRow,
+} from "@/lib/ordens";
+import { useApiQuery, useDebouncedValue } from "@/lib/use-api";
+
+type Tab = NonNullable<OrderListParams["tab"]>;
+
+/** Data mostrada na lista: a marcada; sem agendamento, a de abertura. */
+function rowDate(order: WorkOrderSummaryRow) {
+  return order.scheduledStart
+    ? formatDateTime(order.scheduledStart)
+    : `Aberta ${formatDateTime(order.createdAt)}`;
+}
+
+/** Nome do cadastro com aviso discreto quando ele foi arquivado depois. */
+function NameWithArchived({ name, archived }: { name: string; archived: boolean }) {
+  return (
+    <>
+      {name}
+      {archived && <span className="os-archived-tag">arquivado</span>}
+    </>
+  );
+}
+
+/** Lista de Ordens de Serviço: números do período, abas por status, filtros e paginação. */
 export default function OrdersPage() {
   const router = useRouter();
-  const [search, setSearch] = useState("");
-  const [tab, setTab] = useState("Todas");
-  const [priorityFilter, setPriorityFilter] = useState("Todas");
-  const filtered = useMemo(
-    () =>
-      orders.filter(
-        (o) =>
-          (tab === "Todas" || o.status === tab) &&
-          (priorityFilter === "Todas" || o.priority === priorityFilter) &&
-          [o.code, o.client, o.service, o.technician]
-            .join(" ")
-            .toLowerCase()
-            .includes(search.toLowerCase()),
-      ),
-    [tab, search, priorityFilter],
+  const { can, state } = useAuth();
+  const session = state.status === "authenticated" ? state.session : null;
+  // Técnico e Financeiro não abrem OS (o servidor também recusa).
+  const canCreate = canOpenOrders(session?.user.role, session?.permissions ?? []);
+  const canSeeTeam = can("technicians:read");
+
+  const [searchInput, setSearchInput] = useState("");
+  const search = useDebouncedValue(searchInput.trim());
+  const [tab, setTab] = useState<Tab>("");
+  const [priority, setPriority] = useState<"" | WorkOrderPriority>("");
+  const [technicianId, setTechnicianId] = useState("");
+  const [customerId, setCustomerId] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [page, setPage] = useState(1);
+
+  const list = useApiQuery<Paginated<WorkOrderSummaryRow>>(
+    orderListPath({ page, search, tab, priority, technicianId, customerId, fromDate, toDate }),
   );
+  const summary = useApiQuery<DashboardSummary>(summaryPath(30));
+  // Opções dos filtros: só cadastros ativos (os arquivados continuam achados pela busca).
+  const technicians = useApiQuery<Paginated<Technician>>(
+    canSeeTeam ? techniciansApi.listPath({ page: 1, pageSize: 100 }) : null,
+  );
+  const customers = useApiQuery<Paginated<Customer>>(
+    can("customers:read") ? customersApi.listPath({ page: 1, pageSize: 100 }) : null,
+  );
+
+  const rows = list.data?.data ?? [];
+  const s = summary.data;
+  const filtered = Boolean(
+    search || tab || priority || technicianId || customerId || fromDate || toDate,
+  );
+
+  // Qualquer mudança de filtro volta para a página 1.
+  const changeFilter =
+    <T,>(setter: (value: T) => void) =>
+    (value: T) => {
+      setter(value);
+      setPage(1);
+    };
+
+  const tabCount = (value: Tab) => {
+    if (!s) return undefined;
+    if (value === "") return s.total;
+    if (value === "overdue") return s.overdue;
+    return s.byStatus[value] ?? 0;
+  };
+
+  /** CSV da página atual (o que está na tela). */
+  function exportCsv() {
+    const header = ["OS", "Cliente", "Resumo", "Técnico", "Data", "Status", "Prioridade", "Total"];
+    const lines = rows.map((o) => [
+      o.code,
+      o.customer.name,
+      o.title,
+      o.technician?.name ?? "",
+      rowDate(o),
+      displayStatus(o).label,
+      PRIORITY_LABELS[o.priority],
+      formatMoney(o.totalCents),
+    ]);
+    const csv = [header, ...lines]
+      .map((row) => row.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(";"))
+      .join("\n");
+    const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "ordens-de-servico.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="os-page">
       <PageHeader
@@ -114,166 +136,249 @@ export default function OrdersPage() {
         description="Gerencie, acompanhe e organize os atendimentos da sua equipe."
         actions={
           <>
-            <SecondaryButton
-              onClick={() => {
-                const rows = [
-                  ["OS", "Cliente", "Serviço", "Técnico", "Data", "Status", "Prioridade"],
-                  ...filtered.map((o) => [
-                    o.code,
-                    o.client,
-                    o.service,
-                    o.technician,
-                    o.date,
-                    o.status,
-                    o.priority,
-                  ]),
-                ];
-                const csv = rows
-                  .map((row) => row.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(";"))
-                  .join("\n");
-                const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = "ordens-de-servico.csv";
-                a.click();
-                URL.revokeObjectURL(url);
-              }}
-            >
+            <SecondaryButton onClick={exportCsv}>
               <Download size={16} /> Exportar CSV
             </SecondaryButton>
-            <PrimaryButton onClick={() => router.push("/os/nova")}>
-              <Plus size={16} /> Nova OS
-            </PrimaryButton>
+            {canCreate && (
+              <Link className="btn-primary" href="/os/nova">
+                <Plus size={16} /> Nova OS
+              </Link>
+            )}
           </>
         }
       />
-      <div className="os-stats">
+      <div className="os-stats" aria-busy={!s}>
         <div>
           <small>Total de OS</small>
-          <b>128</b>
-          <span>no período selecionado</span>
+          <b>{s?.total ?? "–"}</b>
+          <span>todas as ordens</span>
         </div>
         <div>
           <small>Em andamento</small>
-          <b className="stat-blue">24</b>
+          <b className="stat-blue">{s?.inProgress ?? "–"}</b>
           <span>atendimentos ativos</span>
         </div>
         <div>
           <small>Aguardando</small>
-          <b className="stat-amber">12</b>
-          <span>precisam de agendamento</span>
+          <b className="stat-amber">{s ? (s.byStatus.WAITING ?? 0) : "–"}</b>
+          <span>peça, cliente ou retorno</span>
         </div>
         <div>
           <small>Concluídas</small>
-          <b className="stat-green">76</b>
-          <span>no mês</span>
+          <b className="stat-green">{s?.completedInPeriod ?? "–"}</b>
+          <span>nos últimos 30 dias</span>
         </div>
         <div>
           <small>Atrasadas</small>
-          <b className="stat-red">8</b>
-          <span>fora do prazo</span>
+          <b className="stat-red">{s?.overdue ?? "–"}</b>
+          <span>horário de término passou</span>
         </div>
       </div>
       <section className="panel os-list-panel">
-        <div className="os-tabs">
-          {tabs.map((t) => (
-            <button key={t} className={tab === t ? "selected" : ""} onClick={() => setTab(t)}>
-              {t}
-              {t === "Todas" && <span>128</span>}
+        <div className="os-tabs" role="tablist" aria-label="Filtrar por status">
+          {LIST_TABS.map((t) => (
+            <button
+              key={t.value || "all"}
+              role="tab"
+              aria-selected={tab === t.value}
+              className={tab === t.value ? "selected" : ""}
+              onClick={() => changeFilter(setTab)(t.value)}
+            >
+              {t.label}
+              {tabCount(t.value) !== undefined && <span>{tabCount(t.value)}</span>}
             </button>
           ))}
         </div>
-        <div className="os-toolbar">
-          <div className="searchbox os-search">
-            <Search size={17} />
+        <div className="os-toolbar cad-filters">
+          <label className="searchbox os-search">
+            <Search size={17} aria-hidden />
             <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por OS, cliente, serviço ou técnico"
+              type="search"
+              value={searchInput}
+              onChange={(e) => changeFilter(setSearchInput)(e.target.value)}
+              placeholder="Buscar por nº da OS, cliente, serviço ou técnico"
+              aria-label="Buscar"
             />
-          </div>
-          <label className="btn-secondary">
-            <Filter size={15} /> Prioridade{" "}
+          </label>
+          <label className="cad-select-label">
+            Prioridade
             <select
-              aria-label="Filtrar por prioridade"
-              value={priorityFilter}
-              onChange={(e) => setPriorityFilter(e.target.value)}
+              className="cad-select"
+              value={priority}
+              onChange={(e) => changeFilter(setPriority)(e.target.value as "" | WorkOrderPriority)}
             >
-              <option>Todas</option>
-              <option>Baixa</option>
-              <option>Média</option>
-              <option>Alta</option>
+              <option value="">Todas</option>
+              {PRIORITIES.map((p) => (
+                <option key={p} value={p}>
+                  {PRIORITY_LABELS[p]}
+                </option>
+              ))}
             </select>
           </label>
-        </div>
-        <div className="os-table-scroll">
-          <table className="os-table">
-            <thead>
-              <tr>
-                <th>ORDEM</th>
-                <th>CLIENTE</th>
-                <th>SERVIÇO</th>
-                <th>TÉCNICO</th>
-                <th>DATA / HORÁRIO</th>
-                <th>STATUS</th>
-                <th>PRIORIDADE</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((o) => (
-                <tr
-                  key={o.code}
-                  className="os-click-row"
-                  onClick={() => router.push("/os/" + o.code)}
-                >
-                  <td className="order-id">{o.code}</td>
-                  <td>
-                    <strong>{o.client}</strong>
-                  </td>
-                  <td>{o.service}</td>
-                  <td>{o.technician}</td>
-                  <td>{o.date}</td>
-                  <td>
-                    <StatusBadge label={o.status} />
-                  </td>
-                  <td>
-                    <span className={`priority priority-${o.priority.toLowerCase()}`}>
-                      {o.priority}
-                    </span>
-                  </td>
-                  <td>
-                    <button className="icon-btn small" aria-label="Ações">
-                      <MoreHorizontal size={18} />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {filtered.length === 0 && (
-            <div className="os-empty">
-              <ClipboardList size={26} />
-              <b>Nenhuma OS encontrada</b>
-              <span>Tente ajustar a busca ou os filtros.</span>
-            </div>
+          {canSeeTeam && (
+            <label className="cad-select-label">
+              Técnico
+              <select
+                className="cad-select"
+                value={technicianId}
+                onChange={(e) => changeFilter(setTechnicianId)(e.target.value)}
+              >
+                <option value="">Todos</option>
+                {technicians.data?.data.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
+          {customers.data && (
+            <label className="cad-select-label">
+              Cliente
+              <select
+                className="cad-select os-filter-customer"
+                value={customerId}
+                onChange={(e) => changeFilter(setCustomerId)(e.target.value)}
+              >
+                <option value="">Todos</option>
+                {customers.data.data.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label className="cad-select-label">
+            De
+            <input
+              type="date"
+              className="cad-select"
+              value={fromDate}
+              onChange={(e) => changeFilter(setFromDate)(e.target.value)}
+            />
+          </label>
+          <label className="cad-select-label">
+            Até
+            <input
+              type="date"
+              className="cad-select"
+              value={toDate}
+              min={fromDate || undefined}
+              onChange={(e) => changeFilter(setToDate)(e.target.value)}
+            />
+          </label>
         </div>
-        <div className="os-pagination">
-          <span>
-            Exibindo <b>{filtered.length}</b> de {orders.length} ordens demonstrativas
-          </span>
-          <div>
-            <button disabled>Anterior</button>
-            <button className="page-active" disabled>
-              1
+        {list.error ? (
+          <div className="cad-state" role="alert">
+            <b>Não foi possível carregar as ordens de serviço.</b>
+            <p>{list.error.message}</p>
+            <button type="button" className="btn-secondary" onClick={list.reload}>
+              <RefreshCw size={15} /> Tentar de novo
             </button>
-            <button disabled>2</button>
-            <button disabled>3</button>
-            <button disabled>Próxima</button>
           </div>
-        </div>
+        ) : !list.data ? (
+          <div className="cad-state" role="status">
+            <Loader2 size={22} className="spin" />
+            <span>Carregando ordens de serviço…</span>
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="os-empty" role="status">
+            <ClipboardList size={26} />
+            {filtered ? (
+              <>
+                <b>Nenhuma OS encontrada</b>
+                <span>Tente ajustar a busca ou os filtros.</span>
+              </>
+            ) : (
+              <>
+                <b>Nenhuma ordem de serviço ainda</b>
+                <span>Abra a primeira OS para começar a acompanhar os atendimentos.</span>
+                {canCreate && (
+                  <Link className="btn-primary" href="/os/nova">
+                    <Plus size={16} /> Abrir primeira OS
+                  </Link>
+                )}
+              </>
+            )}
+          </div>
+        ) : (
+          <div
+            className={`os-table-scroll ${list.loading ? "cad-loading-overlay" : ""}`}
+            aria-busy={list.loading}
+          >
+            <table className="os-table">
+              <thead>
+                <tr>
+                  <th>ORDEM</th>
+                  <th>CLIENTE</th>
+                  <th>RESUMO / SERVIÇO</th>
+                  <th>TÉCNICO</th>
+                  <th>DATA / HORÁRIO</th>
+                  <th>STATUS</th>
+                  <th>PRIORIDADE</th>
+                  <th className="num">TOTAL</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((o) => {
+                  const status = displayStatus(o);
+                  return (
+                    <tr
+                      key={o.id}
+                      className="os-click-row"
+                      onClick={() => router.push(`/os/${encodeURIComponent(o.id)}`)}
+                    >
+                      <td className="order-id">
+                        {/* Link de verdade: funciona com teclado e "abrir em nova aba". */}
+                        <Link
+                          href={`/os/${encodeURIComponent(o.id)}`}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {o.code}
+                        </Link>
+                      </td>
+                      <td>
+                        <strong>
+                          <NameWithArchived {...o.customer} />
+                        </strong>
+                      </td>
+                      <td>
+                        {o.title}
+                        {o.service && <small className="os-row-sub">{o.service.name}</small>}
+                      </td>
+                      <td className={o.technician ? undefined : "muted"}>
+                        {o.technician ? <NameWithArchived {...o.technician} /> : "Sem técnico"}
+                      </td>
+                      <td>{rowDate(o)}</td>
+                      <td>
+                        <StatusBadge label={status.label} tone={status.tone} />
+                      </td>
+                      <td>
+                        <span className={priorityClass(o.priority)}>
+                          {PRIORITY_LABELS[o.priority]}
+                        </span>
+                      </td>
+                      <td className="num os-money">{formatMoney(o.totalCents)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {list.data && list.data.meta.total > 0 && (
+          <div className="os-pagination-wrap">
+            <Pagination
+              shown={rows.length}
+              total={list.data.meta.total}
+              page={list.data.meta.page}
+              totalPages={list.data.meta.totalPages}
+              noun="ordens"
+              onPage={setPage}
+            />
+          </div>
+        )}
       </section>
     </div>
   );

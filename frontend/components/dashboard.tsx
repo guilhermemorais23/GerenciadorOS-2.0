@@ -1,68 +1,79 @@
 "use client";
 
 import Link from "next/link";
-import { useAuth } from "@/lib/auth";
+import { useState } from "react";
+import { initials, useAuth } from "@/lib/auth";
 import {
   AlertTriangle,
-  ArrowUpRight,
   CalendarDays,
   CheckCircle2,
-  ChevronDown,
+  ChevronRight,
   ClipboardList,
   Clock3,
-  Users,
-  ChevronRight,
   Plus,
-  MoreHorizontal,
+  RefreshCw,
+  Users,
 } from "lucide-react";
+import {
+  PRIORITY_LABELS,
+  canOpenOrders,
+  chartPaths,
+  displayStatus,
+  donutGradient,
+  orderListPath,
+  priorityClass,
+  statusShares,
+  summaryPath,
+  type DashboardSummary,
+  type WorkOrderSummaryRow,
+} from "@/lib/ordens";
+import type { Paginated } from "@/lib/cadastros";
+import { useApiQuery } from "@/lib/use-api";
 
-const recent = [
-  {
-    id: "OS-01482",
-    client: "Hospital São Lucas",
-    service: "Manutenção preventiva de AC",
-    tech: "Carlos Silva",
-    date: "Hoje, 14:00",
-    status: "Em andamento",
-    tone: "blue",
-    priority: "Alta",
-  },
-  {
-    id: "OS-01481",
-    client: "Clínica Vida",
-    service: "Instalação elétrica",
-    tech: "Mariana Costa",
-    date: "Hoje, 15:30",
-    status: "Agendada",
-    tone: "amber",
-    priority: "Média",
-  },
-  {
-    id: "OS-01480",
-    client: "Laboratório Central",
-    service: "Revisão de equipamento",
-    tech: "Rafael Gomes",
-    date: "Hoje, 16:00",
-    status: "Aguardando",
-    tone: "gray",
-    priority: "Baixa",
-  },
-  {
-    id: "OS-01479",
-    client: "Hotel Boa Viagem",
-    service: "Reparo de climatização",
-    tech: "João Pereira",
-    date: "Ontem, 11:20",
-    status: "Concluída",
-    tone: "green",
-    priority: "Alta",
-  },
-];
-function Badge({ label, tone }: { label: string; tone: string }) {
-  return <span className={`badge badge-${tone}`}>{label}</span>;
-}
+const PERIODS = [7, 30, 90] as const;
+
+/** "06/12" a partir de "2026-12-06". */
+const shortDay = (date: string) => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
+
+/**
+ * Painel inicial com números reais da operação. Para o técnico, a API já devolve só as
+ * OS dele (o mesmo filtro da lista), então o painel vira "meu dia".
+ */
 export default function Dashboard() {
-  const { can } = useAuth();
+  const { can, state } = useAuth();
+  const session = state.status === "authenticated" ? state.session : null;
+  const canReadOrders = can("work-orders:read");
+  const canCreate = canOpenOrders(session?.user.role, session?.permissions ?? []);
+  const isTeamView = can("work-orders:assign");
+  const [days, setDays] = useState<(typeof PERIODS)[number]>(30);
+
+  const summary = useApiQuery<DashboardSummary>(canReadOrders ? summaryPath(days) : null);
+  const recent = useApiQuery<Paginated<WorkOrderSummaryRow>>(
+    canReadOrders ? orderListPath({ page: 1, pageSize: 5 }) : null,
+  );
+  const s = summary.data;
+  const shares = s ? statusShares(s.byStatus) : null;
+  const series = s?.daily ?? [];
+  const chart = chartPaths(series.map((d) => d.created));
+  // Até 5 rótulos de data espalhados pelo eixo.
+  const labelIdx = series.length
+    ? [...new Set([0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(f * (series.length - 1))))]
+    : [];
+  const alerts = s ? [s.overdue > 0, s.upcoming > 0, isTeamView && s.unassigned > 0] : [];
+  const alertCount = alerts.filter(Boolean).length;
+
+  if (!canReadOrders) {
+    return (
+      <div className="page-heading">
+        <div>
+          <div className="eyebrow">VISÃO GERAL</div>
+          <h1>Dashboard</h1>
+          <p>Seu perfil não acompanha ordens de serviço. Use o menu ao lado.</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
       <div className="page-heading">
@@ -72,42 +83,67 @@ export default function Dashboard() {
           <p>Acompanhe o desempenho e a operação da sua empresa.</p>
         </div>
         <div className="heading-actions">
-          <button className="btn-secondary">
-            <CalendarDays size={16} /> Últimos 30 dias <ChevronDown size={15} />
-          </button>
-          <Link className="btn-primary" href="/os/nova">
-            <Plus size={17} /> Nova OS
-          </Link>
+          <label className="btn-secondary dash-period">
+            <CalendarDays size={16} aria-hidden />
+            <select
+              aria-label="Período"
+              value={days}
+              onChange={(e) => setDays(Number(e.target.value) as (typeof PERIODS)[number])}
+            >
+              {PERIODS.map((p) => (
+                <option key={p} value={p}>
+                  Últimos {p} dias
+                </option>
+              ))}
+            </select>
+          </label>
+          {canCreate && (
+            <Link className="btn-primary" href="/os/nova">
+              <Plus size={17} /> Nova OS
+            </Link>
+          )}
         </div>
       </div>
-      <section className="metric-grid">
+      {summary.error && (
+        <div className="cad-notice danger" role="alert">
+          Não foi possível carregar os números: {summary.error.message}{" "}
+          <button type="button" className="cad-act" onClick={summary.reload}>
+            <RefreshCw size={13} /> Tentar de novo
+          </button>
+        </div>
+      )}
+      <section className="metric-grid" aria-busy={!s}>
         <Metric
           icon={<ClipboardList />}
           label="OS abertas"
-          value="24"
-          note="4 aguardando triagem"
+          value={s?.open}
+          note={s ? `${s.byStatus.OPEN ?? 0} sem data marcada` : ""}
           color="blue"
+          href="/os"
         />
         <Metric
           icon={<Clock3 />}
           label="Em andamento"
-          value="12"
+          value={s?.inProgress}
           note="Equipe em campo"
           color="amber"
+          href="/os"
         />
         <Metric
           icon={<CheckCircle2 />}
           label="Concluídas"
-          value="86"
-          note="+12% neste mês"
+          value={s?.completedInPeriod}
+          note={`Nos últimos ${days} dias`}
           color="green"
+          href="/os"
         />
         <Metric
           icon={<AlertTriangle />}
           label="Atrasadas"
-          value="4"
-          note="Precisam de atenção"
+          value={s?.overdue}
+          note={s?.overdue ? "Precisam de atenção" : "Nenhuma no momento"}
           color="red"
+          href="/os"
         />
       </section>
       <section className="overview-grid">
@@ -115,19 +151,14 @@ export default function Dashboard() {
           <div className="panel-header">
             <div>
               <h2>Volume de atendimentos</h2>
-              <p>Ordens de serviço ao longo do período</p>
+              <p>OS abertas por dia no período</p>
             </div>
-            <button className="icon-btn small">
-              <MoreHorizontal size={18} />
-            </button>
           </div>
           <div className="chart-summary">
             <strong>
-              128 <small>OS</small>
+              {s?.createdInPeriod ?? "–"} <small>OS</small>
             </strong>
-            <span className="positive">
-              <ArrowUpRight size={14} /> 8,4% vs. mês anterior
-            </span>
+            <span className="positive">{s ? `${s.completedInPeriod} concluídas` : ""}</span>
           </div>
           <div className="chart-area">
             <div className="chart-gridlines">
@@ -143,24 +174,14 @@ export default function Dashboard() {
                   <stop offset="1" stopColor="#2486ff" stopOpacity="0" />
                 </linearGradient>
               </defs>
-              <path
-                d="M0 152 C42 137 50 143 80 126 S134 145 170 104 S221 117 255 96 S305 117 345 81 S398 98 430 67 S483 91 525 59 S575 73 610 43 S674 57 720 20 L720 190 L0 190Z"
-                fill="url(#area)"
-              />
-              <path
-                d="M0 152 C42 137 50 143 80 126 S134 145 170 104 S221 117 255 96 S305 117 345 81 S398 98 430 67 S483 91 525 59 S575 73 610 43 S674 57 720 20"
-                fill="none"
-                stroke="#3d96ff"
-                strokeWidth="3"
-              />
+              {chart.area && <path d={chart.area} fill="url(#area)" />}
+              {chart.line && <path d={chart.line} fill="none" stroke="#3d96ff" strokeWidth="3" />}
             </svg>
           </div>
           <div className="chart-labels">
-            <span>01 Nov</span>
-            <span>07 Nov</span>
-            <span>14 Nov</span>
-            <span>21 Nov</span>
-            <span>30 Nov</span>
+            {labelIdx.map((i) => (
+              <span key={i}>{shortDay(series[i]!.date)}</span>
+            ))}
           </div>
         </div>
         <div className="panel status-panel">
@@ -169,22 +190,26 @@ export default function Dashboard() {
               <h2>Status das OS</h2>
               <p>Distribuição atual</p>
             </div>
-            <button className="icon-btn small">
-              <MoreHorizontal size={18} />
-            </button>
           </div>
           <div className="donut-wrap">
-            <div className="donut">
+            <div
+              className="donut"
+              style={shares ? { background: donutGradient([...shares.slices]) } : undefined}
+            >
               <div>
-                <b>126</b>
+                <b>{shares?.total ?? "–"}</b>
                 <small>Total</small>
               </div>
             </div>
             <div className="legend">
-              <Legend color="green" label="Concluídas" value="68%" />
-              <Legend color="blue" label="Em andamento" value="19%" />
-              <Legend color="amber" label="Aguardando" value="9%" />
-              <Legend color="red" label="Atrasadas" value="4%" />
+              {shares?.slices.map((slice) => (
+                <Legend
+                  key={slice.key}
+                  color={slice.color}
+                  label={slice.label}
+                  value={`${slice.percent}%`}
+                />
+              ))}
             </div>
           </div>
         </div>
@@ -194,85 +219,87 @@ export default function Dashboard() {
           <div className="panel-header">
             <div>
               <h2>Ordens recentes</h2>
-              <p>Últimas movimentações de atendimento</p>
+              <p>Últimas OS abertas</p>
             </div>
             <Link className="text-link" href="/os">
               Ver todas <ChevronRight size={15} />
             </Link>
           </div>
           <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>ORDEM</th>
-                  <th>CLIENTE / SERVIÇO</th>
-                  <th>TÉCNICO</th>
-                  <th>STATUS</th>
-                  <th>PRIORIDADE</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recent.map((r) => (
-                  <tr key={r.id}>
-                    <td className="order-id">{r.id}</td>
-                    <td>
-                      <b>{r.client}</b>
-                      <small>{r.service}</small>
-                    </td>
-                    <td>{r.tech}</td>
-                    <td>
-                      <Badge label={r.status} tone={r.tone} />
-                    </td>
-                    <td>
-                      <span className={`priority priority-${r.priority.toLowerCase()}`}>
-                        {r.priority}
-                      </span>
-                    </td>
+            {recent.data && recent.data.data.length === 0 ? (
+              <div className="detail-empty">
+                <ClipboardList size={18} /> Nenhuma OS ainda.
+              </div>
+            ) : (
+              <table>
+                <thead>
+                  <tr>
+                    <th>ORDEM</th>
+                    <th>CLIENTE / RESUMO</th>
+                    <th>TÉCNICO</th>
+                    <th>STATUS</th>
+                    <th>PRIORIDADE</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {recent.data?.data.map((r) => {
+                    const status = displayStatus(r);
+                    return (
+                      <tr key={r.id}>
+                        <td className="order-id">
+                          <Link href={`/os/${encodeURIComponent(r.id)}`}>{r.code}</Link>
+                        </td>
+                        <td>
+                          <b>{r.customer.name}</b>
+                          <small>{r.title}</small>
+                        </td>
+                        <td>{r.technician?.name ?? "—"}</td>
+                        <td>
+                          <span className={`badge badge-${status.tone}`}>{status.label}</span>
+                        </td>
+                        <td>
+                          <span className={priorityClass(r.priority)}>
+                            {PRIORITY_LABELS[r.priority]}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
           </div>
         </div>
-        {can("work-orders:assign") && (
+        {isTeamView && (
           <div className="panel team-panel">
             <div className="panel-header">
               <div>
                 <h2>Equipe hoje</h2>
-                <p>Disponibilidade dos técnicos</p>
+                <p>Atendimentos de cada técnico</p>
               </div>
-              <Link className="text-link" href="/tecnicos">
-                Equipe <ChevronRight size={15} />
+              <Link className="text-link" href="/agenda">
+                Agenda <ChevronRight size={15} />
               </Link>
             </div>
-            <TeamRow
-              initials="CS"
-              name="Carlos Silva"
-              role="Climatização"
-              status="Em atendimento"
-              tone="blue"
-            />
-            <TeamRow
-              initials="MC"
-              name="Mariana Costa"
-              role="Elétrica"
-              status="Disponível"
-              tone="green"
-            />
-            <TeamRow
-              initials="RG"
-              name="Rafael Gomes"
-              role="Refrigeração"
-              status="Em atendimento"
-              tone="blue"
-            />
-            <TeamRow
-              initials="JP"
-              name="João Pereira"
-              role="Instalação"
-              status="Offline"
-              tone="gray"
-            />
+            {s && s.team.length === 0 && (
+              <div className="detail-empty">
+                <Users size={18} /> Nenhum técnico ativo cadastrado.
+              </div>
+            )}
+            {s?.team.map((t) => (
+              <TeamRow
+                key={t.id}
+                initials={initials(t.name)}
+                name={t.name}
+                role={
+                  t.scheduledToday
+                    ? `${t.specialty ? `${t.specialty} · ` : ""}${t.scheduledToday} hoje`
+                    : (t.specialty ?? "Técnico")
+                }
+                status={t.inProgress ? "Em atendimento" : t.scheduledToday ? "Agendado" : "Livre"}
+                tone={t.inProgress ? "blue" : t.scheduledToday ? "amber" : "green"}
+              />
+            ))}
           </div>
         )}
       </section>
@@ -282,70 +309,73 @@ export default function Dashboard() {
             <h2>Precisam de atenção</h2>
             <p>Itens que podem afetar a operação</p>
           </div>
-          <Badge label="3 alertas" tone="red" />
+          <span className={`badge badge-${alertCount ? "red" : "green"}`}>
+            {alertCount
+              ? `${alertCount} ${alertCount === 1 ? "alerta" : "alertas"}`
+              : "Tudo em dia"}
+          </span>
         </div>
-        <div className="alert-item">
-          <div className="alert-icon red">
-            <AlertTriangle size={16} />
-          </div>
-          <div>
-            <b>OS atrasadas</b>
-            <small>4 ordens ultrapassaram o prazo previsto</small>
-          </div>
-          <span className="alert-number">04</span>
-        </div>
-        <div className="alert-item">
-          <div className="alert-icon amber">
-            <Clock3 size={16} />
-          </div>
-          <div>
-            <b>Agendamentos próximos</b>
-            <small>3 atendimentos nas próximas 2 horas</small>
-          </div>
-          <span className="alert-number">03</span>
-        </div>
-        <div className="alert-item">
-          <div className="alert-icon blue">
-            <Users size={16} />
-          </div>
-          <div>
-            <b>Técnicos com agenda cheia</b>
-            <small>2 profissionais sem janela disponível</small>
-          </div>
-          <span className="alert-number">02</span>
-        </div>
+        <AlertItem
+          tone="red"
+          icon={<AlertTriangle size={16} />}
+          title="OS atrasadas"
+          text="Horário previsto de término já passou"
+          value={s?.overdue}
+          href="/os"
+        />
+        <AlertItem
+          tone="amber"
+          icon={<Clock3 size={16} />}
+          title="Agendamentos próximos"
+          text="Atendimentos que começam nas próximas 2 horas"
+          value={s?.upcoming}
+          href="/agenda"
+        />
+        {isTeamView && (
+          <AlertItem
+            tone="blue"
+            icon={<Users size={16} />}
+            title="OS sem técnico"
+            text="Ordens em aberto ainda sem responsável"
+            value={s?.unassigned}
+            href="/os"
+          />
+        )}
       </section>
       <footer className="footer-note">
-        Gerenciador OS 2.0 <span>•</span> Ambiente de desenvolvimento <span>•</span> Dados
-        demonstrativos
+        Gerenciador OS 2.0 <span>•</span> Números calculados a partir das OS da empresa
       </footer>
     </>
   );
 }
+
 function Metric({
   icon,
   label,
   value,
   note,
   color,
+  href,
 }: {
   icon: React.ReactNode;
   label: string;
-  value: string;
+  value: number | undefined;
   note: string;
   color: string;
+  href: string;
 }) {
   return (
-    <div className="metric-card">
+    <Link className="metric-card" href={href}>
       <div className={`metric-icon ${color}`}>{icon}</div>
       <div className="metric-content">
         <span>{label}</span>
-        <strong>{value}</strong>
+        <strong>{value ?? "–"}</strong>
         <small>{note}</small>
       </div>
-    </div>
+    </Link>
   );
 }
+
 function Legend({ color, label, value }: { color: string; label: string; value: string }) {
   return (
     <div className="legend-row">
@@ -355,6 +385,7 @@ function Legend({ color, label, value }: { color: string; label: string; value: 
     </div>
   );
 }
+
 function TeamRow({
   initials,
   name,
@@ -375,7 +406,36 @@ function TeamRow({
         <b>{name}</b>
         <small>{role}</small>
       </div>
-      <Badge label={status} tone={tone} />
+      <span className={`badge badge-${tone}`}>{status}</span>
     </div>
+  );
+}
+
+function AlertItem({
+  tone,
+  icon,
+  title,
+  text,
+  value,
+  href,
+}: {
+  tone: string;
+  icon: React.ReactNode;
+  title: string;
+  text: string;
+  value: number | undefined;
+  href: string;
+}) {
+  return (
+    <Link className="alert-item" href={href}>
+      <div className={`alert-icon ${tone}`}>{icon}</div>
+      <div>
+        <b>{title}</b>
+        <small>{text}</small>
+      </div>
+      <span className="alert-number">
+        {value === undefined ? "–" : String(value).padStart(2, "0")}
+      </span>
+    </Link>
   );
 }
