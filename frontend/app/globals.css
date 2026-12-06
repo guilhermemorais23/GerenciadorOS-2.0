@@ -4374,3 +4374,318 @@ button:disabled {
 .btn-secondary:disabled {
   filter: saturate(0.55);
 }
+
+/* ==========================================================================
+   Cadastros (Fase C): listas e formulários de Clientes, Técnicos e Serviços.
+   Usa as variáveis do tema (--panel, --line, --muted...) para acompanhar o resto do app.
+   ========================================================================== */
+:root {
+  --danger: #ff8a8e;
+  --danger-line: #6b3a40;
+  --danger-bg: #2a1218;
+}
+/* Barra de filtros: busca, chips e selects; quebra linha no celular. */
+.cad-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  align-items: center;
+  padding: 15px 0;
+}
+.cad-filters .searchbox {
+  flex: 1 1 300px;
+  width: auto;
+  max-width: 460px;
+  height: 44px;
+}
+.cad-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cad-chip {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+}
+.cad-chip.on {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+  font-weight: 600;
+}
+.cad-select-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.cad-select {
+  min-height: 36px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 12px;
+}
+/* Etiqueta ao lado do nome (Empresa/Pessoa) e de categoria/especialidade. */
+.cad-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  background: #13284a;
+  color: #9cc4ff;
+  vertical-align: middle;
+}
+.cad-tag.person {
+  background: #2a2140;
+  color: #c9b3ff;
+}
+.cad-table td b {
+  display: inline;
+}
+.cad-table .num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cad-table .muted {
+  color: var(--muted);
+}
+.cad-row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  white-space: nowrap;
+}
+.cad-act {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 11px;
+  text-decoration: none;
+}
+.cad-act:hover {
+  background: var(--panel2);
+}
+.cad-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 4px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.cad-pagination > div {
+  display: flex;
+  gap: 8px;
+}
+.cad-loading-overlay {
+  opacity: 0.55;
+  transition: opacity 0.15s;
+}
+/* Mensagens de estado da lista (carregando, erro, vazia). */
+.cad-state {
+  padding: 36px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  color: var(--muted);
+}
+.cad-state b {
+  color: var(--text);
+}
+.cad-state p {
+  margin: 0;
+  max-width: 440px;
+}
+/* Formulários. */
+.cad-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.cad-form .form-input {
+  min-height: 44px;
+  font-size: 14px;
+}
+.cad-form textarea.form-input {
+  resize: vertical;
+  min-height: 88px;
+}
+.cad-form .client-form-field label,
+.cad-form .client-form-field > .cad-label {
+  font-size: 12px;
+  color: #aabbd0;
+}
+.cad-form .client-type-selector {
+  margin-bottom: 0;
+}
+.cad-form .client-type-selector button {
+  min-height: 44px;
+}
+.form-input[aria-invalid="true"] {
+  border-color: #e5484d;
+}
+.cad-field-error {
+  font-size: 12px;
+  color: var(--danger);
+}
+.cad-field-hint {
+  font-size: 11px;
+  color: var(--muted);
+}
+/* Campo com prefixo/sufixo ("R$", "h", "min"). */
+.cad-affix {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cad-affix input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  color: inherit;
+  font: inherit;
+}
+.cad-affix span {
+  color: var(--muted);
+}
+.cad-duration {
+  display: flex;
+  gap: 8px;
+}
+.cad-duration > label {
+  flex: 1;
+}
+.cad-notice {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.cad-notice.danger {
+  border-color: var(--danger-line);
+  background: var(--danger-bg);
+  color: #ffc2c6;
+}
+.cad-notice.danger a {
+  color: #ffd8da;
+  font-weight: 600;
+}
+.cad-notice.info {
+  background: var(--panel2);
+  color: var(--text);
+}
+.cad-form .new-os-actions {
+  margin-top: 0;
+}
+.cad-form .new-os-actions .btn-primary,
+.cad-form .new-os-actions .btn-secondary {
+  min-height: 44px;
+  font-size: 13px;
+  text-decoration: none;
+}
+/* Card "Acesso ao aplicativo — em breve" do técnico. */
+.cad-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  background: var(--panel);
+}
+.cad-card > div {
+  flex: 1 1 320px;
+}
+.cad-card p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.cad-card .btn-secondary {
+  min-height: 44px;
+}
+/* Área de arquivar no fim do formulário de edição. */
+.cad-archive-zone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  max-width: 980px;
+  margin-top: 16px;
+}
+.cad-archive-zone > div:first-child {
+  flex: 1 1 320px;
+}
+.cad-archive-zone p {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.cad-archive-zone .cad-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.btn-danger {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--danger-line);
+  border-radius: 9px;
+  background: transparent;
+  color: #ffb3bd;
+  font-size: 13px;
+  font-weight: 600;
+}
+.btn-danger.solid {
+  background: #8f2430;
+  border-color: #b8323f;
+  color: #fff;
+}
+.cad-section-gap {
+  margin-top: 16px;
+}
+@media (max-width: 760px) {
+  .cad-filters .searchbox {
+    max-width: none;
+    flex-basis: 100%;
+  }
+  /* No celular os botões do formulário ocupam a largura toda (fácil de tocar). */
+  .cad-form .new-os-actions {
+    flex-direction: column-reverse;
+  }
+  .cad-form .new-os-actions .btn-primary,
+  .cad-form .new-os-actions .btn-secondary {
+    justify-content: center;
+    width: 100%;
+  }
+  .cad-form .form-input {
+    font-size: 16px;
+  }
+}
