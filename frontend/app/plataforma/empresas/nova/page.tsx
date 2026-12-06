@@ -44,7 +44,7 @@ export default function NewOrganizationPage() {
     <main className="mx-auto w-full max-w-3xl space-y-6 p-6 lg:p-10">
       <Link
         href="/plataforma"
-        className="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-white"
+        className="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-slate-100"
       >
         <ArrowLeft size={16} /> Voltar às empresas
       </Link>
@@ -67,7 +67,7 @@ export default function NewOrganizationPage() {
             />
             <button
               onClick={() => void copy()}
-              className="flex items-center gap-2 rounded-lg bg-blue-600 px-4"
+              className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 text-white"
             >
               {" "}
               <Copy size={16} />
@@ -156,7 +156,7 @@ export default function NewOrganizationPage() {
           )}
           <button
             disabled={busy}
-            className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 font-semibold disabled:opacity-50"
+            className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 text-white py-2.5 font-semibold disabled:opacity-50"
           >
             {busy && <Loader2 size={16} className="animate-spin" />}Criar empresa e gerar convite
           </button>

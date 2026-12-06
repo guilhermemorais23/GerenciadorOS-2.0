@@ -189,7 +189,7 @@ export default function PlatformErrorsPage() {
                     <button
                       onClick={() => void resolve(item.id)}
                       disabled={busy === item.id}
-                      className="flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-sm font-semibold hover:bg-emerald-600 disabled:opacity-50"
+                      className="flex items-center gap-1 rounded-lg bg-emerald-700 px-3 text-white py-1.5 text-sm font-semibold hover:bg-emerald-600 disabled:opacity-50"
                     >
                       {busy === item.id ? (
                         <Loader2 size={15} className="animate-spin" />

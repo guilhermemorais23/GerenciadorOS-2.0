@@ -106,7 +106,7 @@ export default function OrganizationDetailPage() {
     <main className="mx-auto w-full max-w-4xl space-y-6 p-6 lg:p-10">
       <Link
         href="/plataforma"
-        className="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-white"
+        className="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-slate-100"
       >
         <ArrowLeft size={16} /> Voltar às empresas
       </Link>
@@ -167,7 +167,7 @@ export default function OrganizationDetailPage() {
         <button
           disabled={busy}
           onClick={() => void save()}
-          className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 font-semibold disabled:opacity-50"
+          className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 text-white py-2.5 font-semibold disabled:opacity-50"
         >
           {busy && <Loader2 size={16} className="animate-spin" />}Salvar alterações
         </button>
@@ -197,7 +197,7 @@ export default function OrganizationDetailPage() {
                 void navigator.clipboard.writeText(invite);
                 setCopied(true);
               }}
-              className="flex items-center gap-2 rounded-lg bg-blue-600 px-4"
+              className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 text-white"
             >
               <Copy size={16} />
               {copied ? "Copiado" : "Copiar"}
