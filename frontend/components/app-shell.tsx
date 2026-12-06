@@ -5,14 +5,18 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Building2,
+  Check,
   ChartNoAxesCombined,
   ChevronDown,
   Loader2,
   LogOut,
   Menu,
+  Monitor,
+  Moon,
   RefreshCw,
   Search,
   ShieldAlert,
+  Sun,
   TriangleAlert,
   UserRound,
   WifiOff,
@@ -23,6 +27,8 @@ import { initials, ROLE_LABELS, useAuth, type Session } from "@/lib/auth";
 import { BackLink } from "@/components/ui";
 import { BrandLogo } from "@/components/brand-logo";
 import { NotificationMenu } from "@/components/notification-menu";
+import { useThemePreference } from "@/components/theme-sync";
+import { THEME_OPTIONS, type ThemePreference } from "@/lib/theme";
 
 /** Rotas abertas, sem login e sem o layout do sistema. */
 const PUBLIC_ROUTES = ["/login"];
@@ -242,11 +248,19 @@ function ShellLayout({ session, children }: { session: Session; children: ReactN
   );
 }
 
+/** Ícone de cada opção de tema no menu do usuário. */
+const THEME_ICONS: Record<ThemePreference, typeof Moon> = {
+  dark: Moon,
+  light: Sun,
+  system: Monitor,
+};
+
 function UserMenu({ session }: { session: Session }) {
   const { logout } = useAuth();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [theme, setTheme] = useThemePreference();
   const ref = useRef<HTMLDivElement>(null);
 
   // Fecha o menu ao clicar fora.
@@ -288,7 +302,34 @@ function UserMenu({ session }: { session: Session }) {
             <b>{session.user.name}</b>
             <small>{session.user.email}</small>
           </div>
-          <button role="menuitem" onClick={() => void handleLogout()} disabled={leaving}>
+          {/* Tema da tela: a escolha fica salva neste navegador e vale também no login. */}
+          <div className="theme-picker" role="group" aria-label="Tema">
+            <span className="theme-picker-label">Tema</span>
+            {THEME_OPTIONS.map((option) => {
+              const Icon = THEME_ICONS[option.value];
+              const selected = theme === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={selected}
+                  className={`theme-option ${selected ? "selected" : ""}`}
+                  onClick={() => setTheme(option.value)}
+                >
+                  <Icon size={16} />
+                  <span>{option.label}</span>
+                  {selected && <Check size={15} className="theme-option-check" />}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            role="menuitem"
+            className="user-logout"
+            onClick={() => void handleLogout()}
+            disabled={leaving}
+          >
             <LogOut size={16} /> {leaving ? "Saindo..." : "Sair"}
           </button>
         </div>
