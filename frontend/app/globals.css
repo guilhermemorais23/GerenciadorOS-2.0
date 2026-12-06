@@ -4407,10 +4407,32 @@ button:disabled {
    Cadastros (Fase C): listas e formulários de Clientes, Técnicos e Serviços.
    Usa as variáveis do tema (--panel, --line, --muted...) para acompanhar o resto do app.
    ========================================================================== */
+/* Cores próprias dos cadastros: valor escuro em :root e versão clara em data-theme="light". */
 :root {
   --danger: #ff8a8e;
   --danger-line: #6b3a40;
   --danger-bg: #2a1218;
+  --danger-text: #ffc2c6;
+  --danger-link: #ffd8da;
+  --danger-btn: #ffb3bd;
+  --cad-tag-bg: #13284a;
+  --cad-tag-text: #9cc4ff;
+  --cad-tag-person-bg: #2a2140;
+  --cad-tag-person-text: #c9b3ff;
+  --cad-label: #aabbd0;
+}
+:root[data-theme="light"] {
+  --danger: #b42332;
+  --danger-line: #f1b5bd;
+  --danger-bg: #fdecee;
+  --danger-text: #8f1d2b;
+  --danger-link: #7a1522;
+  --danger-btn: #b42332;
+  --cad-tag-bg: #e3edff;
+  --cad-tag-text: #1a4fb0;
+  --cad-tag-person-bg: #efe8ff;
+  --cad-tag-person-text: #5b3cc4;
+  --cad-label: #3f4f63;
 }
 /* Barra de filtros: busca, chips e selects; quebra linha no celular. */
 .cad-filters {
@@ -4471,13 +4493,13 @@ button:disabled {
   border-radius: 999px;
   font-size: 10px;
   font-weight: 600;
-  background: #13284a;
-  color: #9cc4ff;
+  background: var(--cad-tag-bg);
+  color: var(--cad-tag-text);
   vertical-align: middle;
 }
 .cad-tag.person {
-  background: #2a2140;
-  color: #c9b3ff;
+  background: var(--cad-tag-person-bg);
+  color: var(--cad-tag-person-text);
 }
 .cad-table td b {
   display: inline;
@@ -4563,7 +4585,7 @@ button:disabled {
 .cad-form .client-form-field label,
 .cad-form .client-form-field > .cad-label {
   font-size: 12px;
-  color: #aabbd0;
+  color: var(--cad-label);
 }
 .cad-form .client-type-selector {
   margin-bottom: 0;
@@ -4631,10 +4653,10 @@ button:disabled {
 .cad-notice.danger {
   border-color: var(--danger-line);
   background: var(--danger-bg);
-  color: #ffc2c6;
+  color: var(--danger-text);
 }
 .cad-notice.danger a {
-  color: #ffd8da;
+  color: var(--danger-link);
   font-weight: 600;
 }
 .cad-notice.info {
@@ -4701,7 +4723,7 @@ button:disabled {
   border: 1px solid var(--danger-line);
   border-radius: 9px;
   background: transparent;
-  color: #ffb3bd;
+  color: var(--danger-btn);
   font-size: 13px;
   font-weight: 600;
 }
