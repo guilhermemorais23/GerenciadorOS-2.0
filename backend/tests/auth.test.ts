@@ -152,7 +152,14 @@ describe("sessão: /me e /logout", () => {
     expect(res.json()).toMatchObject({
       user: { id: user.id, role: "TECHNICIAN" },
       organization: { id: org.id },
-      permissions: ["customers:read", "services:read", "work-orders:read", "work-orders:write"],
+      // Técnico consulta a equipe (Fase C); no plano Equipe isso inclui technicians:read.
+      permissions: [
+        "customers:read",
+        "technicians:read",
+        "services:read",
+        "work-orders:read",
+        "work-orders:write",
+      ],
     });
   });
 

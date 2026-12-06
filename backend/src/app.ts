@@ -9,6 +9,9 @@ import { authRoutes } from "./modules/auth/auth.routes.js";
 import { AuthService } from "./modules/auth/auth.service.js";
 import { healthRoutes } from "./modules/health/health.routes.js";
 import { usersRoutes } from "./modules/users/users.routes.js";
+import { customersRoutes } from "./modules/customers/customers.routes.js";
+import { servicesRoutes } from "./modules/services/services.routes.js";
+import { techniciansRoutes } from "./modules/technicians/technicians.routes.js";
 import { notificationsRoutes } from "./modules/notifications/notifications.routes.js";
 import { invitationRoutes, platformRoutes } from "./modules/platform/platform.routes.js";
 import { registerAuth, registerOriginCheck } from "./plugins/auth.js";
@@ -96,6 +99,10 @@ export async function buildApp({
     loginRateLimit: { max: config.LOGIN_RATE_LIMIT_MAX, timeWindow: "15 minutes" },
   });
   await app.register(usersRoutes, { prefix: "/api/v1/users", prisma });
+  // Cadastros (Fase C): clientes, técnicos (só plano Equipe) e serviços.
+  await app.register(customersRoutes, { prefix: "/api/v1/customers", prisma });
+  await app.register(techniciansRoutes, { prefix: "/api/v1/technicians", prisma });
+  await app.register(servicesRoutes, { prefix: "/api/v1/services", prisma });
   await app.register(notificationsRoutes, { prefix: "/api/v1/notifications", prisma });
   const platformOptions = {
     prisma,
