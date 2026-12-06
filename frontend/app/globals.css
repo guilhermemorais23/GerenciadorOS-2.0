@@ -4578,6 +4578,20 @@ button:disabled {
 }
 .cad-duration > label {
   flex: 1;
+  /* Sem isto o campo não encolhe abaixo da largura natural do input e estoura no celular. */
+  min-width: 0;
+}
+/* Colunas do formulário podem encolher (minmax 0): evita rolagem lateral em telas de 390 px. */
+.cad-form .client-form-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.cad-form .client-form-field {
+  min-width: 0;
+}
+@media (max-width: 760px) {
+  .cad-form .client-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .cad-notice {
   border: 1px solid var(--line);

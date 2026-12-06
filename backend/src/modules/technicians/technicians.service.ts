@@ -70,7 +70,8 @@ export class TechniciansService {
   async get(organizationId: string, id: string) {
     const row = await this.findOwned(organizationId, id);
     const [technician] = await this.withCounts(organizationId, [row]);
-    return technician;
+    // withCounts devolve um item por linha de entrada; o "!" só informa isso ao TypeScript.
+    return technician!;
   }
 
   /** Especialidades já usadas pela empresa (técnicos ativos) — alimenta o filtro da lista. */

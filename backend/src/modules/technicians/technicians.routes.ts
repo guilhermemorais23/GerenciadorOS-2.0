@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { PrismaClient } from "../../database.js";
 import { requireOrganizationAuth, requirePermission } from "../../plugins/auth.js";
-import { idParamsSchema } from "../../shared/registry.js";
+import { hideNotes, idParamsSchema } from "../../shared/registry.js";
 import { parse } from "../../shared/validation.js";
 import {
   createTechnicianSchema,
@@ -20,9 +20,16 @@ export async function techniciansRoutes(app: FastifyInstance, opts: { prisma: Pr
   const canRead = { preHandler: requirePermission("technicians:read") };
   const canWrite = { preHandler: requirePermission("technicians:write") };
 
+  // Quem só consulta não recebe as observações internas (ver hideNotes).
   app.get("/", canRead, async (request) => {
-    const { organizationId } = requireOrganizationAuth(request);
-    return service.list(organizationId, parse(listTechniciansQuerySchema, request.query));
+    const { organizationId, permissions } = requireOrganizationAuth(request);
+    const page = await service.list(
+      organizationId,
+      parse(listTechniciansQuerySchema, request.query),
+    );
+    return permissions.includes("technicians:write")
+      ? page
+      : { ...page, data: page.data.map(hideNotes) };
   });
 
   // Registrada antes de "/:id" por clareza (o Fastify já prioriza a rota estática).
@@ -32,9 +39,10 @@ export async function techniciansRoutes(app: FastifyInstance, opts: { prisma: Pr
   });
 
   app.get("/:id", canRead, async (request) => {
-    const { organizationId } = requireOrganizationAuth(request);
+    const { organizationId, permissions } = requireOrganizationAuth(request);
     const { id } = parse(idParamsSchema, request.params);
-    return service.get(organizationId, id);
+    const row = await service.get(organizationId, id);
+    return permissions.includes("technicians:write") ? row : hideNotes(row);
   });
 
   app.post("/", canWrite, async (request, reply) => {

@@ -19,11 +19,14 @@ export const idParamsSchema = z.object({ id: z.string().min(1).max(64) });
  * (o formulário manda "" quando a pessoa apaga o campo).
  */
 export function optionalText(max: number) {
-  return z
-    .union([z.string(), z.null()])
-    .transform((v) => (v === null ? null : v.trim() || null))
-    .pipe(z.string().max(max, `Use no máximo ${max} caracteres.`).nullable())
-    .optional();
+  return (
+    z
+      // Teto bruto (antes do trim) para não processar textos gigantes à toa.
+      .union([z.string().max(max * 2, `Use no máximo ${max} caracteres.`), z.null()])
+      .transform((v) => (v === null ? null : v.trim() || null))
+      .pipe(z.string().max(max, `Use no máximo ${max} caracteres.`).nullable())
+      .optional()
+  );
 }
 
 /** Nome obrigatório de cadastro. */
@@ -36,6 +39,7 @@ export const requiredName = z
 /** Telefone obrigatório: aceita com máscara, guarda só os dígitos (DDD + número = 10 ou 11). */
 export const requiredPhone = z
   .string({ error: "Informe o telefone." })
+  .max(30, "Telefone deve ter DDD + número.")
   .transform(onlyDigits)
   .refine((d) => d.length === 10 || d.length === 11, "Telefone deve ter DDD + número.");
 
@@ -56,8 +60,20 @@ export function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 }
 
-/** Termo de busca limpo e só os dígitos dele (para documento e telefone). O Prisma parametriza o `contains`. */
+/**
+ * Termo de busca limpo e só os dígitos dele (para documento e telefone).
+ * O Prisma parametriza o `contains` (sem injeção), mas no SQLite não escapa % e _, que
+ * virariam curingas do LIKE. Como não fazem sentido em nomes, são removidos da busca.
+ */
 export function searchTerms(search: string | undefined) {
-  const text = search?.trim() ?? "";
+  const text = (search ?? "").replace(/[%_]/g, "").trim();
   return { text, digits: onlyDigits(text) };
+}
+
+/**
+ * "Observações" são anotações internas da gestão (ex.: sobre um funcionário ou cliente).
+ * Quem só consulta (Técnico, Financeiro) recebe o cadastro sem elas.
+ */
+export function hideNotes<T extends { notes: unknown }>(row: T): T {
+  return { ...row, notes: undefined };
 }

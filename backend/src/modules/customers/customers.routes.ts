@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { PrismaClient } from "../../database.js";
 import { requireOrganizationAuth, requirePermission } from "../../plugins/auth.js";
-import { idParamsSchema } from "../../shared/registry.js";
+import { hideNotes, idParamsSchema } from "../../shared/registry.js";
 import { parse } from "../../shared/validation.js";
 import {
   createCustomerSchema,
@@ -20,15 +20,20 @@ export async function customersRoutes(app: FastifyInstance, opts: { prisma: Pris
   const canRead = { preHandler: requirePermission("customers:read") };
   const canWrite = { preHandler: requirePermission("customers:write") };
 
+  // Quem só consulta não recebe as observações internas (ver hideNotes).
   app.get("/", canRead, async (request) => {
-    const { organizationId } = requireOrganizationAuth(request);
-    return service.list(organizationId, parse(listCustomersQuerySchema, request.query));
+    const { organizationId, permissions } = requireOrganizationAuth(request);
+    const page = await service.list(organizationId, parse(listCustomersQuerySchema, request.query));
+    return permissions.includes("customers:write")
+      ? page
+      : { ...page, data: page.data.map(hideNotes) };
   });
 
   app.get("/:id", canRead, async (request) => {
-    const { organizationId } = requireOrganizationAuth(request);
+    const { organizationId, permissions } = requireOrganizationAuth(request);
     const { id } = parse(idParamsSchema, request.params);
-    return service.get(organizationId, id);
+    const row = await service.get(organizationId, id);
+    return permissions.includes("customers:write") ? row : hideNotes(row);
   });
 
   app.post("/", canWrite, async (request, reply) => {

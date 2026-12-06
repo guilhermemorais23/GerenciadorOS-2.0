@@ -734,3 +734,75 @@ describe("isolamento entre empresas nos cadastros", () => {
     ).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------- Ajustes do parecer de segurança
+describe("ajustes do parecer de segurança", () => {
+  it("quem só consulta não recebe as observações internas; quem edita recebe", async () => {
+    const { org, cookie: ownerCookie } = await session("OWNER");
+    const tech = await createTestUser(prisma, org.id, { role: "TECHNICIAN" });
+    const { cookie: techCookie } = await loginAs(app, tech.email);
+    const c = (
+      await call(ownerCookie, "POST", "/customers", {
+        type: "PERSON",
+        name: "Cliente com nota",
+        phone: "11988881234",
+        notes: "Paga atrasado",
+      })
+    ).json();
+    const t = (
+      await call(ownerCookie, "POST", "/technicians", {
+        name: "Técnico com nota",
+        phone: "11988881234",
+        notes: "Avaliação interna",
+      })
+    ).json();
+
+    expect((await call(ownerCookie, "GET", `/customers/${c.id}`)).json().notes).toBe(
+      "Paga atrasado",
+    );
+    for (const url of [
+      `/customers/${c.id}`,
+      "/customers",
+      `/technicians/${t.id}`,
+      "/technicians",
+    ]) {
+      const res = await call(techCookie, "GET", url);
+      expect(res.statusCode).toBe(200);
+      expect(res.body).not.toContain("Paga atrasado");
+      expect(res.body).not.toContain("Avaliação interna");
+    }
+  });
+
+  it("recusa telefone e textos gigantes antes de processar", async () => {
+    const { cookie } = await session();
+    const phone = await call(cookie, "POST", "/customers", {
+      type: "PERSON",
+      name: "Maria",
+      phone: "1".repeat(31),
+    });
+    expect(phone.statusCode).toBe(400);
+    const notes = await call(cookie, "POST", "/customers", {
+      type: "PERSON",
+      name: "Maria",
+      phone: "11988881234",
+      notes: " ".repeat(2001) + "x",
+    });
+    expect(notes.statusCode).toBe(400);
+  });
+
+  it("% e _ na busca não funcionam como curinga", async () => {
+    const { cookie } = await session();
+    await call(cookie, "POST", "/services", {
+      name: "Visita",
+      category: "Elétrica",
+      basePriceCents: 0,
+    });
+    const search = async (term: string) =>
+      (await call(cookie, "GET", `/services?search=${encodeURIComponent(term)}`)).json().data;
+    // "Vis%a" e "V_sita" achariam "Visita" se % e _ fossem curingas.
+    expect(await search("Vis%a")).toEqual([]);
+    expect(await search("V_sita")).toEqual([]);
+    // Só símbolos = busca vazia (lista tudo), sem erro.
+    expect(await search("%")).toHaveLength(1);
+  });
+});
