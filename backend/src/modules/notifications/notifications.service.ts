@@ -4,11 +4,15 @@ import { AppError } from "../../errors/app-error.js";
 import { formatWorkOrderNumber } from "../work-orders/work-order-number.js";
 
 /** Eventos que geram aviso no sino. Novos eventos entram aqui. */
-export const NOTIFICATION_TYPES = ["WORK_ORDER_SENT"] as const;
+export const NOTIFICATION_TYPES = [
+  "WORK_ORDER_SENT",
+  "WORK_ORDER_ASSIGNED",
+  "WORK_ORDER_COMPLETED",
+] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
-/** Cor do aviso no sino: SUCCESS = verde, ERROR = vermelho. */
-export type NotificationLevel = "SUCCESS" | "ERROR";
+/** Cor do aviso no sino: SUCCESS = verde, ERROR = vermelho, INFO = azul. */
+export type NotificationLevel = "SUCCESS" | "ERROR" | "INFO";
 
 /** Papéis que acompanham a operação e recebem os avisos de OS da empresa. */
 const MANAGER_ROLES = ["OWNER", "ADMIN", "MANAGER"];
@@ -81,6 +85,92 @@ export async function notifyWorkOrderSent(
       level: "SUCCESS",
       title: `${number} enviada para o cliente`,
       message: `"${workOrder.title}" foi enviada para ${workOrder.customer.name}.`,
+      workOrderId: workOrder.id,
+    })),
+  });
+  return result.count;
+}
+
+/** Dados da OS usados nos textos dos avisos (sempre filtrada pela empresa). */
+async function workOrderForNotice(
+  tx: Prisma.TransactionClient,
+  input: { organizationId: string; workOrderId: string },
+) {
+  const workOrder = await tx.workOrder.findFirst({
+    where: { id: input.workOrderId, organizationId: input.organizationId },
+    select: {
+      id: true,
+      number: true,
+      title: true,
+      customer: { select: { name: true } },
+      technician: { select: { userId: true, name: true } },
+    },
+  });
+  if (!workOrder) {
+    throw new AppError(404, "WORK_ORDER_NOT_FOUND", "Ordem de serviço não encontrada.");
+  }
+  return workOrder;
+}
+
+/**
+ * Aviso "OS atribuída a você" para o técnico responsável (se ele tiver login ativo).
+ * Quem fez a atribuição não recebe aviso da própria ação.
+ * Chamar DENTRO da transação que grava a atribuição (mesmo padrão de notifyWorkOrderSent).
+ */
+export async function notifyWorkOrderAssigned(
+  tx: Prisma.TransactionClient,
+  input: { organizationId: string; workOrderId: string; actorUserId: string },
+): Promise<number> {
+  const workOrder = await workOrderForNotice(tx, input);
+  const userId = workOrder.technician?.userId;
+  if (!userId || userId === input.actorUserId) return 0;
+  const user = await tx.user.findFirst({
+    where: { id: userId, organizationId: input.organizationId, archivedAt: null },
+    select: { id: true },
+  });
+  if (!user) return 0;
+  await tx.notification.create({
+    data: {
+      organizationId: input.organizationId,
+      userId: user.id,
+      type: "WORK_ORDER_ASSIGNED",
+      level: "INFO",
+      title: `${formatWorkOrderNumber(workOrder.number)} atribuída a você`,
+      message: `"${workOrder.title}" para ${workOrder.customer.name}.`,
+      workOrderId: workOrder.id,
+    },
+  });
+  return 1;
+}
+
+/**
+ * Aviso "OS concluída" para dono, administradores e gestores ativos da empresa
+ * (menos quem concluiu). Chamar DENTRO da transação que grava a conclusão.
+ */
+export async function notifyWorkOrderCompleted(
+  tx: Prisma.TransactionClient,
+  input: { organizationId: string; workOrderId: string; actorUserId: string },
+): Promise<number> {
+  const workOrder = await workOrderForNotice(tx, input);
+  const recipients = await tx.user.findMany({
+    where: {
+      organizationId: input.organizationId,
+      archivedAt: null,
+      role: { in: MANAGER_ROLES },
+      id: { not: input.actorUserId },
+    },
+    select: { id: true },
+  });
+  if (recipients.length === 0) return 0;
+  const who = workOrder.technician ? ` por ${workOrder.technician.name}` : "";
+  const result = await tx.notification.createMany({
+    data: recipients.map((user) => ({
+      organizationId: input.organizationId,
+      userId: user.id,
+      type: "WORK_ORDER_COMPLETED",
+      level: "SUCCESS",
+      title: `${formatWorkOrderNumber(workOrder.number)} concluída`,
+      message: `"${workOrder.title}" (${workOrder.customer.name}) foi concluída${who}.`,
       workOrderId: workOrder.id,
     })),
   });
