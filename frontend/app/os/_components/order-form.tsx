@@ -8,6 +8,9 @@
  *   O total mostrado é só prévia — o servidor recalcula ao salvar.
  * - Técnico com o mesmo horário: aviso antes de salvar (não impede).
  * - Perfil Técnico edita só descrição e itens (os outros campos ficam travados).
+ * - Preço: só quem tem `canEditPrices` (gestão) mexe no valor. Para o técnico o valor é
+ *   somente leitura e NÃO vai na requisição; material novo dele fica "a definir pela gestão".
+ * - Quantidade aceita fração com vírgula ("1,5") e até 3 casas decimais.
  */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -36,14 +39,16 @@ import {
   type Service,
   type Technician,
 } from "@/lib/cadastros";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, parseMoneyToCents } from "@/lib/format";
 import {
   PRIORITIES,
   PRIORITY_LABELS,
   dateToLocalInput,
   draftTotal,
   draftsTotal,
+  formatQuantity,
   formatSchedule,
+  isDraftPricePending,
   itemsPayload,
   localInputToDate,
   orderFieldErrors,
@@ -83,8 +88,11 @@ function initialValues(order?: WorkOrderDetail): OrderFormValues {
       kind: item.kind,
       serviceId: item.serviceId,
       description: item.description,
-      quantity: String(item.quantity),
-      price: centsToInput(item.unitPriceCents),
+      // Quantidade no formato brasileiro ("1,5"), que o campo aceita de volta.
+      quantity: formatQuantity(item.quantity),
+      // Preço "a definir": o campo começa vazio (gestão preenche ou deixa pendente).
+      price: item.pricePending ? "" : centsToInput(item.unitPriceCents),
+      pricePending: item.pricePending,
     })),
   };
 }
@@ -96,6 +104,9 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
   // Na edição, o servidor diz o que este usuário pode mudar; na criação vale a permissão.
   const restricted = editing && !order!.permissions.canEditAll;
   const canAssign = order ? order.permissions.canAssign : can("work-orders:assign");
+  // Preço travado: na edição vale o que o servidor diz (técnico não mexe em preço). Na
+  // criação, quem abre OS é sempre a gestão (o técnico não abre), então fica liberado.
+  const priceLocked = editing && !order!.permissions.canEditPrices;
 
   const [values, setValues] = useState<OrderFormValues>(() => initialValues(order));
   const [errors, setErrors] = useState<OrderFormErrors>({});
@@ -188,6 +199,8 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
           description: "",
           quantity: "1",
           price: "",
+          // Sem permissão de preço, o material novo fica "a definir pela gestão".
+          pricePending: priceLocked,
         },
       ],
     }));
@@ -220,7 +233,8 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
   /* ---------------------------------------------- salvar */
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    const found = validateOrderForm(values);
+    const rules = { priceLocked };
+    const found = validateOrderForm(values, rules);
     setErrors(found);
     setFormError("");
     if (Object.keys(found).length > 0) {
@@ -228,7 +242,7 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
       return;
     }
     const payload: OrderPayload = restricted
-      ? { description: values.description, items: itemsPayload(values.items) }
+      ? { description: values.description, items: itemsPayload(values.items, rules) }
       : {
           customerId: values.customerId,
           title: values.title.trim(),
@@ -239,7 +253,7 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
           ...(canAssign ? { technicianId: values.technicianId || null } : {}),
           scheduledStart: start ? start.toISOString() : null,
           scheduledEnd: start && end ? end.toISOString() : null,
-          items: itemsPayload(values.items),
+          items: itemsPayload(values.items, rules),
         };
     setSaving(true);
     try {
@@ -262,6 +276,8 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
   }
 
   const total = draftsTotal(values.items);
+  // Itens ainda sem preço: o total mostrado não inclui eles.
+  const pendingCount = values.items.filter(isDraftPricePending).length;
   const backHref = order ? `/os/${encodeURIComponent(order.id)}` : "/os";
   const technicianName =
     activeTechnicians.find((t) => t.id === values.technicianId)?.name ??
@@ -455,6 +471,7 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
             items={values.items}
             errors={errors}
             services={activeServices}
+            priceLocked={priceLocked}
             onAddService={addServiceItem}
             onAddMaterial={addMaterial}
             onChange={updateItem}
@@ -506,6 +523,11 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
           <div className="summary-priority">
             <small>TOTAL PREVISTO</small>
             <b className="os-money">{formatMoney(total)}</b>
+            {pendingCount > 0 && (
+              <span className="os-price-pending-note">
+                + {pendingCount} {pendingCount === 1 ? "item" : "itens"} com preço a definir
+              </span>
+            )}
           </div>
         </aside>
       </form>
@@ -639,6 +661,7 @@ function OrderItemsEditor({
   items,
   errors,
   services,
+  priceLocked,
   onAddService,
   onAddMaterial,
   onChange,
@@ -647,6 +670,8 @@ function OrderItemsEditor({
   items: ItemDraft[];
   errors: OrderFormErrors;
   services: Service[];
+  /** Quem edita não pode mexer em preço (técnico): valor só para leitura. */
+  priceLocked: boolean;
   onAddService: (serviceId: string) => void;
   onAddMaterial: () => void;
   onChange: (key: string, patch: Partial<ItemDraft>) => void;
@@ -656,7 +681,11 @@ function OrderItemsEditor({
     <div className="os-items">
       <div className="os-items-head">
         <h3>Serviços e materiais</h3>
-        <span>O valor vem do cadastro do serviço e pode ser ajustado só nesta OS.</span>
+        <span>
+          {priceLocked
+            ? "Os preços são definidos pela gestão. Material novo fica com preço a definir."
+            : "O valor vem do cadastro do serviço e pode ser ajustado só nesta OS."}
+        </span>
       </div>
       {items.length === 0 ? (
         <div className="detail-empty">
@@ -666,10 +695,16 @@ function OrderItemsEditor({
         <ul className="os-item-list">
           {items.map((item, i) => {
             const err = (field: string) => errors[`items.${i}.${field}`];
+            // Linha com preço "a definir" (pendente e sem valor digitado).
+            const pending = isDraftPricePending(item);
+            const priceCents = parseMoneyToCents(item.price);
             return (
               <li key={item.key} className="os-item-row">
-                <span className={`cad-tag ${item.kind === "MATERIAL" ? "person" : ""}`}>
-                  {item.kind === "SERVICE" ? "Serviço" : "Material"}
+                <span className="os-item-tags">
+                  <span className={`cad-tag ${item.kind === "MATERIAL" ? "person" : ""}`}>
+                    {item.kind === "SERVICE" ? "Serviço" : "Material"}
+                  </span>
+                  {item.pricePending && <span className="os-price-pending">Preço a definir</span>}
                 </span>
                 <label className="os-item-desc">
                   <span className="sr-only">Descrição do item {i + 1}</span>
@@ -687,33 +722,51 @@ function OrderItemsEditor({
                 </label>
                 <label className="os-item-qty">
                   <span>Qtd.</span>
+                  {/* "decimal": teclado numérico com vírgula no celular (aceita 1,5). */}
                   <input
                     className="form-input"
-                    inputMode="numeric"
+                    inputMode="decimal"
+                    placeholder="1"
                     value={item.quantity}
                     aria-invalid={err("quantity") ? true : undefined}
                     onChange={(e) => onChange(item.key, { quantity: e.target.value })}
                   />
                   {err("quantity") && <span className="cad-field-error">{err("quantity")}</span>}
                 </label>
-                <label className="os-item-price">
-                  <span>Valor unit. (R$)</span>
-                  <input
-                    className="form-input"
-                    inputMode="decimal"
-                    placeholder="0,00"
-                    value={item.price}
-                    aria-invalid={err("unitPriceCents") ? true : undefined}
-                    onChange={(e) => onChange(item.key, { price: e.target.value })}
-                  />
-                  {err("unitPriceCents") && (
-                    <span className="cad-field-error">{err("unitPriceCents")}</span>
-                  )}
-                </label>
-                <b className="os-item-total os-money">{formatMoney(draftTotal(item))}</b>
+                {priceLocked ? (
+                  // Técnico: o valor aparece, mas não é campo (o servidor decide o preço).
+                  <div className="os-item-price">
+                    <span>Valor unit.</span>
+                    <b className={pending ? "os-price-locked pending" : "os-price-locked os-money"}>
+                      {pending
+                        ? "Preço a definir pela gestão"
+                        : priceCents === null
+                          ? "—"
+                          : formatMoney(priceCents)}
+                    </b>
+                  </div>
+                ) : (
+                  <label className="os-item-price">
+                    <span>Valor unit. (R$)</span>
+                    <input
+                      className="form-input"
+                      inputMode="decimal"
+                      placeholder={item.pricePending ? "A definir" : "0,00"}
+                      value={item.price}
+                      aria-invalid={err("unitPriceCents") ? true : undefined}
+                      onChange={(e) => onChange(item.key, { price: e.target.value })}
+                    />
+                    {err("unitPriceCents") && (
+                      <span className="cad-field-error">{err("unitPriceCents")}</span>
+                    )}
+                  </label>
+                )}
+                <b className="os-item-total os-money">
+                  {pending ? "A definir" : formatMoney(draftTotal(item))}
+                </b>
                 <button
                   type="button"
-                  className="icon-btn small"
+                  className="icon-btn small os-item-remove"
                   aria-label={`Remover item ${i + 1}`}
                   onClick={() => onRemove(item.key)}
                 >

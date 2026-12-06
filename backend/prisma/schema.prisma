@@ -259,9 +259,15 @@ model WorkOrderItem {
 
   kind           String // SERVICE | MATERIAL
   description    String
-  quantity       Int
+  // Quantidade em MILÉSIMOS (1,5 m de cabo = 1500). Inteiro evita erro de arredondamento
+  // de número quebrado; a API recebe e devolve a quantidade normal (1.5).
+  quantityMilli  Int
   unitPriceCents Int
-  // quantity x unitPriceCents, gravado para o histórico não depender de recálculo.
+  // Material lançado pelo técnico (plano Equipe): o preço fica para a gestão definir.
+  // Enquanto true, o valor gravado é 0 e a OS não pode ser concluída.
+  pricePending   Boolean   @default(false)
+  // quantidade x valor unitário arredondado para centavos (ver itemTotal), gravado para o
+  // histórico não depender de recálculo.
   totalCents     Int
   position       Int
 
@@ -285,10 +291,12 @@ model WorkOrderEvent {
   user           User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
   userName       String
 
-  // CREATED | STATUS_CHANGED | ASSIGNED | RESCHEDULED | UPDATED
+  // CREATED | STATUS_CHANGED | ASSIGNED | RESCHEDULED | UPDATED | REOPENED
   type      String
   fromValue String?
   toValue   String?
+  // Texto livre do evento (ex.: motivo da reabertura).
+  note      String?
   createdAt DateTime @default(now())
 
   @@index([workOrderId, createdAt])

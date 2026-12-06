@@ -11,11 +11,16 @@ import { formatWorkOrderNumber, nextWorkOrderNumber } from "./work-order-number.
 import {
   ACTIVE_STATUSES,
   allowedTransitions,
+  canReopen,
+  canSetPrices,
   canTransition,
+  fromQuantityMilli,
   isFinalStatus,
   isOverdue,
   itemTotal,
   overlaps,
+  REOPEN_TARGET,
+  toQuantityMilli,
 } from "./work-order-rules.js";
 import type {
   AgendaQuery,
@@ -26,6 +31,15 @@ import type {
   UpdateWorkOrderInput,
   WorkOrderItemInput,
 } from "./work-orders.schemas.js";
+
+/** Tipos de linha do histórico da OS. */
+export type WorkOrderEventType =
+  | "CREATED"
+  | "STATUS_CHANGED"
+  | "ASSIGNED"
+  | "RESCHEDULED"
+  | "UPDATED"
+  | "REOPENED";
 
 /** Quem está agindo. Vem SEMPRE da sessão (nunca do corpo da requisição). */
 export type Actor = {
@@ -86,8 +100,9 @@ const detailSelect = {
       kind: true,
       serviceId: true,
       description: true,
-      quantity: true,
+      quantityMilli: true,
       unitPriceCents: true,
+      pricePending: true,
       totalCents: true,
     },
     orderBy: { position: "asc" },
@@ -98,6 +113,7 @@ const detailSelect = {
       type: true,
       fromValue: true,
       toValue: true,
+      note: true,
       userName: true,
       createdAt: true,
     },
@@ -151,9 +167,26 @@ type ResolvedItem = {
   kind: string;
   serviceId: string | null;
   description: string;
-  quantity: number;
+  quantityMilli: number;
   unitPriceCents: number;
+  pricePending: boolean;
 };
+
+/** Item como já está gravado na OS (para comparar com o que veio na edição). */
+type StoredItem = {
+  id: string;
+  serviceId: string | null;
+  unitPriceCents: number;
+  pricePending: boolean;
+};
+
+function priceLocked() {
+  return new AppError(
+    403,
+    "PRICE_LOCKED",
+    "Técnico não altera preço. O item de serviço usa o preço do cadastro e o material fica com preço a definir pela gestão.",
+  );
+}
 
 /**
  * Ordens de serviço. Regras centrais:
@@ -163,7 +196,10 @@ type ResolvedItem = {
  * - Atribuir técnico exige work-orders:assign (só existe no plano Equipe).
  * - Cliente, técnico e serviço NOVOS precisam estar ativos; manter o que a OS já tinha
  *   (mesmo arquivado) é permitido — a OS antiga continua com o nome dele.
- * - O preço é da OS: copiado do serviço quando o item entra e editável depois.
+ * - O preço é da OS: copiado do serviço quando o item entra e editável depois — só pela
+ *   gestão (canSetPrices). Técnico não define nem altera preço.
+ * - Quantidade pode ser fracionada (guardada em milésimos).
+ * - OS concluída só volta a andar por reabertura da gestão, com motivo no histórico.
  */
 export class WorkOrdersService {
   constructor(private readonly prisma: PrismaClient) {}
@@ -250,9 +286,17 @@ export class WorkOrdersService {
     const final = isFinalStatus(row.status);
     return {
       ...toListItem(row, new Date()),
+      // A API fala em quantidade normal (1.5); o banco guarda milésimos (1500).
+      items: row.items.map(({ quantityMilli, ...item }) => ({
+        ...item,
+        quantity: fromQuantityMilli(quantityMilli),
+      })),
       // O que ESTE usuário pode fazer — a tela só mostra os botões permitidos.
       permissions: {
         canEdit: canWrite && !final,
+        // Preço dos itens: só a gestão (o técnico vê, mas não muda).
+        canEditPrices: canWrite && !final && canSetPrices(actor.role),
+        canReopen: canWrite && canReopen(actor.role, row.status),
         // Técnico edita só itens e descrição; a gestão edita tudo.
         canEditAll: canWrite && !final && !isTechnician,
         canAssign: this.canAssign(actor) && !final && !isTechnician,
@@ -292,7 +336,7 @@ export class WorkOrdersService {
       input.items.length === 0 && service
         ? [{ kind: "SERVICE", serviceId: service.id, quantity: 1 }]
         : input.items;
-    const items = await this.resolveItems(orgId, rawItems, []);
+    const items = await this.resolveItems(actor, rawItems, []);
 
     const start = input.scheduledStart ?? null;
     const end = start
@@ -357,7 +401,9 @@ export class WorkOrdersService {
         scheduledStart: true,
         scheduledEnd: true,
         technician: { select: { name: true } },
-        items: { select: { id: true, serviceId: true } },
+        items: {
+          select: { id: true, serviceId: true, unitPriceCents: true, pricePending: true },
+        },
       },
     });
     if (!current) throw notFound();
@@ -441,7 +487,7 @@ export class WorkOrdersService {
 
     let items: ResolvedItem[] | undefined;
     if (input.items !== undefined) {
-      items = await this.resolveItems(orgId, input.items, current.items);
+      items = await this.resolveItems(actor, input.items, current.items);
       data.totalCents = sumItems(items);
     }
 
@@ -553,6 +599,20 @@ export class WorkOrdersService {
       );
     }
 
+    if (status === "COMPLETED") {
+      // Documento final não sai com preço em aberto: a gestão define antes de concluir.
+      const pending = await this.prisma.workOrderItem.count({
+        where: { workOrderId: id, organizationId: orgId, pricePending: true },
+      });
+      if (pending > 0) {
+        throw new AppError(
+          409,
+          "PRICE_PENDING",
+          "Há material com preço a definir pela gestão. Peça ao gestor para definir o preço antes de concluir.",
+        );
+      }
+    }
+
     const now = new Date();
     const data: Prisma.WorkOrderUncheckedUpdateInput = { status };
     if (status === "COMPLETED") data.completedAt = now;
@@ -587,6 +647,53 @@ export class WorkOrdersService {
           actorUserId: actor.userId,
         });
       }
+    });
+    return this.get(actor, id);
+  }
+
+  /* ------------------------------------------------------------------ reabertura */
+
+  /**
+   * Reabre uma OS CONCLUÍDA: só a gestão (OWNER/ADMIN/MANAGER), com motivo obrigatório.
+   * A OS volta para "Em andamento", perde a data de conclusão e o motivo fica no histórico.
+   * O PDF já gerado continua valendo até a OS ser concluída de novo (aí sai nova versão e a
+   * anterior fica marcada como substituída). Cancelada não reabre.
+   */
+  async reopen(actor: Actor, id: string, reason: string) {
+    const current = await this.prisma.workOrder.findFirst({
+      where: { AND: [this.scope(actor), { id }] },
+      select: { id: true, status: true },
+    });
+    if (!current) throw notFound();
+    if (!canReopen(actor.role, current.status)) {
+      if (current.status !== "COMPLETED") {
+        throw new AppError(
+          409,
+          "INVALID_STATUS_TRANSITION",
+          current.status === "CANCELED"
+            ? "OS cancelada não pode ser reaberta. Abra uma nova OS."
+            : "Só OS concluída pode ser reaberta.",
+        );
+      }
+      throw new AppError(
+        403,
+        "FORBIDDEN",
+        "Só o dono, administrador ou gestor reabre OS concluída.",
+      );
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const result = await tx.workOrder.updateMany({
+        where: { AND: [this.scope(actor), { id, status: "COMPLETED" }] },
+        data: { status: REOPEN_TARGET, completedAt: null },
+      });
+      if (result.count === 0) {
+        throw new AppError(
+          409,
+          "WORK_ORDER_CHANGED",
+          "A OS foi alterada por outra pessoa. Recarregue a página.",
+        );
+      }
+      await this.event(tx, actor, id, "REOPENED", "COMPLETED", REOPEN_TARGET, reason);
     });
     return this.get(actor, id);
   }
@@ -809,16 +916,23 @@ export class WorkOrdersService {
   /**
    * Define descrição e preço de cada item.
    * - Item que já estava na OS (id conhecido): mantém o serviço de origem gravado, mesmo
-   *   que ele tenha sido arquivado depois; descrição, quantidade e valor são os enviados.
+   *   que ele tenha sido arquivado depois; descrição e quantidade são as enviadas.
    * - Item novo com serviço: o serviço precisa estar ativo; o que faltar (descrição,
    *   valor) é copiado do cadastro — é a "sugestão".
-   * - Item avulso (material): descrição e valor são obrigatórios.
+   * - Item avulso (material): descrição obrigatória; valor obrigatório para a gestão.
+   *
+   * Preço (canSetPrices): a gestão define e muda. O técnico NÃO: item existente mantém o
+   * preço gravado, item de serviço novo usa o preço do cadastro e material avulso novo entra
+   * com preço "a definir" (pricePending, valor 0) até a gestão informar. Se o técnico mandar
+   * um valor diferente do permitido, a edição é recusada (403) — nada é trocado escondido.
    */
   private async resolveItems(
-    organizationId: string,
+    actor: Actor,
     items: WorkOrderItemInput[],
-    existing: { id: string; serviceId: string | null }[],
+    existing: StoredItem[],
   ): Promise<ResolvedItem[]> {
+    const organizationId = actor.organizationId;
+    const managesPrices = canSetPrices(actor.role);
     const existingById = new Map(existing.map((item) => [item.id, item]));
     const seen = new Set<string>();
     const newServiceIds = [
@@ -836,12 +950,24 @@ export class WorkOrdersService {
 
     return items.map((item, index) => {
       const path = `items.${index}`;
+      // O schema já garantiu no máximo 3 casas decimais.
+      const quantityMilli = toQuantityMilli(item.quantity)!;
       if (item.id) {
         const stored = existingById.get(item.id);
         if (!stored || seen.has(item.id)) throw invalid(path, "Item não pertence a esta OS.");
         seen.add(item.id);
         if (!item.description) throw invalid(`${path}.description`, "Informe a descrição.");
-        if (item.unitPriceCents === undefined) {
+        let unitPriceCents = stored.unitPriceCents;
+        let pricePending = stored.pricePending;
+        if (!managesPrices) {
+          // Técnico: o preço gravado não muda (mandar o mesmo valor é aceito).
+          if (item.unitPriceCents !== undefined && item.unitPriceCents !== stored.unitPriceCents) {
+            throw priceLocked();
+          }
+        } else if (item.unitPriceCents !== undefined) {
+          unitPriceCents = item.unitPriceCents;
+          pricePending = false; // a gestão definiu o preço
+        } else if (!stored.pricePending) {
           throw invalid(`${path}.unitPriceCents`, "Informe o valor.");
         }
         return {
@@ -849,22 +975,43 @@ export class WorkOrdersService {
           kind: item.kind,
           serviceId: stored.serviceId,
           description: item.description,
-          quantity: item.quantity,
-          unitPriceCents: item.unitPriceCents,
+          quantityMilli,
+          unitPriceCents,
+          pricePending,
         };
       }
       if (item.serviceId) {
         const service = serviceById.get(item.serviceId);
         if (!service) throw invalid(`${path}.serviceId`, "Serviço não encontrado ou arquivado.");
+        if (
+          !managesPrices &&
+          item.unitPriceCents !== undefined &&
+          item.unitPriceCents !== service.basePriceCents
+        ) {
+          throw priceLocked();
+        }
         return {
           kind: item.kind,
           serviceId: service.id,
           description: item.description ?? service.name,
-          quantity: item.quantity,
+          quantityMilli,
           unitPriceCents: item.unitPriceCents ?? service.basePriceCents,
+          pricePending: false,
         };
       }
       if (!item.description) throw invalid(`${path}.description`, "Informe a descrição.");
+      if (!managesPrices) {
+        // Técnico lança o material; o preço fica para a gestão.
+        if (item.unitPriceCents !== undefined) throw priceLocked();
+        return {
+          kind: item.kind,
+          serviceId: null,
+          description: item.description,
+          quantityMilli,
+          unitPriceCents: 0,
+          pricePending: true,
+        };
+      }
       if (item.unitPriceCents === undefined) {
         throw invalid(`${path}.unitPriceCents`, "Informe o valor.");
       }
@@ -872,8 +1019,9 @@ export class WorkOrdersService {
         kind: item.kind,
         serviceId: null,
         description: item.description,
-        quantity: item.quantity,
+        quantityMilli,
         unitPriceCents: item.unitPriceCents,
+        pricePending: false,
       };
     });
   }
@@ -893,9 +1041,10 @@ export class WorkOrdersService {
         kind: item.kind,
         serviceId: item.serviceId,
         description: item.description,
-        quantity: item.quantity,
+        quantityMilli: item.quantityMilli,
         unitPriceCents: item.unitPriceCents,
-        totalCents: itemTotal(item.quantity, item.unitPriceCents),
+        pricePending: item.pricePending,
+        totalCents: itemTotal(item.quantityMilli, item.unitPriceCents),
         position,
       })),
     });
@@ -906,9 +1055,10 @@ export class WorkOrdersService {
     tx: Prisma.TransactionClient,
     actor: Actor,
     workOrderId: string,
-    type: "CREATED" | "STATUS_CHANGED" | "ASSIGNED" | "RESCHEDULED" | "UPDATED",
+    type: WorkOrderEventType,
     fromValue: string | null,
     toValue: string | null,
+    note: string | null = null,
   ) {
     await tx.workOrderEvent.create({
       data: {
@@ -919,6 +1069,7 @@ export class WorkOrdersService {
         type,
         fromValue,
         toValue,
+        note,
       },
     });
   }
@@ -935,7 +1086,7 @@ function sameTime(a: Date | null, b: Date | null): boolean {
 }
 
 function sumItems(items: ResolvedItem[]): number {
-  return items.reduce((sum, item) => sum + itemTotal(item.quantity, item.unitPriceCents), 0);
+  return items.reduce((sum, item) => sum + itemTotal(item.quantityMilli, item.unitPriceCents), 0);
 }
 
 /** Ids das OS do mesmo técnico, em aberto, cujo horário cruza com o desta. */

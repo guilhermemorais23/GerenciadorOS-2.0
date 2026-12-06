@@ -55,6 +55,11 @@ export type WorkOrderItem = {
   quantity: number;
   unitPriceCents: number;
   totalCents: number;
+  /**
+   * Material lançado pelo técnico com preço "a definir pela gestão" (unitPriceCents 0).
+   * Enquanto houver item assim, a OS não pode ser concluída (409 PRICE_PENDING).
+   */
+  pricePending: boolean;
 };
 
 export type WorkOrderEventType =
@@ -62,13 +67,16 @@ export type WorkOrderEventType =
   | "STATUS_CHANGED"
   | "ASSIGNED"
   | "RESCHEDULED"
-  | "UPDATED";
+  | "UPDATED"
+  | "REOPENED";
 
 export type WorkOrderEvent = {
   id: string;
   type: WorkOrderEventType;
   fromValue: string | null;
   toValue: string | null;
+  /** Observação do evento (na reabertura, o motivo informado pela gestão). */
+  note?: string | null;
   userName: string;
   createdAt: string;
 };
@@ -99,6 +107,10 @@ export type WorkOrderDetail = Omit<WorkOrderSummaryRow, "customer" | "technician
     canEdit: boolean;
     canEditAll: boolean;
     canAssign: boolean;
+    /** Pode definir/alterar preço dos itens (só gestão e OS não finalizada). */
+    canEditPrices: boolean;
+    /** Pode reabrir a OS concluída (só gestão). */
+    canReopen: boolean;
     transitions: WorkOrderStatus[];
   };
   /** Só nas respostas de criar/editar: OS do mesmo técnico no mesmo horário. */
@@ -287,7 +299,12 @@ export type OrderPayload = {
     serviceId?: string | null;
     description: string;
     quantity: number;
-    unitPriceCents: number;
+    /**
+     * Ausente = o servidor decide: item salvo mantém o preço gravado (ou continua "a
+     * definir"), serviço novo usa o preço do cadastro e material novo do técnico fica
+     * "a definir pela gestão". O técnico NUNCA envia este campo (403 PRICE_LOCKED).
+     */
+    unitPriceCents?: number;
   }[];
 };
 
@@ -297,6 +314,12 @@ export const ordersApi = {
     apiFetch<WorkOrderDetail>(orderPath(id), { method: "PATCH", body }),
   changeStatus: (id: string, status: WorkOrderStatus) =>
     apiFetch<WorkOrderDetail>(`${orderPath(id)}/status`, { method: "POST", body: { status } }),
+  /** Reabre uma OS concluída (só gestão): volta para "Em andamento" e o motivo vai ao histórico. */
+  reopen: (id: string, reason: string) =>
+    apiFetch<WorkOrderDetail>(`${orderPath(id)}/reopen`, {
+      method: "POST",
+      body: { reason: reason.trim() },
+    }),
   conflicts: (input: Parameters<typeof conflictsPath>[0]) =>
     apiFetch<{ data: ScheduleConflict[] }>(conflictsPath(input)),
 };
@@ -472,27 +495,85 @@ export type ItemDraft = {
   description: string;
   quantity: string;
   price: string;
+  /**
+   * Preço "a definir pela gestão": item salvo assim no servidor ou material novo lançado
+   * por quem não pode mexer em preço. Com o campo de valor vazio, o preço não é enviado.
+   */
+  pricePending?: boolean;
 };
 
-/** Quantidade digitada -> inteiro de 1 a 10.000 (ou null se inválida). */
+/** Maior quantidade aceita (igual ao servidor). */
+export const MAX_QUANTITY = 10_000;
+/** A quantidade é guardada em milésimos (3 casas decimais). */
+const QUANTITY_SCALE = 1000;
+
+/**
+ * Quantidade digitada -> número (ou null se inválida). Aceita vírgula ou ponto como
+ * separador decimal ("1,5", "1.5", "0,25", "2") com até 3 casas; precisa ser maior que
+ * zero e no máximo 10.000. Não aceita separador de milhar nem sinal.
+ * A conta é feita em milésimos inteiros para não sofrer com arredondamento de ponto flutuante.
+ */
 export function parseQuantity(value: string): number | null {
-  const text = value.trim();
-  if (!/^\d{1,5}$/.test(text)) return null;
-  const n = Number(text);
-  return n >= 1 && n <= 10_000 ? n : null;
+  const m = /^(\d{1,5})(?:[.,](\d{1,3}))?$/.exec(value.trim());
+  if (!m) return null;
+  const milli = Number(m[1]) * QUANTITY_SCALE + Number((m[2] ?? "").padEnd(3, "0"));
+  if (milli <= 0 || milli > MAX_QUANTITY * QUANTITY_SCALE) return null;
+  return milli / QUANTITY_SCALE;
 }
 
-/** Total da linha em centavos (0 se a quantidade ou o valor ainda estão inválidos). */
-export function draftTotal(item: Pick<ItemDraft, "quantity" | "price">): number {
+/** Quantidade -> milésimos inteiros (1.5 -> 1500), como o servidor guarda. */
+export function quantityToMilli(quantity: number): number {
+  return Math.round(quantity * QUANTITY_SCALE);
+}
+
+/**
+ * Quantidade no formato brasileiro, sem zeros sobrando: 1.5 -> "1,5", 2 -> "2",
+ * 0.25 -> "0,25". Sem separador de milhar, para o texto voltar igual em parseQuantity.
+ */
+export function formatQuantity(quantity: number): string {
+  const milli = quantityToMilli(quantity);
+  const whole = Math.floor(milli / QUANTITY_SCALE);
+  const fraction = String(milli % QUANTITY_SCALE)
+    .padStart(3, "0")
+    .replace(/0+$/, "");
+  return fraction ? `${whole},${fraction}` : String(whole);
+}
+
+/**
+ * Total da linha em centavos, IGUAL ao servidor: quantidade x valor unitário, arredondando
+ * o meio centavo para cima (1,5 x R$ 3,33 = R$ 4,995 -> R$ 5,00). O total da OS é a soma
+ * das linhas já arredondadas.
+ */
+export function itemTotalCents(quantity: number, unitPriceCents: number): number {
+  const milli = quantityToMilli(quantity);
+  return Math.floor((milli * unitPriceCents + QUANTITY_SCALE / 2) / QUANTITY_SCALE);
+}
+
+/** A linha está com preço "a definir" (marcada como pendente e sem valor digitado)? */
+export function isDraftPricePending(item: Pick<ItemDraft, "price" | "pricePending">): boolean {
+  return Boolean(item.pricePending) && !item.price.trim();
+}
+
+/** Total da linha em centavos (0 se a quantidade ou o valor estão inválidos ou "a definir"). */
+export function draftTotal(item: Pick<ItemDraft, "quantity" | "price" | "pricePending">): number {
+  if (isDraftPricePending(item)) return 0;
   const quantity = parseQuantity(item.quantity);
   const price = parseMoneyToCents(item.price);
-  return quantity === null || price === null ? 0 : quantity * price;
+  return quantity === null || price === null ? 0 : itemTotalCents(quantity, price);
 }
 
 /** Total da OS mostrado na tela enquanto edita (o servidor recalcula ao salvar). */
-export function draftsTotal(items: Pick<ItemDraft, "quantity" | "price">[]): number {
+export function draftsTotal(
+  items: Pick<ItemDraft, "quantity" | "price" | "pricePending">[],
+): number {
   return items.reduce((sum, item) => sum + draftTotal(item), 0);
 }
+
+/**
+ * Regras de preço do formulário. `priceLocked` = quem edita NÃO pode mexer em preço
+ * (técnico): o valor não é validado nem enviado e o servidor decide o preço.
+ */
+export type ItemRules = { priceLocked?: boolean };
 
 export type OrderFormValues = {
   customerId: string;
@@ -510,7 +591,7 @@ export type OrderFormValues = {
 export type OrderFormErrors = Record<string, string>;
 
 /** Validação antes de enviar. Devolve erros por campo (as chaves batem com a API). */
-export function validateOrderForm(values: OrderFormValues): OrderFormErrors {
+export function validateOrderForm(values: OrderFormValues, rules: ItemRules = {}): OrderFormErrors {
   const errors: OrderFormErrors = {};
   if (!values.customerId) errors.customerId = "Escolha o cliente.";
   const title = values.title.trim();
@@ -530,8 +611,10 @@ export function validateOrderForm(values: OrderFormValues): OrderFormErrors {
   values.items.forEach((item, i) => {
     if (!item.description.trim()) errors[`items.${i}.description`] = "Informe a descrição.";
     if (parseQuantity(item.quantity) === null) {
-      errors[`items.${i}.quantity`] = "Quantidade de 1 a 10.000.";
+      errors[`items.${i}.quantity`] = "Maior que 0 e até 10.000, com até 3 casas (ex.: 1,5).";
     }
+    // Sem permissão de preço, ou preço "a definir" deixado em branco: o valor não vai à API.
+    if (rules.priceLocked || isDraftPricePending(item)) return;
     const price = parseMoneyToCents(item.price);
     if (price === null) errors[`items.${i}.unitPriceCents`] = "Valor inválido.";
     else if (price > 100_000_000) errors[`items.${i}.unitPriceCents`] = "Valor muito alto.";
@@ -539,16 +622,47 @@ export function validateOrderForm(values: OrderFormValues): OrderFormErrors {
   return errors;
 }
 
-/** Itens do formulário -> corpo da API (só chamar depois de validar). */
-export function itemsPayload(items: ItemDraft[]): NonNullable<OrderPayload["items"]> {
-  return items.map((item) => ({
-    ...(item.id ? { id: item.id } : {}),
-    kind: item.kind,
-    ...(item.id ? {} : { serviceId: item.serviceId }),
-    description: item.description.trim(),
-    quantity: parseQuantity(item.quantity) ?? 1,
-    unitPriceCents: parseMoneyToCents(item.price) ?? 0,
-  }));
+/**
+ * Itens do formulário -> corpo da API (só chamar depois de validar).
+ * O valor unitário só vai quando quem edita pode mexer em preço E o campo foi preenchido;
+ * item "a definir" deixado em branco segue sem preço (continua pendente no servidor).
+ */
+export function itemsPayload(
+  items: ItemDraft[],
+  rules: ItemRules = {},
+): NonNullable<OrderPayload["items"]> {
+  return items.map((item) => {
+    const sendPrice = !rules.priceLocked && !isDraftPricePending(item);
+    return {
+      ...(item.id ? { id: item.id } : {}),
+      kind: item.kind,
+      ...(item.id ? {} : { serviceId: item.serviceId }),
+      description: item.description.trim(),
+      quantity: parseQuantity(item.quantity) ?? 1,
+      ...(sendPrice ? { unitPriceCents: parseMoneyToCents(item.price) ?? 0 } : {}),
+    };
+  });
+}
+
+/** Quantos itens da OS estão com preço "a definir pela gestão". */
+export function pendingPriceCount(items: readonly Pick<WorkOrderItem, "pricePending">[]): number {
+  return items.filter((item) => item.pricePending).length;
+}
+
+/* ----------------------------------------------------------------------------------------
+ * Reabertura
+ * -------------------------------------------------------------------------------------- */
+
+/** Limites do motivo da reabertura (iguais aos do servidor). */
+export const REOPEN_REASON_MIN = 3;
+export const REOPEN_REASON_MAX = 500;
+
+/** Motivo da reabertura: devolve a mensagem de erro, ou null quando está ok. */
+export function validateReopenReason(reason: string): string | null {
+  const text = reason.trim();
+  if (text.length < REOPEN_REASON_MIN) return "Explique o motivo em pelo menos 3 letras.";
+  if (text.length > REOPEN_REASON_MAX) return `Use no máximo ${REOPEN_REASON_MAX} caracteres.`;
+  return null;
 }
 
 /* ----------------------------------------------------------------------------------------
@@ -556,7 +670,9 @@ export function itemsPayload(items: ItemDraft[]): NonNullable<OrderPayload["item
  * -------------------------------------------------------------------------------------- */
 
 /** Frase do histórico: "Status: Aberta → Em andamento", "Técnico: Carlos Silva" etc. */
-export function describeEvent(event: Pick<WorkOrderEvent, "type" | "fromValue" | "toValue">): {
+export function describeEvent(
+  event: Pick<WorkOrderEvent, "type" | "fromValue" | "toValue" | "note">,
+): {
   title: string;
   detail: string;
 } {
@@ -587,6 +703,14 @@ export function describeEvent(event: Pick<WorkOrderEvent, "type" | "fromValue" |
               : `Para ${formatDateTime(event.toValue)}`,
           }
         : { title: "Agendamento removido", detail: "A OS ficou sem data marcada" };
+    case "REOPENED":
+      // Reabertura pela gestão: mostra o motivo que ficou registrado.
+      return {
+        title: "Reaberta",
+        detail: event.note?.trim()
+          ? `Motivo: ${event.note.trim()}`
+          : `${status(event.fromValue)} → ${status(event.toValue)}`,
+      };
     default:
       return { title: "Dados atualizados", detail: "Resumo, itens ou outros campos" };
   }

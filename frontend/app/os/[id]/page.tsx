@@ -16,6 +16,7 @@ import {
   Package,
   Pencil,
   Phone,
+  RotateCcw,
 } from "lucide-react";
 import { PageHeader, Panel, StatusBadge } from "@/components/ui";
 import { LoadState } from "@/components/cadastros";
@@ -24,14 +25,18 @@ import { initials, useAuth } from "@/lib/auth";
 import { formatMoney, formatPhone } from "@/lib/format";
 import {
   PRIORITY_LABELS,
+  REOPEN_REASON_MAX,
   TRANSITION_LABELS,
   describeEvent,
   displayStatus,
   formatDateTime,
+  formatQuantity,
   formatSchedule,
   orderPath,
   ordersApi,
+  pendingPriceCount,
   priorityClass,
+  validateReopenReason,
   type WorkOrderDetail,
   type WorkOrderStatus,
 } from "@/lib/ordens";
@@ -57,6 +62,13 @@ export default function OrderDetailsPage() {
   const [busy, setBusy] = useState<WorkOrderStatus | null>(null);
   const [confirming, setConfirming] = useState<WorkOrderStatus | null>(null);
   const [actionError, setActionError] = useState("");
+  // Concluir barrado porque há material com preço a definir (409 PRICE_PENDING).
+  const [pricePendingError, setPricePendingError] = useState("");
+  // Diálogo de reabertura: aberto/fechado, motivo digitado, erro e envio em andamento.
+  const [reopenOpen, setReopenOpen] = useState(false);
+  const [reopenReason, setReopenReason] = useState("");
+  const [reopenError, setReopenError] = useState("");
+  const [reopening, setReopening] = useState(false);
   const order = query.data && query.data.id === id ? query.data : undefined;
 
   if (!order) {
@@ -70,11 +82,19 @@ export default function OrderDetailsPage() {
   async function changeStatus(status: WorkOrderStatus) {
     setBusy(status);
     setActionError("");
+    setPricePendingError("");
     try {
       await ordersApi.changeStatus(order!.id, status);
       setConfirming(null);
       query.reload();
     } catch (err) {
+      if (err instanceof ApiError && err.code === "PRICE_PENDING") {
+        // Aviso próprio (amarelo), com o caminho para resolver; fecha a confirmação.
+        setPricePendingError(err.message);
+        setConfirming(null);
+        query.reload();
+        return;
+      }
       setActionError(
         err instanceof ApiError ? err.message : "Não foi possível mudar o status. Tente de novo.",
       );
@@ -85,7 +105,41 @@ export default function OrderDetailsPage() {
     }
   }
 
+  /** Envia a reabertura com o motivo; deu certo, fecha o diálogo e recarrega a OS. */
+  async function reopen(event: React.FormEvent) {
+    event.preventDefault();
+    const problem = validateReopenReason(reopenReason);
+    if (problem) {
+      setReopenError(problem);
+      return;
+    }
+    setReopening(true);
+    setReopenError("");
+    try {
+      await ordersApi.reopen(order!.id, reopenReason);
+      setReopenOpen(false);
+      setReopenReason("");
+      setActionError("");
+      setPricePendingError("");
+      query.reload();
+    } catch (err) {
+      setReopenError(
+        err instanceof ApiError ? err.message : "Não foi possível reabrir a OS. Tente de novo.",
+      );
+      // Já não está concluída (outra pessoa mudou): recarrega para mostrar o estado atual.
+      if (err instanceof ApiError && err.status === 409) query.reload();
+    } finally {
+      setReopening(false);
+    }
+  }
+
   const status = displayStatus(order);
+  // Itens com preço "a definir pela gestão" (impedem concluir).
+  const pendingCount = pendingPriceCount(order.items);
+  const finished = order.status === "COMPLETED" || order.status === "CANCELED";
+  // Gestão pode resolver na hora: leva direto para a edição dos preços.
+  const canFixPrices = order.permissions.canEdit && order.permissions.canEditPrices;
+  const editHref = `/os/${encodeURIComponent(order.id)}/editar`;
   const { transitions } = order.permissions;
   // Botão principal: o próximo passo natural; os demais ficam como secundários.
   const primary = (["COMPLETED", "IN_PROGRESS", "SCHEDULED"] as WorkOrderStatus[]).find((s) =>
@@ -119,9 +173,23 @@ export default function OrderDetailsPage() {
               <List size={16} /> Lista de OS
             </Link>
             {order.permissions.canEdit && (
-              <Link className="btn-secondary" href={`/os/${encodeURIComponent(order.id)}/editar`}>
+              <Link className="btn-secondary" href={editHref}>
                 <Pencil size={16} /> Editar
               </Link>
+            )}
+            {order.permissions.canReopen && (
+              <button
+                type="button"
+                className="btn-secondary"
+                aria-expanded={reopenOpen}
+                aria-controls="os-reopen"
+                onClick={() => {
+                  setReopenOpen(true);
+                  setReopenError("");
+                }}
+              >
+                <RotateCcw size={16} /> Reabrir OS
+              </button>
             )}
             {primary && actionButton(primary, true)}
           </>
@@ -148,8 +216,15 @@ export default function OrderDetailsPage() {
             {confirming === "COMPLETED" ? `Concluir a ${order.code}?` : `Cancelar a ${order.code}?`}
           </b>{" "}
           {confirming === "COMPLETED"
-            ? "Depois de concluída, a OS não pode mais ser editada. A gestão recebe o aviso no sino."
+            ? "Depois de concluída, a OS não pode mais ser editada (só a gestão pode reabrir). A gestão recebe o aviso no sino."
             : "A OS cancelada sai da agenda e não pode ser reaberta."}
+          {confirming === "COMPLETED" && pendingCount > 0 && (
+            <p className="os-confirm-warning">
+              <AlertTriangle size={15} aria-hidden /> Há {pendingCount}{" "}
+              {pendingCount === 1 ? "item" : "itens"} com preço a definir. A OS só pode ser
+              concluída depois que a gestão definir o preço.
+            </p>
+          )}
           <div className="cad-confirm">
             <button
               type="button"
@@ -170,9 +245,84 @@ export default function OrderDetailsPage() {
           </div>
         </div>
       )}
+      {/* Diálogo de reabertura (some sozinho se a OS deixou de poder ser reaberta). */}
+      {reopenOpen && order.permissions.canReopen && (
+        <form
+          id="os-reopen"
+          className="cad-notice info os-confirm os-reopen"
+          role="dialog"
+          aria-labelledby="os-reopen-title"
+          onSubmit={(e) => void reopen(e)}
+          noValidate
+        >
+          <b id="os-reopen-title">Reabrir a {order.code}?</b> A OS volta para “Em andamento” e pode
+          ser editada de novo. O motivo fica registrado no histórico.
+          <label className="os-reopen-field" htmlFor="os-reopen-reason">
+            <span>Motivo da reabertura *</span>
+            <textarea
+              id="os-reopen-reason"
+              className="form-input form-textarea"
+              placeholder="Ex.: cliente pediu retorno, serviço precisa de ajuste…"
+              maxLength={REOPEN_REASON_MAX}
+              value={reopenReason}
+              aria-invalid={reopenError ? true : undefined}
+              aria-describedby="os-reopen-help"
+              autoFocus
+              onChange={(e) => {
+                setReopenReason(e.target.value);
+                setReopenError("");
+              }}
+            />
+            <small id="os-reopen-help" className={reopenError ? "cad-field-error" : "detail-muted"}>
+              {reopenError || `${reopenReason.trim().length}/${REOPEN_REASON_MAX} caracteres`}
+            </small>
+          </label>
+          <div className="cad-confirm">
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={reopening}
+              onClick={() => {
+                setReopenOpen(false);
+                setReopenError("");
+              }}
+            >
+              Voltar
+            </button>
+            <button type="submit" className="btn-primary" disabled={reopening}>
+              <RotateCcw size={16} /> {reopening ? "Aguarde…" : "Sim, reabrir"}
+            </button>
+          </div>
+        </form>
+      )}
+      {pricePendingError && (
+        <div className="cad-notice warning" role="alert">
+          <AlertTriangle size={15} aria-hidden /> <b>Não dá para concluir ainda.</b>{" "}
+          {pricePendingError}
+          {canFixPrices && (
+            <>
+              {" "}
+              <Link href={editHref}>Definir preços</Link>
+            </>
+          )}
+        </div>
+      )}
       {actionError && (
         <div className="cad-notice danger" role="alert">
           {actionError}
+        </div>
+      )}
+      {pendingCount > 0 && !finished && !pricePendingError && (
+        <div className="cad-notice warning" role="status">
+          <AlertTriangle size={15} aria-hidden /> {pendingCount}{" "}
+          {pendingCount === 1 ? "item está" : "itens estão"} com preço a definir pela gestão. A OS
+          só pode ser concluída depois que o preço for definido.
+          {canFixPrices && (
+            <>
+              {" "}
+              <Link href={editHref}>Definir preços</Link>
+            </>
+          )}
         </div>
       )}
       {order.overdue && (
@@ -244,16 +394,29 @@ export default function OrderDetailsPage() {
                           <span className={`cad-tag ${item.kind === "MATERIAL" ? "person" : ""}`}>
                             {item.kind === "SERVICE" ? "Serviço" : "Material"}
                           </span>
+                          {item.pricePending && (
+                            <span className="os-price-pending">Preço a definir</span>
+                          )}
                         </td>
-                        <td className="num">{item.quantity}</td>
-                        <td className="num os-money">{formatMoney(item.unitPriceCents)}</td>
-                        <td className="num os-money">{formatMoney(item.totalCents)}</td>
+                        <td className="num">{formatQuantity(item.quantity)}</td>
+                        {/* Preço pendente: mostra "a definir" no lugar de R$ 0,00. */}
+                        <td className="num os-money">
+                          {item.pricePending ? "A definir" : formatMoney(item.unitPriceCents)}
+                        </td>
+                        <td className="num os-money">
+                          {item.pricePending ? "A definir" : formatMoney(item.totalCents)}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                   <tfoot>
                     <tr>
-                      <td colSpan={3}>Total da OS</td>
+                      <td colSpan={3}>
+                        Total da OS
+                        {pendingCount > 0 && (
+                          <span className="os-row-sub">Sem os itens com preço a definir</span>
+                        )}
+                      </td>
                       <td className="num os-money">
                         <b>{formatMoney(order.totalCents)}</b>
                       </td>

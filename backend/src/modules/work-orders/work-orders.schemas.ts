@@ -2,6 +2,7 @@ import { z } from "zod";
 import { WORK_ORDER_PRIORITIES, WORK_ORDER_STATUSES } from "../../shared/constants.js";
 import { paginationQuerySchema } from "../../shared/pagination.js";
 import { optionalText } from "../../shared/registry.js";
+import { toQuantityMilli } from "./work-order-rules.js";
 
 /** Limites da OS (repetidos no frontend em lib/ordens.ts para avisar antes de enviar). */
 export const WORK_ORDER_LIMITS = {
@@ -10,7 +11,9 @@ export const WORK_ORDER_LIMITS = {
   address: 300,
   itemDescription: 200,
   maxItems: 50,
+  minQuantity: 0.001,
   maxQuantity: 10_000,
+  reopenReason: 500,
   maxUnitPriceCents: 100_000_000, // R$ 1.000.000,00 por unidade
   maxScheduleMinutes: 7 * 24 * 60, // um agendamento dura no máximo 7 dias
   maxAgendaDays: 42, // a agenda busca no máximo 6 semanas (visão de mês)
@@ -45,11 +48,13 @@ export const workOrderItemSchema = z.object({
   kind: z.enum(ITEM_KINDS, { error: "Tipo de item inválido." }),
   serviceId: optionalRef,
   description: optionalText(WORK_ORDER_LIMITS.itemDescription),
+  // Quantidade pode ser fracionada (1.5 m de cabo), com até 3 casas decimais. O servidor
+  // guarda em milésimos inteiros (ver toQuantityMilli).
   quantity: z
     .number({ error: "Informe a quantidade." })
-    .int("A quantidade precisa ser um número inteiro.")
-    .min(1, "A quantidade mínima é 1.")
-    .max(WORK_ORDER_LIMITS.maxQuantity, "Quantidade muito alta."),
+    .min(WORK_ORDER_LIMITS.minQuantity, "A quantidade precisa ser maior que zero.")
+    .max(WORK_ORDER_LIMITS.maxQuantity, "Quantidade muito alta.")
+    .refine((q) => toQuantityMilli(q) !== null, "Use no máximo 3 casas decimais."),
   unitPriceCents: z
     .number({ error: "Informe o valor." })
     .int("Valor inválido.")
@@ -136,6 +141,18 @@ export type UpdateWorkOrderInput = z.infer<typeof updateWorkOrderSchema>;
 
 export const changeStatusSchema = z.object({
   status: z.enum(WORK_ORDER_STATUSES, { error: "Status inválido." }),
+});
+
+/** Reabrir OS concluída: o motivo é obrigatório e fica no histórico. */
+export const reopenSchema = z.object({
+  reason: z
+    .string({ error: "Informe o motivo da reabertura." })
+    .trim()
+    .min(3, "Explique o motivo em pelo menos 3 letras.")
+    .max(
+      WORK_ORDER_LIMITS.reopenReason,
+      `Use no máximo ${WORK_ORDER_LIMITS.reopenReason} caracteres.`,
+    ),
 });
 
 /** Lista: busca + filtros. O período vale para a data marcada (ou a de abertura, sem agenda). */

@@ -17,18 +17,23 @@ import {
   draftsTotal,
   draftTotal,
   formatHours,
+  formatQuantity,
   formatSchedule,
   formatWeekRange,
+  isDraftPricePending,
+  itemTotalCents,
   itemsPayload,
   layoutLanes,
   localDateToDate,
   localInputToDate,
   orderListPath,
   parseQuantity,
+  pendingPriceCount,
   priorityClass,
   startOfWeek,
   touchesDay,
   validateOrderForm,
+  validateReopenReason,
   type ItemDraft,
   type OrderFormValues,
 } from "../lib/ordens";
@@ -114,11 +119,62 @@ describe("itens e total", () => {
     ...over,
   });
 
-  it("quantidade inteira de 1 a 10.000", () => {
+  it("quantidade aceita vírgula ou ponto, até 3 casas, maior que 0 e até 10.000", () => {
     expect(parseQuantity("3")).toBe(3);
+    expect(parseQuantity("1,5")).toBe(1.5);
+    expect(parseQuantity("1.5")).toBe(1.5);
+    expect(parseQuantity(" 0,25 ")).toBe(0.25);
+    expect(parseQuantity("2,125")).toBe(2.125);
+    expect(parseQuantity("0,001")).toBe(0.001);
+    expect(parseQuantity("10000")).toBe(10000);
+    expect(parseQuantity("10000,0")).toBe(10000);
+    // Recusados: zero, negativo, mais de 3 casas, acima do limite, vazio e milhar.
     expect(parseQuantity("0")).toBeNull();
-    expect(parseQuantity("1,5")).toBeNull();
+    expect(parseQuantity("0,000")).toBeNull();
+    expect(parseQuantity("-1")).toBeNull();
+    expect(parseQuantity("1,2345")).toBeNull();
+    expect(parseQuantity("10000,001")).toBeNull();
     expect(parseQuantity("10001")).toBeNull();
+    expect(parseQuantity("")).toBeNull();
+    expect(parseQuantity("1,")).toBeNull();
+    expect(parseQuantity("1.234,5")).toBeNull();
+    expect(parseQuantity("abc")).toBeNull();
+  });
+
+  it("quantidade no formato brasileiro (ida e volta)", () => {
+    expect(formatQuantity(1.5)).toBe("1,5");
+    expect(formatQuantity(2)).toBe("2");
+    expect(formatQuantity(0.25)).toBe("0,25");
+    expect(formatQuantity(2.125)).toBe("2,125");
+    expect(formatQuantity(10000)).toBe("10000");
+    expect(formatQuantity(0.1 + 0.2)).toBe("0,3");
+    expect(parseQuantity(formatQuantity(1.005))).toBe(1.005);
+  });
+
+  it("total da linha igual ao servidor: meio centavo arredonda para cima", () => {
+    expect(itemTotalCents(1.5, 333)).toBe(500); // 1,5 x R$ 3,33 = 4,995 -> R$ 5,00
+    expect(itemTotalCents(1.5, 3)).toBe(5); // 1,5 x 3 centavos = 4,5 -> 5 centavos
+    expect(itemTotalCents(2, 1050)).toBe(2100);
+    expect(itemTotalCents(0.333, 100)).toBe(33); // 33,3 -> 33
+    expect(itemTotalCents(1.1, 3)).toBe(3); // 3,3 -> 3 (sem erro de ponto flutuante)
+    expect(itemTotalCents(1, 0)).toBe(0);
+    expect(draftTotal(item({ quantity: "1,5", price: "3,33" }))).toBe(500);
+    // Total da OS = soma das linhas já arredondadas (5 + 5, não 4,5 + 4,5 = 9).
+    expect(
+      draftsTotal([
+        item({ quantity: "1,5", price: "0,03" }),
+        item({ quantity: "1.5", price: "0,03" }),
+      ]),
+    ).toBe(10);
+  });
+
+  it("preço a definir: total 0 enquanto vazio; preenchido passa a contar", () => {
+    expect(isDraftPricePending(item({ pricePending: true, price: "" }))).toBe(true);
+    expect(isDraftPricePending(item({ pricePending: true, price: "12,00" }))).toBe(false);
+    expect(isDraftPricePending(item({ price: "" }))).toBe(false);
+    expect(draftTotal(item({ pricePending: true, price: "" }))).toBe(0);
+    expect(draftTotal(item({ pricePending: true, price: "12,00" }))).toBe(2400);
+    expect(pendingPriceCount([{ pricePending: true }, { pricePending: false }])).toBe(1);
   });
 
   it("total da linha e da OS em centavos (inválido conta 0)", () => {
@@ -141,6 +197,32 @@ describe("itens e total", () => {
     });
     expect(payload[1]).toMatchObject({ serviceId: "s2", unitPriceCents: 1050 });
     expect(payload[1]).not.toHaveProperty("id");
+  });
+
+  it("payload: quantidade fracionada vai como número", () => {
+    expect(itemsPayload([item({ quantity: "1,5" })])[0]!.quantity).toBe(1.5);
+  });
+
+  it("payload da gestão: item a definir em branco vai sem preço; preenchido vai com o valor", () => {
+    const payload = itemsPayload([
+      item({ id: "p1", pricePending: true, price: "" }),
+      item({ id: "p2", pricePending: true, price: "8,90" }),
+    ]);
+    expect(payload[0]).not.toHaveProperty("unitPriceCents");
+    expect(payload[1]).toMatchObject({ id: "p2", unitPriceCents: 890 });
+  });
+
+  it("payload do técnico (preço travado): NUNCA envia unitPriceCents", () => {
+    const payload = itemsPayload(
+      [
+        item({ id: "salvo", price: "10,50" }),
+        item({ kind: "SERVICE", serviceId: "s1", price: "99,00" }),
+        item({ pricePending: true, price: "" }),
+      ],
+      { priceLocked: true },
+    );
+    for (const line of payload) expect(line).not.toHaveProperty("unitPriceCents");
+    expect(payload[1]).toMatchObject({ serviceId: "s1", quantity: 2 });
   });
 });
 
@@ -185,6 +267,44 @@ describe("validação do formulário de OS", () => {
 
   it("fim sem início é recusado", () => {
     expect(validateOrderForm({ ...base, end: "2026-12-06T13:00" }).scheduledStart).toBeTruthy();
+  });
+
+  // Linha de material com quantidade fracionada e valor vazio (para as regras de preço).
+  const material = (over: Partial<ItemDraft> = {}): ItemDraft => ({
+    key: "m",
+    kind: "MATERIAL",
+    serviceId: null,
+    description: "Cabo",
+    quantity: "1,5",
+    price: "",
+    ...over,
+  });
+
+  it("gestão: valor vazio é erro; item a definir pode ficar em branco", () => {
+    expect(validateOrderForm({ ...base, items: [material()] })).toHaveProperty(
+      "items.0.unitPriceCents",
+    );
+    expect(validateOrderForm({ ...base, items: [material({ pricePending: true })] })).toEqual({});
+  });
+
+  it("técnico (preço travado): valor não é validado, quantidade sim", () => {
+    expect(validateOrderForm({ ...base, items: [material()] }, { priceLocked: true })).toEqual({});
+    expect(
+      validateOrderForm(
+        { ...base, items: [material({ quantity: "1,2345" })] },
+        { priceLocked: true },
+      ),
+    ).toHaveProperty("items.0.quantity");
+  });
+});
+
+describe("reabertura", () => {
+  it("motivo obrigatório entre 3 e 500 caracteres (sem contar espaços das pontas)", () => {
+    expect(validateReopenReason("")).toBeTruthy();
+    expect(validateReopenReason("  ab  ")).toBeTruthy();
+    expect(validateReopenReason("abc")).toBeNull();
+    expect(validateReopenReason("x".repeat(500))).toBeNull();
+    expect(validateReopenReason("x".repeat(501))).toBeTruthy();
   });
 });
 
@@ -238,6 +358,17 @@ describe("histórico", () => {
     expect(describeEvent({ type: "CREATED", fromValue: null, toValue: "SCHEDULED" }).detail).toBe(
       "Status inicial: Agendada",
     );
+    expect(
+      describeEvent({
+        type: "REOPENED",
+        fromValue: "COMPLETED",
+        toValue: "IN_PROGRESS",
+        note: " Cliente pediu retorno ",
+      }),
+    ).toEqual({ title: "Reaberta", detail: "Motivo: Cliente pediu retorno" });
+    expect(
+      describeEvent({ type: "REOPENED", fromValue: "COMPLETED", toValue: "IN_PROGRESS" }).detail,
+    ).toBe("Concluída → Em andamento");
   });
 });
 

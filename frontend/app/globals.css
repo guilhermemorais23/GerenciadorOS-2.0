@@ -4981,9 +4981,8 @@ a.detail-action {
   align-items: end;
   gap: 8px;
 }
-.os-item-row > .cad-tag {
+.os-item-row > .os-item-tags {
   align-self: center;
-  margin: 0;
 }
 .os-item-row label {
   display: flex;
@@ -5016,15 +5015,18 @@ a.detail-action {
     border: 1px solid var(--line);
     border-radius: 10px;
   }
-  .os-item-row > .cad-tag,
+  .os-item-row > .os-item-tags,
   .os-item-desc {
     grid-column: 1 / -1;
   }
   .os-item-total {
     text-align: left;
   }
-  .os-item-row .icon-btn {
+  /* Celular: lixeira com área de toque de 44 px. */
+  .os-item-row .icon-btn.os-item-remove {
     justify-self: end;
+    width: 44px;
+    height: 44px;
   }
   .os-items-sum {
     margin-left: 0;
@@ -5034,6 +5036,99 @@ a.detail-action {
     margin-left: 0;
     width: 100%;
   }
+  /* Celular: botões de status e das confirmações com 44 px de altura e largura cheia. */
+  .os-status-actions .btn-secondary,
+  .os-status-actions .btn-danger,
+  .os-confirm .cad-confirm .btn-primary,
+  .os-confirm .cad-confirm .btn-secondary,
+  .os-confirm .cad-confirm .btn-danger {
+    min-height: 44px;
+    flex: 1 1 140px;
+    justify-content: center;
+  }
+  /* Celular: ações do topo da OS (Lista, Editar, Reabrir, Concluir) com 44 px. */
+  .os-page .heading-actions {
+    flex-wrap: wrap;
+  }
+  .os-page .heading-actions .btn-primary,
+  .os-page .heading-actions .btn-secondary {
+    min-height: 44px;
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+/* Regras da OS (Fase E): selo de preço a definir e reabertura. Reaproveita as cores dos
+   avisos amarelos (--warn-*), que já têm o par escuro/claro. */
+.os-item-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  align-self: center;
+}
+.os-item-tags .cad-tag {
+  margin: 0;
+}
+.os-price-pending {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--warn-line);
+  border-radius: 999px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.os-item-tags .os-price-pending {
+  margin-left: 0;
+}
+/* Valor só para leitura (técnico): mesmo tamanho do campo, sem ser editável. */
+.os-price-locked {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  font-size: 13px;
+  color: var(--text);
+}
+.os-price-locked.pending {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-size: 12px;
+  line-height: 1.3;
+}
+.os-price-pending-note {
+  font-size: 11px;
+  color: var(--warn-text);
+}
+.os-confirm-warning {
+  margin: 8px 0 0;
+  color: var(--warn-text);
+  font-weight: 600;
+}
+.os-confirm-warning svg {
+  vertical-align: -2px;
+}
+.os-reopen-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: 12px;
+}
+.os-reopen-field .form-textarea {
+  min-height: 90px;
+  width: 100%;
+}
+.os-reopen .cad-confirm .btn-primary,
+.os-reopen .cad-confirm .btn-secondary {
+  min-height: 44px;
 }
 /* Sino: azul = informação (ex.: OS atribuída a você). */
 .notification-item.info {

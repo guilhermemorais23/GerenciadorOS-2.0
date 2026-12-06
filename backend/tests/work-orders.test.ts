@@ -137,8 +137,8 @@ describe("regras de status (tabela)", () => {
   it("total, atraso e sobreposição de horários", () => {
     expect(
       orderTotal([
-        { quantity: 2, unitPriceCents: 1050 },
-        { quantity: 1, unitPriceCents: 99 },
+        { quantityMilli: 2000, unitPriceCents: 1050 },
+        { quantityMilli: 1000, unitPriceCents: 99 },
       ]),
     ).toBe(2199);
     const now = new Date("2026-12-06T12:00:00Z");
@@ -560,12 +560,16 @@ describe("técnico, financeiro e plano Básico", () => {
     });
     expect(create.statusCode).toBe(403);
 
-    // Registra material usado e conclui.
+    // Registra material usado (o preço fica para a gestão) e a gestão define o valor.
     const items = await call(c.cookies.techA, "PATCH", `/work-orders/${os.id}`, {
-      items: [{ kind: "MATERIAL", description: "Capacitor", quantity: 1, unitPriceCents: 4500 }],
+      items: [{ kind: "MATERIAL", description: "Capacitor", quantity: 1 }],
     });
     expect(items.statusCode).toBe(200);
-    expect(items.json().totalCents).toBe(4500);
+    expect(items.json().items[0]).toMatchObject({ pricePending: true, unitPriceCents: 0 });
+    const priced = await call(c.cookies.owner, "PATCH", `/work-orders/${os.id}`, {
+      items: [{ ...items.json().items[0], unitPriceCents: 4500 }],
+    });
+    expect(priced.json().totalCents).toBe(4500);
     for (const status of ["IN_PROGRESS", "COMPLETED"]) {
       const res = await call(c.cookies.techA, "POST", `/work-orders/${os.id}/status`, { status });
       expect(res.statusCode).toBe(200);

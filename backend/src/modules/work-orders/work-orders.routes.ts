@@ -9,6 +9,7 @@ import {
   conflictsQuerySchema,
   createWorkOrderSchema,
   listWorkOrdersQuerySchema,
+  reopenSchema,
   summaryQuerySchema,
   updateWorkOrderSchema,
 } from "./work-orders.schemas.js";
@@ -73,5 +74,12 @@ export async function workOrdersRoutes(app: FastifyInstance, opts: { prisma: Pri
     const { id } = parse(idParamsSchema, request.params);
     const { status } = parse(changeStatusSchema, request.body);
     return service.changeStatus(actorOf(request), id, status);
+  });
+
+  // Reabrir OS concluída (só a gestão; o papel é conferido no service).
+  app.post("/:id/reopen", canWrite, async (request) => {
+    const { id } = parse(idParamsSchema, request.params);
+    const { reason } = parse(reopenSchema, request.body);
+    return service.reopen(actorOf(request), id, reason);
   });
 }
