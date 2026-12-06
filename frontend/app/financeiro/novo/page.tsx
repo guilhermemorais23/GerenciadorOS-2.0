@@ -108,7 +108,13 @@ export default function NewFinanceTransaction() {
           <button
             className="finance-primary"
             onClick={() => {
-              if (!description.trim() || !category || !amount || Number(amount) <= 0) {
+              if (
+                !description.trim() ||
+                !category ||
+                !amount ||
+                !Number.isFinite(Number(amount)) ||
+                Number(amount) <= 0
+              ) {
                 alert("Preencha descrição, categoria e valor válido.");
                 return;
               }

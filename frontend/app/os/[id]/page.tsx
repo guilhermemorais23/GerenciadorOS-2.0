@@ -54,6 +54,22 @@ export default function OrderDetailsPage() {
     .replace(/^OS-/, "")
     .padStart(5, "0");
   const [status, setStatus] = useState("Em andamento");
+  // A demonstração só tem dados da OS-01482: outras ordens mostram "não encontrada" em vez
+  // de exibir os dados de outra OS como se fossem desta.
+  if (orderId !== "01482") {
+    return (
+      <div className="os-page">
+        <section className="panel os-not-found">
+          <h1>OS-{orderId} não encontrada</h1>
+          <p>
+            Esta demonstração possui detalhes completos apenas para a OS-01482. Não exibiremos os
+            dados de outra ordem como se fossem desta.
+          </p>
+          <SecondaryButton onClick={() => router.push("/os")}>Ver lista de ordens</SecondaryButton>
+        </section>
+      </div>
+    );
+  }
   return (
     <div className="os-page">
       <PageHeader
@@ -63,7 +79,7 @@ export default function OrderDetailsPage() {
         actions={
           <>
             <SecondaryButton onClick={() => router.push("/os")}>
-              <MoreHorizontal size={16} /> Ações
+              <MoreHorizontal size={16} /> Lista de OS
             </SecondaryButton>
             <PrimaryButton
               onClick={() =>
@@ -152,13 +168,25 @@ export default function OrderDetailsPage() {
                 <b>Fotos antes e depois</b>
                 <small>Nenhuma foto adicionada ainda</small>
               </div>
-              <button className="btn-secondary">Adicionar fotos</button>
+              <button
+                className="btn-secondary"
+                disabled
+                title="Upload de arquivos será habilitado na integração"
+              >
+                Adicionar fotos · indisponível
+              </button>
             </div>
           </Panel>
           <Panel>
             <div className="detail-panel-title">
               <h2>Materiais e peças</h2>
-              <button className="detail-action">Adicionar item</button>
+              <button
+                className="detail-action"
+                disabled
+                title="Registro de materiais será habilitado com o backend"
+              >
+                Adicionar item · indisponível
+              </button>
             </div>
             <div className="detail-empty">
               <Package size={18} /> Nenhum material registrado nesta OS.
@@ -198,7 +226,13 @@ export default function OrderDetailsPage() {
             <div className="detail-contact">
               <MapPin size={15} /> Av. Epitácio Pessoa, 1200 · João Pessoa
             </div>
-            <button className="detail-action full">Abrir cadastro do cliente</button>
+            <button
+              className="detail-action full"
+              disabled
+              title="Navegação para cliente será vinculada quando os dados estiverem conectados"
+            >
+              Cadastro do cliente · indisponível
+            </button>
           </Panel>
           <Panel>
             <div className="detail-panel-title">

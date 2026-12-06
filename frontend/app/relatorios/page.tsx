@@ -41,21 +41,47 @@ export default function ReportsPage() {
         title="Relatórios"
         description="Acompanhe resultados, volume de serviços e produtividade da equipe."
         actions={
-          <SecondaryButton onClick={() => alert("Exportação será implementada junto ao backend.")}>
-            <Download size={16} /> Exportar
+          <SecondaryButton
+            onClick={() => {
+              // Exporta os dados demonstrativos do gráfico em CSV (separador ";" e BOM
+              // para o Excel abrir acentos corretamente).
+              const data = [
+                ["Mês", "OS", "Receita estimada"],
+                ...months.map((m) => [m.m, m.os, m.rev]),
+              ];
+              const csv = data
+                .map((row) => row.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(";"))
+                .join("\n");
+              const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = "relatorio-operacional-demo.csv";
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+          >
+            <Download size={16} /> Exportar CSV
           </SecondaryButton>
         }
       />
       <div className="report-filterbar">
         <CalendarDays size={16} />
         <label>Período</label>
-        <select value={period} onChange={(e) => setPeriod(e.target.value)}>
+        <select
+          value={period}
+          onChange={(e) => setPeriod(e.target.value)}
+          disabled
+          title="Filtros serão ligados aos dados reais na próxima etapa"
+        >
           <option>Últimos 6 meses</option>
           <option>Este mês</option>
           <option>Últimos 30 dias</option>
           <option>Este ano</option>
         </select>
-        <span>Dados demonstrativos</span>
+        <span title="Os dados são fictícios e não mudam com o período selecionado">
+          Dados demonstrativos · período ilustrativo
+        </span>
       </div>
       <div className="report-kpis">
         <div>

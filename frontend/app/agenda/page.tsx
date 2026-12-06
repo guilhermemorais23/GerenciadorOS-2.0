@@ -1,8 +1,8 @@
 "use client";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ChevronLeft, ChevronRight, Plus, Clock, UserRound, CalendarCheck2 } from "lucide-react";
 import { PageHeader, PrimaryButton, SecondaryButton, Panel } from "@/components/ui";
+
 const events = [
   {
     day: 1,
@@ -12,8 +12,6 @@ const events = [
     client: "Clínica São Lucas",
     service: "Manutenção de ar-condicionado",
     tech: "Marcos Lima",
-    status: "Agendada",
-    tone: "blue",
     color: "blue",
   },
   {
@@ -24,8 +22,6 @@ const events = [
     client: "Padaria Central",
     service: "Revisão elétrica",
     tech: "Pedro Alves",
-    status: "Em andamento",
-    tone: "yellow",
     color: "amber",
   },
   {
@@ -36,8 +32,6 @@ const events = [
     client: "Mercado Bom Preço",
     service: "Reparo de refrigerador",
     tech: "Marcos Lima",
-    status: "Agendada",
-    tone: "blue",
     color: "blue",
   },
   {
@@ -48,8 +42,6 @@ const events = [
     client: "Residencial Atlântico",
     service: "Instalação de split",
     tech: "Carlos Souza",
-    status: "Agendada",
-    tone: "blue",
     color: "purple",
   },
   {
@@ -60,8 +52,6 @@ const events = [
     client: "Escritório Alpha",
     service: "Diagnóstico elétrico",
     tech: "Pedro Alves",
-    status: "Aguardando",
-    tone: "gray",
     color: "amber",
   },
   {
@@ -72,8 +62,6 @@ const events = [
     client: "Condomínio Vista Mar",
     service: "Manutenção preventiva",
     tech: "Carlos Souza",
-    status: "Agendada",
-    tone: "blue",
     color: "purple",
   },
   {
@@ -84,8 +72,6 @@ const events = [
     client: "Loja Estilo",
     service: "Instalação elétrica",
     tech: "Marcos Lima",
-    status: "Agendada",
-    tone: "blue",
     color: "blue",
   },
   {
@@ -96,31 +82,62 @@ const events = [
     client: "Restaurante Sabor",
     service: "Visita técnica",
     tech: "Pedro Alves",
-    status: "Atrasada",
-    tone: "red",
     color: "amber",
   },
 ];
 const days = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+const baseMonday = new Date(2026, 10, 30);
+const dateAt = (offset: number) => {
+  const d = new Date(baseMonday);
+  d.setDate(d.getDate() + offset);
+  return d;
+};
+const formatDate = (date: Date) =>
+  date.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
+const rangeLabel = (week: number) => {
+  const a = dateAt(week * 7),
+    b = dateAt(week * 7 + 6);
+  return `${formatDate(a)} – ${formatDate(b)}, ${b.getFullYear()}`;
+};
+const hours = [
+  "08:00",
+  "09:00",
+  "10:00",
+  "11:00",
+  "12:00",
+  "13:00",
+  "14:00",
+  "15:00",
+  "16:00",
+  "17:00",
+];
+const durationPx = (start: string, end: string) =>
+  Math.max(58, (Number(end.slice(0, 2)) - Number(start.slice(0, 2))) * 56 - 4);
+const topPx = (start: string) =>
+  (Number(start.slice(0, 2)) - 8) * 56 + (Number(start.slice(3, 5)) / 60) * 56;
+
 export default function AgendaPage() {
-  const router = useRouter();
-  const [view, setView] = useState("Semana");
+  const [view, setView] = useState<"Dia" | "Semana" | "Mês">("Semana");
   const [week, setWeek] = useState(0);
   const [filter, setFilter] = useState("Todos");
   const [selectedDay, setSelectedDay] = useState(0);
-  const baseMonday = new Date(2026, 10, 30);
-  const dateAt = (offset: number) => {
-    const d = new Date(baseMonday);
-    d.setDate(d.getDate() + offset);
+  const selectedEvents = events.filter(
+    (e) => week === 0 && (filter === "Todos" || e.tech === filter),
+  );
+  const anchor = dateAt(week * 7);
+  const monthStart = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
+  const monthOffset = (monthStart.getDay() + 6) % 7;
+  const monthCells = Array.from({ length: 42 }, (_, cell) => {
+    const d = new Date(monthStart);
+    d.setDate(cell - monthOffset + 1);
     return d;
+  });
+  const goToDate = (date: Date) => {
+    const delta = Math.round((date.getTime() - baseMonday.getTime()) / 86400000);
+    setWeek(Math.floor(delta / 7));
+    setSelectedDay(((delta % 7) + 7) % 7);
+    setView("Dia");
   };
-  const rangeLabel = (w: number) => {
-    const a = dateAt(w * 7),
-      b = dateAt(w * 7 + 6),
-      months = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-    return `${a.getDate()} ${months[a.getMonth()]} – ${b.getDate()} ${months[b.getMonth()]}, ${b.getFullYear()}`;
-  };
-  const dateLabel = rangeLabel(week);
   return (
     <div className="os-page">
       <PageHeader
@@ -128,7 +145,7 @@ export default function AgendaPage() {
         title="Agenda"
         description="Visualize os atendimentos e organize a rotina da equipe."
         actions={
-          <PrimaryButton onClick={() => router.push("/os/nova")}>
+          <PrimaryButton onClick={() => (window.location.href = "/os/nova")}>
             <Plus size={16} /> Agendar atendimento
           </PrimaryButton>
         }
@@ -136,28 +153,32 @@ export default function AgendaPage() {
       <div className="agenda-summary">
         <div>
           <CalendarCheck2 />
-          <small>Atendimentos esta semana</small>
-          <strong>18</strong>
+          <small>Atendimentos demonstrativos</small>
+          <strong>{events.length}</strong>
         </div>
         <div>
           <Clock />
           <small>Horas programadas</small>
-          <strong>42h</strong>
+          <strong>16h</strong>
         </div>
         <div>
           <UserRound />
-          <small>Técnicos em campo</small>
+          <small>Técnicos na agenda</small>
           <strong>3</strong>
         </div>
       </div>
-      <Panel title="Agenda de atendimentos" subtitle="Programação da equipe">
+      <Panel title="Agenda de atendimentos" subtitle="Programação demonstrativa da equipe">
         <div className="agenda-toolbar">
           <div className="agenda-date-control">
-            <button onClick={() => setWeek((w) => w - 1)} aria-label="Semana anterior">
+            <button onClick={() => setWeek((w) => w - 1)} aria-label="Período anterior">
               <ChevronLeft />
             </button>
-            <b>{dateLabel}</b>
-            <button onClick={() => setWeek((w) => w + 1)} aria-label="Próxima semana">
+            <b>
+              {view === "Mês"
+                ? anchor.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })
+                : rangeLabel(week)}
+            </b>
+            <button onClick={() => setWeek((w) => w + 1)} aria-label="Próximo período">
               <ChevronRight />
             </button>
             <SecondaryButton
@@ -170,7 +191,7 @@ export default function AgendaPage() {
             </SecondaryButton>
           </div>
           <div className="agenda-view-switch">
-            {["Dia", "Semana", "Mês"].map((v) => (
+            {(["Dia", "Semana", "Mês"] as const).map((v) => (
               <button key={v} className={view === v ? "active" : ""} onClick={() => setView(v)}>
                 {v}
               </button>
@@ -210,104 +231,72 @@ export default function AgendaPage() {
                 <span key={d}>{d}</span>
               ))}
             </div>
-            {(() => {
-              const anchor = dateAt(week * 7);
-              const first = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
-              const offset = (first.getDay() + 6) % 7;
-              return Array.from({ length: 42 }, (_, cell) => {
-                const date = new Date(first);
-                date.setDate(cell - offset + 1);
-                const outside = date.getMonth() !== first.getMonth();
-                const count =
-                  !outside && anchor.getMonth() === 10 && anchor.getFullYear() === 2026
-                    ? events.filter(
-                        (ev) =>
-                          ev.day === date.getDate() && (filter === "Todos" || ev.tech === filter),
-                      ).length
-                    : 0;
-                return (
-                  <button
-                    key={cell}
-                    className={`agenda-month-day ${outside ? "outside" : ""}`}
-                    onClick={() => {
-                      const delta = Math.round(
-                        (date.getTime() - new Date(2026, 10, 30).getTime()) / 86400000,
-                      );
-                      setWeek(Math.floor(delta / 7));
-                      setSelectedDay(((delta % 7) + 7) % 7);
-                      setView("Dia");
-                    }}
-                  >
-                    <b>{date.getDate()}</b>
-                    {count > 0 && (
-                      <small>
-                        {count} atendimento{count !== 1 ? "s" : ""}
-                      </small>
-                    )}
-                  </button>
-                );
-              });
-            })()}
+            {monthCells.map((date, cell) => {
+              const outside = date.getMonth() !== monthStart.getMonth();
+              const demoMonth = date.getMonth() === 10 && date.getFullYear() === 2026;
+              const count =
+                demoMonth && !outside
+                  ? events.filter(
+                      (ev) =>
+                        ev.day ===
+                          Math.round((date.getTime() - baseMonday.getTime()) / 86400000) + 1 &&
+                        (filter === "Todos" || ev.tech === filter),
+                    ).length
+                  : 0;
+              return (
+                <button
+                  key={cell}
+                  className={`agenda-month-day ${outside ? "outside" : ""}`}
+                  onClick={() => goToDate(date)}
+                >
+                  <b>{date.getDate()}</b>
+                  {count > 0 && (
+                    <small>
+                      {count} atendimento{count !== 1 ? "s" : ""}
+                    </small>
+                  )}
+                </button>
+              );
+            })}
           </div>
         ) : (
           <div className="agenda-calendar-scroll">
             <div className="agenda-calendar">
               <div className="agenda-time-column">
                 <div className="agenda-time-head">GMT-3</div>
-                {[
-                  "08:00",
-                  "09:00",
-                  "10:00",
-                  "11:00",
-                  "12:00",
-                  "13:00",
-                  "14:00",
-                  "15:00",
-                  "16:00",
-                  "17:00",
-                ].map((t) => (
+                {hours.map((t) => (
                   <div key={t} className="agenda-time">
                     {t}
                   </div>
                 ))}
               </div>
               {days.map(
-                (d, i) =>
+                (day, i) =>
                   (view === "Dia" ? i === selectedDay : true) && (
-                    <div className="agenda-day-column" key={d}>
+                    <div className="agenda-day-column" key={day}>
                       <div className="agenda-day-head">
-                        <small>{d}</small>
+                        <small>{day}</small>
                         <b>{dateAt(week * 7 + i).getDate()}</b>
                       </div>
                       <div className="agenda-day-grid">
-                        {Array.from({ length: 10 }).map((_, h) => (
+                        {hours.map((_, h) => (
                           <div className="agenda-hour-line" key={h} />
                         ))}
-                        {events
-                          .filter(
-                            (e) =>
-                              week === 0 &&
-                              e.day === i + 1 &&
-                              (filter === "Todos" || e.tech === filter),
-                          )
-                          .map((e, idx) => (
+                        {selectedEvents
+                          .filter((e) => e.day === i + 1)
+                          .map((e) => (
                             <button
-                              key={idx}
+                              key={e.os}
                               className={`agenda-event ${e.color}`}
                               style={{
-                                top:
-                                  (parseInt(e.start.slice(0, 2)) - 8) * 56 +
-                                  (parseInt(e.start.slice(3, 5)) / 60) * 56,
+                                top: topPx(e.start),
                                 left: "3%",
                                 width: "94%",
-                                height: Math.max(
-                                  58,
-                                  (parseInt(e.end.slice(0, 2)) - parseInt(e.start.slice(0, 2))) *
-                                    56 -
-                                    4,
-                                ),
+                                height: durationPx(e.start, e.end),
                               }}
-                              onClick={() => router.push("/os/" + e.os.replace("OS-", ""))}
+                              onClick={() =>
+                                (window.location.href = "/os/" + e.os.replace("OS-", ""))
+                              }
                             >
                               <b>
                                 {e.start} · {e.os}
@@ -325,6 +314,9 @@ export default function AgendaPage() {
               )}
             </div>
           </div>
+        )}
+        {view !== "Mês" && selectedEvents.length === 0 && week !== 0 && (
+          <div className="agenda-empty-note">Nenhum atendimento demonstrativo neste período.</div>
         )}
       </Panel>
     </div>
