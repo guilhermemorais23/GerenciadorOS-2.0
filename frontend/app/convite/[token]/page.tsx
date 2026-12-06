@@ -129,7 +129,7 @@ export default function AcceptInvitationPage() {
               )}
               <button
                 disabled={busy}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-3 font-semibold disabled:opacity-50"
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-white py-3 font-semibold disabled:opacity-50"
               >
                 {busy && <Loader2 size={17} className="animate-spin" />}Definir senha e entrar
               </button>

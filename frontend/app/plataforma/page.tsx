@@ -60,7 +60,7 @@ export default function PlatformOrganizationsPage() {
         </div>
         <Link
           href="/plataforma/empresas/nova"
-          className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 font-semibold hover:bg-blue-500"
+          className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 text-white py-2.5 font-semibold hover:bg-blue-500"
         >
           <Plus size={18} /> Nova empresa
         </Link>
