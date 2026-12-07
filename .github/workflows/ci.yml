@@ -50,14 +50,14 @@ jobs:
       - name: Lint (ESLint)
         run: npm run lint
 
-      - name: Tipos (TypeScript)
-        run: npm run typecheck
-
       - name: Testes (Vitest)
         run: npm test
 
       - name: Build
         run: npm run build
+
+      - name: Tipos (TypeScript)
+        run: npm run typecheck
 
   frontend:
     name: Frontend (telas)
@@ -88,11 +88,14 @@ jobs:
       - name: Lint (ESLint)
         run: npm run lint
 
-      - name: Tipos (TypeScript)
-        run: npm run typecheck
-
       - name: Testes (Vitest)
         run: npm test
 
+      # O build vem antes da checagem de tipos: o next-env.d.ts importa os tipos
+      # das rotas que o Next gera em .next/, e numa máquina limpa eles só existem
+      # depois do build.
       - name: Build
         run: npm run build
+
+      - name: Tipos (TypeScript)
+        run: npm run typecheck
