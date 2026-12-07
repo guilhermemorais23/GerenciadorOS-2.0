@@ -36,6 +36,9 @@ const envSchema = z.object({
   // Remetente dos e-mails. O endereço de teste do Resend só entrega para o e-mail da conta
   // Resend; com domínio próprio verificado, use algo como alertas@seudominio.com.br.
   MAIL_FROM: z.string().min(3).default("Gerenciador OS <onboarding@resend.dev>"),
+  // Pasta onde ficam fotos, assinaturas, logos e PDFs (relativa à pasta backend/). Quando
+  // houver hospedagem, troca-se o armazenamento em disco por S3/R2 (ver modules/storage).
+  STORAGE_DIR: z.string().min(1).default("./storage"),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(300),
   RATE_LIMIT_WINDOW: z.string().min(1).default("1 minute"),
   // Tentativas de login por IP a cada 15 minutos.

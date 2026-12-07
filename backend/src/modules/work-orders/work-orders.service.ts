@@ -3,19 +3,35 @@ import type { PrismaClient } from "../../database.js";
 import { AppError } from "../../errors/app-error.js";
 import type { WorkOrderStatus } from "../../shared/constants.js";
 import { paginate } from "../../shared/pagination.js";
-import type { Permission } from "../../shared/permissions.js";
 import { searchTerms } from "../../shared/registry.js";
 import { notifyWorkOrderAssigned } from "../notifications/notifications.service.js";
+import {
+  recordWorkOrderEvent,
+  workOrderScope,
+  type Actor,
+  type WorkOrderEventType,
+} from "./work-order-access.js";
 import { onWorkOrderCompleted } from "./work-order-completion.js";
 import { formatWorkOrderNumber, nextWorkOrderNumber } from "./work-order-number.js";
+import { formatMoney } from "../reports/report-data.js";
 import {
   ACTIVE_STATUSES,
   allowedTransitions,
+  canApproveQuote,
+  canEditItems,
+  canReopen,
+  canSetPrices,
   canTransition,
+  isQuoteDraft,
+  itemsChangeNeedsReason,
+  QUOTE_GATED_TARGETS,
+  fromQuantityMilli,
   isFinalStatus,
   isOverdue,
   itemTotal,
   overlaps,
+  REOPEN_TARGET,
+  toQuantityMilli,
 } from "./work-order-rules.js";
 import type {
   AgendaQuery,
@@ -26,15 +42,6 @@ import type {
   UpdateWorkOrderInput,
   WorkOrderItemInput,
 } from "./work-orders.schemas.js";
-
-/** Quem está agindo. Vem SEMPRE da sessão (nunca do corpo da requisição). */
-export type Actor = {
-  organizationId: string;
-  userId: string;
-  userName: string;
-  role: string;
-  permissions: readonly Permission[];
-};
 
 /** Máximo de OS lidas para montar a série diária do painel. */
 const SUMMARY_MAX_ROWS = 20_000;
@@ -55,6 +62,8 @@ const listSelect = {
   completedAt: true,
   canceledAt: true,
   totalCents: true,
+  // Orçamento: NONE (OS antiga) | DRAFT (rascunho) | APPROVED (aprovado).
+  quoteStatus: true,
   createdAt: true,
   updatedAt: true,
   customer: { select: { id: true, name: true, archivedAt: true } },
@@ -65,6 +74,21 @@ const listSelect = {
 const detailSelect = {
   ...listSelect,
   description: true,
+  quoteApprovedAt: true,
+  quoteApprovedBy: { select: { name: true } },
+  // Relatório de conclusão (PDF).
+  workPerformed: true,
+  technicianNotes: true,
+  paymentMethod: true,
+  paymentStatus: true,
+  warrantyEnabled: true,
+  warrantyDays: true,
+  // Última versão do PDF (a tela mostra "Ver PDF", "Enviar" ou "Gerar de novo").
+  reports: {
+    select: { id: true, version: true, status: true, supersededAt: true, createdAt: true },
+    orderBy: { version: "desc" },
+    take: 1,
+  },
   customer: {
     select: {
       id: true,
@@ -86,8 +110,9 @@ const detailSelect = {
       kind: true,
       serviceId: true,
       description: true,
-      quantity: true,
+      quantityMilli: true,
       unitPriceCents: true,
+      pricePending: true,
       totalCents: true,
     },
     orderBy: { position: "asc" },
@@ -98,6 +123,7 @@ const detailSelect = {
       type: true,
       fromValue: true,
       toValue: true,
+      note: true,
       userName: true,
       createdAt: true,
     },
@@ -151,22 +177,89 @@ type ResolvedItem = {
   kind: string;
   serviceId: string | null;
   description: string;
-  quantity: number;
+  quantityMilli: number;
   unitPriceCents: number;
+  pricePending: boolean;
 };
+
+/** Item como já está gravado na OS (para comparar com o que veio na edição). */
+type StoredItem = {
+  id: string;
+  kind: string;
+  serviceId: string | null;
+  description: string;
+  quantityMilli: number;
+  unitPriceCents: number;
+  pricePending: boolean;
+};
+
+/**
+ * Técnico tentando mexer nos itens. O orçamento é da gestão: em OS com orçamento aprovado
+ * o código é QUOTE_LOCKED; nas outras (rascunho ou OS antiga), ITEM_LOCKED.
+ */
+function itemsForbidden(quoteStatus: string) {
+  return quoteStatus === "APPROVED"
+    ? new AppError(
+        403,
+        "QUOTE_LOCKED",
+        "Orçamento aprovado: o técnico não altera itens. Peça para a gestão ajustar a OS.",
+      )
+    : new AppError(
+        403,
+        "ITEM_LOCKED",
+        "O técnico não altera itens nem preços. Peça para a gestão ajustar a OS.",
+      );
+}
+
+/** Agendar, iniciar ou concluir com o orçamento em rascunho. */
+function quoteNotApproved(action: string) {
+  return new AppError(
+    409,
+    "QUOTE_NOT_APPROVED",
+    `Aprove o orçamento antes de ${action}. Enquanto ele está em rascunho, a OS só pode ser editada pela gestão, atribuída ou cancelada.`,
+  );
+}
+
+/** Itens iguais (mesma ordem, tipo, descrição, quantidade e preço)? */
+function sameItems(a: readonly ResolvedItem[], b: readonly StoredItem[]) {
+  const key = (i: {
+    kind: string;
+    serviceId: string | null;
+    description: string;
+    quantityMilli: number;
+    unitPriceCents: number;
+    pricePending: boolean;
+  }) => [i.kind, i.serviceId, i.description, i.quantityMilli, i.unitPriceCents, i.pricePending];
+  return a.length === b.length && JSON.stringify(a.map(key)) === JSON.stringify(b.map(key));
+}
 
 /**
  * Ordens de serviço. Regras centrais:
  * - TODA consulta filtra pela empresa da sessão; OS de outra empresa "não existe" (404).
  * - Técnico (papel TECHNICIAN) só enxerga e atua nas OS atribuídas a ele (filtro no banco,
- *   não na tela) e só no andamento: status permitidos, itens e descrição.
+ *   não na tela) e só no andamento: status permitidos, descrição, serviço realizado e
+ *   observações. Itens e preços são da gestão (orçamento).
+ * - Orçamento antes da execução (quoteStatus): em rascunho a OS não agenda, não inicia e
+ *   não conclui; aprovar é da gestão; depois de aprovado, mudar itens exige motivo.
  * - Atribuir técnico exige work-orders:assign (só existe no plano Equipe).
  * - Cliente, técnico e serviço NOVOS precisam estar ativos; manter o que a OS já tinha
  *   (mesmo arquivado) é permitido — a OS antiga continua com o nome dele.
- * - O preço é da OS: copiado do serviço quando o item entra e editável depois.
+ * - O preço é da OS: copiado do serviço quando o item entra e editável depois — só pela
+ *   gestão (canSetPrices). Técnico não define nem altera preço.
+ * - Quantidade pode ser fracionada (guardada em milésimos).
+ * - OS concluída só volta a andar por reabertura da gestão, com motivo no histórico.
  */
+/** Ganchos chamados DEPOIS de gravar (fora da transação). */
+export type WorkOrderHooks = {
+  /** OS concluída: gera o PDF. Não deve lançar erro (a conclusão já valeu). */
+  afterCompleted?: (actor: Actor, workOrderId: string) => Promise<unknown>;
+};
+
 export class WorkOrdersService {
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly hooks: WorkOrderHooks = {},
+  ) {}
 
   /* ------------------------------------------------------------------ escopo */
 
@@ -180,9 +273,7 @@ export class WorkOrdersService {
 
   /** Filtro base de toda consulta: a empresa e, para o técnico, só as OS dele. */
   private scope(actor: Actor): Prisma.WorkOrderWhereInput {
-    return this.isTechnician(actor)
-      ? { organizationId: actor.organizationId, technician: { is: { userId: actor.userId } } }
-      : { organizationId: actor.organizationId };
+    return workOrderScope(actor);
   }
 
   /* ------------------------------------------------------------------ leitura */
@@ -248,11 +339,41 @@ export class WorkOrdersService {
     const isTechnician = this.isTechnician(actor);
     const canWrite = actor.permissions.includes("work-orders:write");
     const final = isFinalStatus(row.status);
+    const { reports, quoteApprovedBy, ...rest } = row;
+    const latestReport = reports[0] ?? null;
+    const management = canEditItems(actor.role);
     return {
-      ...toListItem(row, new Date()),
+      ...toListItem(rest, new Date()),
+      // Nome de quem aprovou o orçamento (null em rascunho e nas OS antigas).
+      quoteApprovedBy: quoteApprovedBy?.name ?? null,
+      latestReport,
+      // A API fala em quantidade normal (1.5); o banco guarda milésimos (1500).
+      items: row.items.map(({ quantityMilli, ...item }) => ({
+        ...item,
+        quantity: fromQuantityMilli(quantityMilli),
+      })),
       // O que ESTE usuário pode fazer — a tela só mostra os botões permitidos.
       permissions: {
         canEdit: canWrite && !final,
+        // Preço dos itens: só a gestão (o técnico vê, mas não muda).
+        canEditPrices: canWrite && !final && canSetPrices(actor.role),
+        // Itens: só a gestão (em qualquer situação do orçamento).
+        canEditItems: canWrite && !final && management,
+        // Aprovar o orçamento: gestão, OS em aberto e orçamento em rascunho.
+        canApproveQuote: canWrite && !final && canApproveQuote(actor.role, row.quoteStatus),
+        // Mudar itens de orçamento aprovado pede motivo (itemsChangeReason).
+        itemsChangeNeedsReason: itemsChangeNeedsReason(row.quoteStatus),
+        canReopen: canWrite && canReopen(actor.role, row.status),
+        // Fotos e assinatura: quem edita a OS (técnico nas dele), enquanto não concluída.
+        canCollect: canWrite && !final,
+        // Envio do PDF ao cliente: só a gestão (técnico e financeiro só consultam e baixam).
+        canSendReport:
+          canWrite &&
+          canSetPrices(actor.role) &&
+          row.status === "COMPLETED" &&
+          latestReport?.status === "READY",
+        canRegenerateReport:
+          canWrite && row.status === "COMPLETED" && latestReport?.status !== "READY",
         // Técnico edita só itens e descrição; a gestão edita tudo.
         canEditAll: canWrite && !final && !isTechnician,
         canAssign: this.canAssign(actor) && !final && !isTechnician,
@@ -260,6 +381,7 @@ export class WorkOrdersService {
           ? allowedTransitions(row.status, {
               isTechnician,
               hasSchedule: row.scheduledStart !== null,
+              quoteDraft: isQuoteDraft(row.quoteStatus),
             })
           : [],
       },
@@ -274,6 +396,16 @@ export class WorkOrdersService {
         403,
         "FORBIDDEN",
         "Técnicos não abrem OS. Peça ao gestor para abrir e atribuir a você.",
+      );
+    }
+    // Criar já com o orçamento aprovado é aprovar: só a gestão (mesma regra da rota de
+    // aprovação). Defesa em profundidade: hoje só a gestão chega aqui, mas a regra não
+    // depende das permissões da rota continuarem assim.
+    if (input.approveQuote && !canEditItems(actor.role)) {
+      throw new AppError(
+        403,
+        "FORBIDDEN",
+        "Só o dono, o administrador ou o gestor aprovam o orçamento.",
       );
     }
     const orgId = actor.organizationId;
@@ -292,7 +424,11 @@ export class WorkOrdersService {
       input.items.length === 0 && service
         ? [{ kind: "SERVICE", serviceId: service.id, quantity: 1 }]
         : input.items;
-    const items = await this.resolveItems(orgId, rawItems, []);
+    const items = await this.resolveItems(actor, rawItems, []);
+    // Criar já aprovado: as mesmas exigências da aprovação (itens e nenhum preço a definir).
+    if (input.approveQuote) assertQuoteApprovable(items);
+    const quoteStatus = input.approveQuote ? "APPROVED" : "DRAFT";
+    if (input.scheduledStart && quoteStatus === "DRAFT") throw quoteNotApproved("agendar a OS");
 
     const start = input.scheduledStart ?? null;
     const end = start
@@ -319,11 +455,18 @@ export class WorkOrdersService {
           scheduledStart: start,
           scheduledEnd: end,
           totalCents,
+          quoteStatus,
+          ...(quoteStatus === "APPROVED"
+            ? { quoteApprovedAt: new Date(), quoteApprovedById: actor.userId }
+            : {}),
         },
         select: { id: true },
       });
       await this.writeItems(tx, orgId, order.id, items);
       await this.event(tx, actor, order.id, "CREATED", null, status);
+      if (quoteStatus === "APPROVED") {
+        await this.event(tx, actor, order.id, "QUOTE_APPROVED", null, formatMoney(totalCents));
+      }
       if (technician) {
         await this.event(tx, actor, order.id, "ASSIGNED", null, technician.name);
         await notifyWorkOrderAssigned(tx, {
@@ -354,10 +497,29 @@ export class WorkOrdersService {
         description: true,
         priority: true,
         address: true,
+        workPerformed: true,
+        technicianNotes: true,
+        paymentMethod: true,
+        paymentStatus: true,
+        warrantyEnabled: true,
+        warrantyDays: true,
         scheduledStart: true,
         scheduledEnd: true,
+        totalCents: true,
+        quoteStatus: true,
         technician: { select: { name: true } },
-        items: { select: { id: true, serviceId: true } },
+        items: {
+          select: {
+            id: true,
+            kind: true,
+            serviceId: true,
+            description: true,
+            quantityMilli: true,
+            unitPriceCents: true,
+            pricePending: true,
+          },
+          orderBy: { position: "asc" },
+        },
       },
     });
     if (!current) throw notFound();
@@ -370,12 +532,16 @@ export class WorkOrdersService {
     }
 
     if (this.isTechnician(actor)) {
-      const blocked = Object.keys(input).filter((key) => !["items", "description"].includes(key));
+      // Técnico: descrição e o que preenche em campo (serviço realizado e observações).
+      // Itens e preços são do orçamento (gestão), em qualquer OS.
+      if (input.items !== undefined) throw itemsForbidden(current.quoteStatus);
+      const allowed = ["description", "workPerformed", "technicianNotes"];
+      const blocked = Object.keys(input).filter((key) => !allowed.includes(key));
       if (blocked.length > 0) {
         throw new AppError(
           403,
           "FORBIDDEN",
-          "Técnico pode alterar só os itens e a descrição da OS. Fale com o gestor para o resto.",
+          "Técnico pode alterar só a descrição, o serviço realizado e as observações. Fale com o gestor para o resto.",
         );
       }
     }
@@ -394,12 +560,23 @@ export class WorkOrdersService {
       description: input.description,
       priority: input.priority,
       address: input.address,
+      workPerformed: input.workPerformed,
+      technicianNotes: input.technicianNotes,
+      paymentMethod: input.paymentMethod,
+      paymentStatus: input.paymentStatus,
     };
     for (const [key, value] of Object.entries(texts) as [keyof typeof texts, string | null][]) {
       if (value !== undefined && value !== current[key]) {
         Object.assign(data, { [key]: value });
         changedOther = true;
       }
+    }
+
+    const warranty = warrantyChange(current, input);
+    if (warranty) {
+      data.warrantyEnabled = warranty.enabled;
+      data.warrantyDays = warranty.days;
+      changedOther = true;
     }
 
     let service: { id: string; estimatedMinutes: number | null } | null = null;
@@ -434,24 +611,58 @@ export class WorkOrdersService {
         data.scheduledEnd = schedule.end;
       }
     }
+    // Orçamento em rascunho: não marca data (tirar a data continua permitido).
+    if (schedule?.start && isQuoteDraft(current.quoteStatus)) {
+      throw quoteNotApproved("agendar a OS");
+    }
     let nextStatus: WorkOrderStatus | undefined;
     if (schedule?.start && current.status === "OPEN") nextStatus = "SCHEDULED";
     if (schedule && !schedule.start && current.status === "SCHEDULED") nextStatus = "OPEN";
     if (nextStatus) data.status = nextStatus;
 
     let items: ResolvedItem[] | undefined;
+    // Aditivo: itens de orçamento aprovado mudaram (motivo obrigatório, evento no histórico).
+    let amendment: { from: string; to: string; reason: string } | undefined;
     if (input.items !== undefined) {
-      items = await this.resolveItems(orgId, input.items, current.items);
-      data.totalCents = sumItems(items);
+      const resolved = await this.resolveItems(actor, input.items, current.items);
+      // Lista igual à gravada (a tela manda o formulário inteiro): nada muda nos itens.
+      if (!sameItems(resolved, current.items)) {
+        items = resolved;
+        data.totalCents = sumItems(items);
+        if (itemsChangeNeedsReason(current.quoteStatus)) {
+          if (!input.itemsChangeReason) {
+            throw invalid(
+              "itemsChangeReason",
+              "O orçamento já foi aprovado: explique o motivo da mudança nos itens.",
+            );
+          }
+          amendment = {
+            from: formatMoney(current.totalCents),
+            to: formatMoney(data.totalCents),
+            reason: input.itemsChangeReason,
+          };
+        }
+      }
     }
+
+    // Nada mudou (ex.: a tela mandou o formulário inteiro igual ao gravado): não grava nem
+    // registra histórico. Sem isso o updateMany vazio contaria 0 e daria WORK_ORDER_CHANGED.
+    if (Object.keys(data).length === 0) return this.withConflicts(actor, id);
 
     await this.prisma.$transaction(async (tx) => {
       // Atualiza só se ainda está no mesmo status: se alguém concluiu a OS no meio do
       // caminho, esta edição é recusada em vez de mexer numa OS já fechada.
       const result = await tx.workOrder.updateMany({
         // O escopo de novo: se a OS foi reatribuída no meio do caminho, o técnico
-        // antigo não grava mais nela.
-        where: { AND: [this.scope(actor), { id, status: current.status }] },
+        // antigo não grava mais nela. O estado do orçamento também: se alguém aprovou entre
+        // a leitura e a gravação, a edição "de rascunho" (itens sem motivo) não passa por
+        // cima do orçamento aprovado — dá 409 e a tela recarrega.
+        where: {
+          AND: [
+            this.scope(actor),
+            { id, status: current.status, quoteStatus: current.quoteStatus },
+          ],
+        },
         data,
       });
       if (result.count === 0) {
@@ -495,6 +706,18 @@ export class WorkOrdersService {
       if (nextStatus) {
         await this.event(tx, actor, id, "STATUS_CHANGED", current.status, nextStatus);
       }
+      if (amendment) {
+        // Resumo curto: total antes -> depois; o motivo vai na nota.
+        await this.event(
+          tx,
+          actor,
+          id,
+          "QUOTE_AMENDED",
+          amendment.from,
+          amendment.to,
+          amendment.reason,
+        );
+      }
       if (changedOther || items) await this.event(tx, actor, id, "UPDATED", null, null);
     });
 
@@ -531,9 +754,24 @@ export class WorkOrdersService {
     const orgId = actor.organizationId;
     const current = await this.prisma.workOrder.findFirst({
       where: { AND: [this.scope(actor), { id }] },
-      select: { id: true, status: true, scheduledStart: true },
+      select: { id: true, status: true, scheduledStart: true, quoteStatus: true },
     });
     if (!current) throw notFound();
+    // Orçamento em rascunho: agendar, iniciar, pausar e concluir esperam a aprovação
+    // (mensagem clara antes da regra geral de transição). Cancelar continua permitido.
+    if (
+      isQuoteDraft(current.quoteStatus) &&
+      current.status !== status &&
+      QUOTE_GATED_TARGETS.includes(status)
+    ) {
+      const action =
+        status === "COMPLETED"
+          ? "concluir a OS"
+          : status === "SCHEDULED"
+            ? "agendar a OS"
+            : "iniciar a OS";
+      throw quoteNotApproved(action);
+    }
     const options = {
       isTechnician: this.isTechnician(actor),
       hasSchedule: current.scheduledStart !== null,
@@ -551,6 +789,20 @@ export class WorkOrdersService {
         `Não é possível passar a OS de "${from}" para "${to}".${reason}`,
         { from: current.status, to: status },
       );
+    }
+
+    if (status === "COMPLETED") {
+      // Documento final não sai com preço em aberto: a gestão define antes de concluir.
+      const pending = await this.prisma.workOrderItem.count({
+        where: { workOrderId: id, organizationId: orgId, pricePending: true },
+      });
+      if (pending > 0) {
+        throw new AppError(
+          409,
+          "PRICE_PENDING",
+          "Há material com preço a definir pela gestão. Peça ao gestor para definir o preço antes de concluir.",
+        );
+      }
     }
 
     const now = new Date();
@@ -587,6 +839,145 @@ export class WorkOrdersService {
           actorUserId: actor.userId,
         });
       }
+    });
+    if (status === "COMPLETED") await this.hooks.afterCompleted?.(actor, id);
+    return this.get(actor, id);
+  }
+
+  /* ------------------------------------------------------------------ orçamento */
+
+  /**
+   * Aprova o orçamento (rascunho -> aprovado). Só a gestão. Exige pelo menos 1 item e
+   * nenhum preço a definir. Grava a data, quem aprovou e o evento QUOTE_APPROVED.
+   * Aprovar de novo (ou OS antiga, sem orçamento): 409.
+   */
+  async approveQuote(actor: Actor, id: string) {
+    const orgId = actor.organizationId;
+    const current = await this.prisma.workOrder.findFirst({
+      where: { AND: [this.scope(actor), { id }] },
+      select: {
+        id: true,
+        status: true,
+        quoteStatus: true,
+        totalCents: true,
+        items: { select: { pricePending: true } },
+      },
+    });
+    if (!current) throw notFound();
+    if (!canEditItems(actor.role)) {
+      throw new AppError(
+        403,
+        "FORBIDDEN",
+        "Só o dono, o administrador ou o gestor aprovam o orçamento.",
+      );
+    }
+    if (isFinalStatus(current.status)) {
+      throw new AppError(
+        409,
+        "WORK_ORDER_LOCKED",
+        `OS ${STATUS_LABELS[current.status]?.toLowerCase()} não pode mais ser alterada.`,
+      );
+    }
+    if (current.quoteStatus === "APPROVED") {
+      throw new AppError(409, "QUOTE_ALREADY_APPROVED", "O orçamento desta OS já foi aprovado.");
+    }
+    if (current.quoteStatus !== "DRAFT") {
+      throw new AppError(
+        409,
+        "QUOTE_NOT_DRAFT",
+        "Esta OS é de antes do orçamento e não precisa de aprovação.",
+      );
+    }
+    // Conferência rápida antes de abrir a transação (erro claro sem custo de escrita).
+    assertQuoteApprovable(current.items);
+    await this.prisma.$transaction(async (tx) => {
+      // Relê itens e total DENTRO da transação: se alguém mudou os itens entre a leitura
+      // de cima e aqui, a aprovação vale para o que está gravado agora (e não para a
+      // lista antiga). A regra e o total do evento usam estes dados relidos.
+      const fresh = await tx.workOrder.findFirst({
+        where: { AND: [this.scope(actor), { id, organizationId: orgId }] },
+        select: {
+          quoteStatus: true,
+          totalCents: true,
+          updatedAt: true,
+          items: { select: { pricePending: true } },
+        },
+      });
+      if (!fresh) throw notFound();
+      if (fresh.quoteStatus !== "DRAFT") {
+        throw new AppError(409, "QUOTE_ALREADY_APPROVED", "O orçamento desta OS já foi aprovado.");
+      }
+      assertQuoteApprovable(fresh.items);
+      // Só aprova se ainda está em rascunho (dois cliques aprovam uma vez só) e se a OS
+      // não mudou desde a releitura (updatedAt igual): outra edição no meio dá 409.
+      const result = await tx.workOrder.updateMany({
+        where: {
+          AND: [
+            this.scope(actor),
+            { id, organizationId: orgId, quoteStatus: "DRAFT", updatedAt: fresh.updatedAt },
+          ],
+        },
+        data: {
+          quoteStatus: "APPROVED",
+          quoteApprovedAt: new Date(),
+          quoteApprovedById: actor.userId,
+        },
+      });
+      if (result.count === 0) {
+        throw new AppError(
+          409,
+          "WORK_ORDER_CHANGED",
+          "A OS foi alterada por outra pessoa. Recarregue a página.",
+        );
+      }
+      await this.event(tx, actor, id, "QUOTE_APPROVED", null, formatMoney(fresh.totalCents));
+    });
+    return this.get(actor, id);
+  }
+
+  /* ------------------------------------------------------------------ reabertura */
+
+  /**
+   * Reabre uma OS CONCLUÍDA: só a gestão (OWNER/ADMIN/MANAGER), com motivo obrigatório.
+   * A OS volta para "Em andamento", perde a data de conclusão e o motivo fica no histórico.
+   * O PDF já gerado continua valendo até a OS ser concluída de novo (aí sai nova versão e a
+   * anterior fica marcada como substituída). Cancelada não reabre.
+   */
+  async reopen(actor: Actor, id: string, reason: string) {
+    const current = await this.prisma.workOrder.findFirst({
+      where: { AND: [this.scope(actor), { id }] },
+      select: { id: true, status: true },
+    });
+    if (!current) throw notFound();
+    if (!canReopen(actor.role, current.status)) {
+      if (current.status !== "COMPLETED") {
+        throw new AppError(
+          409,
+          "INVALID_STATUS_TRANSITION",
+          current.status === "CANCELED"
+            ? "OS cancelada não pode ser reaberta. Abra uma nova OS."
+            : "Só OS concluída pode ser reaberta.",
+        );
+      }
+      throw new AppError(
+        403,
+        "FORBIDDEN",
+        "Só o dono, administrador ou gestor reabre OS concluída.",
+      );
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const result = await tx.workOrder.updateMany({
+        where: { AND: [this.scope(actor), { id, status: "COMPLETED" }] },
+        data: { status: REOPEN_TARGET, completedAt: null },
+      });
+      if (result.count === 0) {
+        throw new AppError(
+          409,
+          "WORK_ORDER_CHANGED",
+          "A OS foi alterada por outra pessoa. Recarregue a página.",
+        );
+      }
+      await this.event(tx, actor, id, "REOPENED", "COMPLETED", REOPEN_TARGET, reason);
     });
     return this.get(actor, id);
   }
@@ -807,18 +1198,22 @@ export class WorkOrdersService {
   }
 
   /**
-   * Define descrição e preço de cada item.
+   * Define descrição e preço de cada item. Só a GESTÃO chega aqui (o técnico não edita
+   * itens; ver update). Regras:
    * - Item que já estava na OS (id conhecido): mantém o serviço de origem gravado, mesmo
    *   que ele tenha sido arquivado depois; descrição, quantidade e valor são os enviados.
+   *   Sem valor: mantém o gravado. Item antigo com preço "a definir" (pricePending, dado de
+   *   antes do orçamento) continua pendente até a gestão informar o valor.
    * - Item novo com serviço: o serviço precisa estar ativo; o que faltar (descrição,
    *   valor) é copiado do cadastro — é a "sugestão".
-   * - Item avulso (material): descrição e valor são obrigatórios.
+   * - Item avulso (material): descrição e valor obrigatórios.
    */
   private async resolveItems(
-    organizationId: string,
+    actor: Actor,
     items: WorkOrderItemInput[],
-    existing: { id: string; serviceId: string | null }[],
+    existing: StoredItem[],
   ): Promise<ResolvedItem[]> {
+    const organizationId = actor.organizationId;
     const existingById = new Map(existing.map((item) => [item.id, item]));
     const seen = new Set<string>();
     const newServiceIds = [
@@ -836,12 +1231,19 @@ export class WorkOrdersService {
 
     return items.map((item, index) => {
       const path = `items.${index}`;
+      // O schema já garantiu no máximo 3 casas decimais.
+      const quantityMilli = toQuantityMilli(item.quantity)!;
       if (item.id) {
         const stored = existingById.get(item.id);
         if (!stored || seen.has(item.id)) throw invalid(path, "Item não pertence a esta OS.");
         seen.add(item.id);
         if (!item.description) throw invalid(`${path}.description`, "Informe a descrição.");
-        if (item.unitPriceCents === undefined) {
+        let unitPriceCents = stored.unitPriceCents;
+        let pricePending = stored.pricePending;
+        if (item.unitPriceCents !== undefined) {
+          unitPriceCents = item.unitPriceCents;
+          pricePending = false; // a gestão definiu o preço
+        } else if (!stored.pricePending) {
           throw invalid(`${path}.unitPriceCents`, "Informe o valor.");
         }
         return {
@@ -849,8 +1251,9 @@ export class WorkOrdersService {
           kind: item.kind,
           serviceId: stored.serviceId,
           description: item.description,
-          quantity: item.quantity,
-          unitPriceCents: item.unitPriceCents,
+          quantityMilli,
+          unitPriceCents,
+          pricePending,
         };
       }
       if (item.serviceId) {
@@ -860,8 +1263,9 @@ export class WorkOrdersService {
           kind: item.kind,
           serviceId: service.id,
           description: item.description ?? service.name,
-          quantity: item.quantity,
+          quantityMilli,
           unitPriceCents: item.unitPriceCents ?? service.basePriceCents,
+          pricePending: false,
         };
       }
       if (!item.description) throw invalid(`${path}.description`, "Informe a descrição.");
@@ -872,8 +1276,9 @@ export class WorkOrdersService {
         kind: item.kind,
         serviceId: null,
         description: item.description,
-        quantity: item.quantity,
+        quantityMilli,
         unitPriceCents: item.unitPriceCents,
+        pricePending: false,
       };
     });
   }
@@ -893,9 +1298,10 @@ export class WorkOrdersService {
         kind: item.kind,
         serviceId: item.serviceId,
         description: item.description,
-        quantity: item.quantity,
+        quantityMilli: item.quantityMilli,
         unitPriceCents: item.unitPriceCents,
-        totalCents: itemTotal(item.quantity, item.unitPriceCents),
+        pricePending: item.pricePending,
+        totalCents: itemTotal(item.quantityMilli, item.unitPriceCents),
         position,
       })),
     });
@@ -906,25 +1312,34 @@ export class WorkOrdersService {
     tx: Prisma.TransactionClient,
     actor: Actor,
     workOrderId: string,
-    type: "CREATED" | "STATUS_CHANGED" | "ASSIGNED" | "RESCHEDULED" | "UPDATED",
+    type: WorkOrderEventType,
     fromValue: string | null,
     toValue: string | null,
+    note: string | null = null,
   ) {
-    await tx.workOrderEvent.create({
-      data: {
-        organizationId: actor.organizationId,
-        workOrderId,
-        userId: actor.userId,
-        userName: actor.userName,
-        type,
-        fromValue,
-        toValue,
-      },
-    });
+    await recordWorkOrderEvent(tx, actor, workOrderId, type, fromValue, toValue, note);
   }
 }
 
 /* -------------------------------------------------------------------- funções de apoio */
+
+/** Orçamento só é aprovado com pelo menos 1 item e nenhum preço a definir (409). */
+function assertQuoteApprovable(items: readonly { pricePending: boolean }[]) {
+  if (items.length === 0) {
+    throw new AppError(
+      409,
+      "QUOTE_EMPTY",
+      "Inclua pelo menos um item antes de aprovar o orçamento.",
+    );
+  }
+  if (items.some((item) => item.pricePending)) {
+    throw new AppError(
+      409,
+      "PRICE_PENDING",
+      "Há item com preço a definir. Informe o valor antes de aprovar o orçamento.",
+    );
+  }
+}
 
 function addMinutes(date: Date, minutes: number): Date {
   return new Date(date.getTime() + minutes * 60_000);
@@ -934,8 +1349,40 @@ function sameTime(a: Date | null, b: Date | null): boolean {
   return (a?.getTime() ?? null) === (b?.getTime() ?? null);
 }
 
+/**
+ * Garantia da OS depois da edição (ou undefined se nada muda).
+ * - warrantyEnabled true: os dias são obrigatórios (os enviados ou os que a OS já tinha);
+ * - warrantyEnabled false: os dias viram null (mandar dias junto é erro, para não perder
+ *   o que a pessoa digitou sem perceber);
+ * - sem warrantyEnabled: mandar dias liga a garantia; mandar null desliga.
+ */
+function warrantyChange(
+  current: { warrantyEnabled: boolean; warrantyDays: number | null },
+  input: UpdateWorkOrderInput,
+): { enabled: boolean; days: number | null } | undefined {
+  if (input.warrantyEnabled === undefined && input.warrantyDays === undefined) return undefined;
+  const enabled =
+    input.warrantyEnabled ??
+    (input.warrantyDays !== undefined ? input.warrantyDays !== null : current.warrantyEnabled);
+  let days: number | null;
+  if (enabled) {
+    days = input.warrantyDays !== undefined ? input.warrantyDays : current.warrantyDays;
+    if (!days) throw invalid("warrantyDays", "Informe os dias de garantia (1 a 3650).");
+  } else {
+    if (input.warrantyDays) {
+      throw invalid(
+        "warrantyDays",
+        "Garantia desligada não tem dias. Ligue a garantia ou apague os dias.",
+      );
+    }
+    days = null;
+  }
+  if (enabled === current.warrantyEnabled && days === current.warrantyDays) return undefined;
+  return { enabled, days };
+}
+
 function sumItems(items: ResolvedItem[]): number {
-  return items.reduce((sum, item) => sum + itemTotal(item.quantity, item.unitPriceCents), 0);
+  return items.reduce((sum, item) => sum + itemTotal(item.quantityMilli, item.unitPriceCents), 0);
 }
 
 /** Ids das OS do mesmo técnico, em aberto, cujo horário cruza com o desta. */

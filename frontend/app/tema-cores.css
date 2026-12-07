@@ -720,3 +720,95 @@
   --color-emerald-950: #d1fae5;
   --color-amber-300: #b45309;
 }
+
+/*
+ * PDF da OS (Fase E, parte B): relatório de conclusão, fotos, assinatura, janela de envio,
+ * Configurações › Relatório PDF e a página pública de verificação. Sempre par escuro/claro.
+ * O "papel" (miniaturas dos modelos, prévia da logo e quadro de assinatura) é branco nos dois
+ * temas de propósito: representa o PDF, que é branco; no claro ganha uma borda para não sumir.
+ */
+:root {
+  /* Sucesso / documento válido (verde) */
+  --ok-bg: #0f2a1f;
+  --ok-line: #1f6b4a;
+  --ok-text: #8be0b8;
+  /* Fundo escuro atrás da janela de envio */
+  --pdf-overlay: rgba(2, 6, 13, 0.8);
+  /* Opção escolhida (canal "E-mail", card do modelo, cor) */
+  --pdf-selected-bg: #13284a;
+  --pdf-selected-line: #3a8cff;
+  /* Selo "Em breve" (WhatsApp) */
+  --pdf-soon-bg: #2a2410;
+  --pdf-soon-line: #5a4a1a;
+  --pdf-soon-text: #f2c14e;
+  /* Ícone do arquivo PDF */
+  --pdf-file-icon: #ff8a7a;
+  /* Papel do PDF */
+  --pdf-paper: #ffffff;
+  --pdf-paper-edge: #ffffff00;
+  --pdf-paper-line: #d1d5db;
+  --pdf-paper-box: #e5e7eb;
+  --pdf-paper-soft: #f3f4f6;
+  --pdf-paper-mid: #9ca3af;
+  --pdf-paper-dark: #374151;
+  /* Quadro de assinatura */
+  --sig-paper: #f8fafc;
+  --sig-edge: #3a5372;
+  --sig-guide: #64748b;
+}
+
+:root[data-theme="light"] {
+  --ok-bg: #e6f6ee;
+  --ok-line: #9ad7b8;
+  --ok-text: #0f5c34;
+  --pdf-overlay: rgba(15, 30, 55, 0.45);
+  --pdf-selected-bg: #e5efff;
+  --pdf-selected-line: #1264ed;
+  --pdf-soon-bg: #fff4d6;
+  --pdf-soon-line: #f0cf86;
+  --pdf-soon-text: #7a4f00;
+  --pdf-file-icon: #c2410c;
+  --pdf-paper: #ffffff;
+  --pdf-paper-edge: #d5dce6;
+  --pdf-paper-line: #d1d5db;
+  --pdf-paper-box: #e5e7eb;
+  --pdf-paper-soft: #f3f4f6;
+  --pdf-paper-mid: #9ca3af;
+  --pdf-paper-dark: #374151;
+  --sig-paper: #ffffff;
+  --sig-edge: #c3ccd8;
+  --sig-guide: #64748b;
+}
+
+/*
+ * Envio do PDF pela gestão (Fase E, etapa 2): aviso no canto da tela ("toast").
+ * As cores do aviso reaproveitam --ok-* (sucesso), --danger-* (erro) e --panel; aqui fica só
+ * a sombra, que no claro precisa ser bem mais suave.
+ */
+:root {
+  --toast-shadow: rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="light"] {
+  --toast-shadow: rgba(15, 30, 55, 0.18);
+}
+
+/*
+ * Opções sim/não do PDF (Fase E, etapa 3): interruptores de Configurações › Relatório PDF.
+ * O azul do ligado é o mesmo nos dois temas (é cor de botão); o desligado e a bolinha mudam.
+ * O trilho desligado tem pelo menos 3:1 contra o fundo do cartão (--panel2), para ser visto
+ * como controle: escuro 3,3:1 (trilho) e 4,3:1 (borda); claro 3,3:1 e 4,6:1.
+ */
+:root {
+  --switch-off-bg: #5a7494;
+  --switch-off-line: #6b86a8;
+  --switch-on-bg: #1264ed;
+  --switch-thumb: #e8eef8;
+}
+
+:root[data-theme="light"] {
+  --switch-off-bg: #7a8aa0;
+  --switch-off-line: #62728a;
+  --switch-on-bg: #1264ed;
+  --switch-thumb: #ffffff;
+}

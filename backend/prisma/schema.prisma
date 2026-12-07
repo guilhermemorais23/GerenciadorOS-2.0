@@ -34,6 +34,31 @@ model Organization {
   // (ver src/modules/work-orders/work-order-number.ts) — cada empresa tem sua sequência.
   workOrderSeq Int @default(0)
 
+  // Dados que saem no cabeçalho do PDF da OS (todos opcionais).
+  document String? // CNPJ ou CPF, somente dígitos
+  phone    String?
+  email    String?
+  address  String?
+
+  // Relatório PDF da OS (Configurações › Relatório PDF). Vale para as PRÓXIMAS OS
+  // concluídas: cada PDF gerado guarda o modelo usado.
+  reportTemplate String  @default("CLASSIC") // CLASSIC | BAND | MINIMAL | COMPACT | FORM
+  brandColor     String  @default("#1264ed") // cor da empresa (#rrggbb)
+  // Chave do arquivo da logo no armazenamento (ver src/modules/storage). Nulo = sem logo.
+  logoKey        String?
+  // Texto padrão do que a garantia não cobre (aparece junto do prazo da OS).
+  warrantyTerms  String?
+
+  // O que sai no PDF (interruptores sim/não; todos ligados por padrão). Bloco desligado
+  // some do PDF e os outros se reorganizam (ver src/modules/reports/pdf/templates.ts).
+  reportShowPrices              Boolean @default(true) // valores e totais dos itens
+  reportShowPayment             Boolean @default(true) // forma e situação do pagamento
+  reportShowTechnicianSignature Boolean @default(true) // assinatura do técnico
+  reportShowPhotos              Boolean @default(true) // fotos de antes e depois
+  reportShowTechnicianNotes     Boolean @default(true) // observações do técnico
+  reportShowCustomerDocument    Boolean @default(true) // CPF/CNPJ do cliente
+  reportShowTimes               Boolean @default(true) // horário de início e fim do atendimento
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -45,6 +70,10 @@ model Organization {
   services      Service[]
   workOrders    WorkOrder[]
   notifications Notification[]
+  photos        WorkOrderPhoto[]
+  signatures    WorkOrderSignature[]
+  reports       WorkOrderReport[]
+  deliveries    ReportDelivery[]
 }
 
 model User {
@@ -71,6 +100,8 @@ model User {
   createdInvitations Invitation[]     @relation("InvitationCreator")
   notifications      Notification[]
   workOrderEvents    WorkOrderEvent[]
+  reportDeliveries   ReportDelivery[]
+  approvedQuotes     WorkOrder[]      @relation("QuoteApprover")
 
   @@index([organizationId])
 }
@@ -229,12 +260,34 @@ model WorkOrder {
   // Soma dos itens em centavos. Calculada SEMPRE no servidor (nunca vem do navegador).
   totalCents Int @default(0)
 
+  // Relatório de conclusão (PDF). Todos opcionais.
+  workPerformed     String? // serviço realizado (preenchido pelo técnico)
+  technicianNotes   String? // observações do técnico
+  paymentMethod     String? // PIX | CASH | CREDIT_CARD | DEBIT_CARD | TRANSFER | BOLETO | OTHER
+  paymentStatus     String? // PAID | PENDING
+  // Orçamento antes da execução (ver work-order-rules.ts):
+  // DRAFT = rascunho (só a gestão mexe nos itens; não agenda, não inicia, não conclui);
+  // APPROVED = aprovado (técnico não mexe nos itens; a gestão altera com motivo no histórico);
+  // NONE = OS de antes do orçamento existir (fluxo antigo, continua funcionando).
+  quoteStatus       String    @default("DRAFT") // NONE | DRAFT | APPROVED
+  quoteApprovedAt   DateTime?
+  quoteApprovedById String?
+  quoteApprovedBy   User?     @relation("QuoteApprover", fields: [quoteApprovedById], references: [id], onDelete: SetNull)
+
+  // Garantia: ligada = dias obrigatórios (1 a 3650); desligada = sem dias e sem bloco no PDF.
+  warrantyEnabled Boolean @default(false)
+  warrantyDays    Int? // prazo de garantia do serviço, em dias
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   notifications Notification[]
   items         WorkOrderItem[]
   events        WorkOrderEvent[]
+  photos        WorkOrderPhoto[]
+  signatures    WorkOrderSignature[]
+  reports       WorkOrderReport[]
+  deliveries    ReportDelivery[]
 
   @@unique([organizationId, number])
   @@index([organizationId, status])
@@ -259,9 +312,15 @@ model WorkOrderItem {
 
   kind           String // SERVICE | MATERIAL
   description    String
-  quantity       Int
+  // Quantidade em MILÉSIMOS (1,5 m de cabo = 1500). Inteiro evita erro de arredondamento
+  // de número quebrado; a API recebe e devolve a quantidade normal (1.5).
+  quantityMilli  Int
   unitPriceCents Int
-  // quantity x unitPriceCents, gravado para o histórico não depender de recálculo.
+  // Material lançado pelo técnico (plano Equipe): o preço fica para a gestão definir.
+  // Enquanto true, o valor gravado é 0 e a OS não pode ser concluída.
+  pricePending   Boolean @default(false)
+  // quantidade x valor unitário arredondado para centavos (ver itemTotal), gravado para o
+  // histórico não depender de recálculo.
   totalCents     Int
   position       Int
 
@@ -285,14 +344,133 @@ model WorkOrderEvent {
   user           User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
   userName       String
 
-  // CREATED | STATUS_CHANGED | ASSIGNED | RESCHEDULED | UPDATED
+  // CREATED | STATUS_CHANGED | ASSIGNED | RESCHEDULED | UPDATED | REOPENED |
+  // REPORT_GENERATED | REPORT_FAILED | REPORT_SENT | REPORT_SEND_FAILED | SIGNED |
+  // QUOTE_APPROVED | QUOTE_AMENDED
   type      String
   fromValue String?
   toValue   String?
+  // Texto livre do evento (ex.: motivo da reabertura).
+  note      String?
   createdAt DateTime @default(now())
 
   @@index([workOrderId, createdAt])
   @@index([organizationId])
+}
+
+// Foto de ANTES ou DEPOIS tirada pelo técnico. O arquivo fica no armazenamento (disco hoje,
+// S3/R2 depois) com nome aleatório; aqui só a chave. Já gravada redimensionada, em JPEG e
+// sem metadados (sem GPS da câmera).
+model WorkOrderPhoto {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  workOrderId    String
+  workOrder      WorkOrder    @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+
+  phase          String // BEFORE | AFTER
+  caption        String?
+  fileKey        String   @unique
+  width          Int
+  height         Int
+  sizeBytes      Int
+  // Quem enviou (nome copiado, como no histórico).
+  uploadedById   String?
+  uploadedByName String
+  createdAt      DateTime @default(now())
+
+  @@index([workOrderId, phase, createdAt])
+  @@index([organizationId])
+}
+
+// Assinatura feita na tela (dedo no celular/tablet). Uma por papel em cada OS; assinar de
+// novo substitui a anterior.
+model WorkOrderSignature {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  workOrderId    String
+  workOrder      WorkOrder    @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+
+  role            String // CUSTOMER | TECHNICIAN
+  signerName      String
+  fileKey         String   @unique
+  signedAt        DateTime @default(now())
+  // Quem estava com o aparelho (normalmente o técnico).
+  collectedById   String?
+  collectedByName String
+
+  @@unique([workOrderId, role])
+  @@index([organizationId])
+}
+
+// PDF da OS (relatório de conclusão). Gerado SÓ ao concluir; cada conclusão gera uma nova
+// versão e a anterior fica marcada como substituída. O arquivo nunca é alterado depois.
+model WorkOrderReport {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  workOrderId    String
+  workOrder      WorkOrder    @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+
+  version      Int
+  status       String // READY | FAILED
+  template     String // modelo usado nesta versão
+  // Código do QR de autenticidade (12 caracteres aleatórios, não adivinhável).
+  verifyCode   String    @unique
+  fileKey      String?   @unique
+  sha256       String?
+  sizeBytes    Int?
+  pageCount    Int?
+  // Motivo técnico curto quando a geração falhou (sem dados do cliente).
+  errorMessage String?
+  supersededAt DateTime?
+  createdAt    DateTime  @default(now())
+
+  deliveries ReportDelivery[]
+
+  @@unique([workOrderId, version])
+  @@index([organizationId])
+}
+
+// Envio do PDF da OS ao cliente (fila persistida). A rota só ENFILEIRA; quem envia é a fila
+// do processo (src/modules/reports/delivery-queue.ts), um envio por vez, com até 3 tentativas.
+// Gravar o pedido no banco garante que um envio não se perde se o servidor cair no meio.
+model ReportDelivery {
+  id             String          @id @default(cuid())
+  organizationId String
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  workOrderId    String
+  workOrder      WorkOrder       @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  // Versão do PDF que vai anexada (se ela for substituída antes do envio, o envio falha).
+  reportId       String
+  report         WorkOrderReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  channel     String // EMAIL | WHATSAPP (WhatsApp ainda não disponível)
+  destination String // e-mail do cliente, sempre em minúsculas
+  copyTo      String? // cópia para quem pediu o envio
+  message     String? // mensagem livre da empresa
+
+  status          String    @default("PENDING") // PENDING | SENDING | SENT | FAILED
+  attempts        Int       @default(0)
+  // Motivo técnico curto da última falha (sem dado pessoal), ex.: "Resend respondeu 500".
+  lastError       String?
+  // OS + versão + canal + destino + sufixo de reenvio (#1, #2...): o clique duplo não
+  // cria dois envios (ver deliveryRequestPlan).
+  idempotencyKey  String    @unique
+  // Quem pediu (nome copiado, como no histórico).
+  requestedById   String?
+  requestedBy     User?     @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+  requestedByName String
+  nextAttemptAt   DateTime?
+  sentAt          DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([status, nextAttemptAt, createdAt])
+  @@index([workOrderId, createdAt])
+  @@index([organizationId, createdAt])
+  @@index([reportId])
 }
 
 // Aviso exibido no sino do topo para UM usuário (cada pessoa tem seu próprio "lido").

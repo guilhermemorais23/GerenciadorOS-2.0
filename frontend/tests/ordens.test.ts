@@ -16,19 +16,31 @@ import {
   displayStatus,
   draftsTotal,
   draftTotal,
+  eventTone,
   formatHours,
+  itemEditRules,
+  itemsChanged,
+  quoteBadge,
+  quoteBlockedTransitions,
+  quoteDraftHint,
+  validateItemsChangeReason,
+  formatQuantity,
   formatSchedule,
   formatWeekRange,
+  isDraftPricePending,
+  itemTotalCents,
   itemsPayload,
   layoutLanes,
   localDateToDate,
   localInputToDate,
   orderListPath,
   parseQuantity,
+  pendingPriceCount,
   priorityClass,
   startOfWeek,
   touchesDay,
   validateOrderForm,
+  validateReopenReason,
   type ItemDraft,
   type OrderFormValues,
 } from "../lib/ordens";
@@ -114,11 +126,62 @@ describe("itens e total", () => {
     ...over,
   });
 
-  it("quantidade inteira de 1 a 10.000", () => {
+  it("quantidade aceita vírgula ou ponto, até 3 casas, maior que 0 e até 10.000", () => {
     expect(parseQuantity("3")).toBe(3);
+    expect(parseQuantity("1,5")).toBe(1.5);
+    expect(parseQuantity("1.5")).toBe(1.5);
+    expect(parseQuantity(" 0,25 ")).toBe(0.25);
+    expect(parseQuantity("2,125")).toBe(2.125);
+    expect(parseQuantity("0,001")).toBe(0.001);
+    expect(parseQuantity("10000")).toBe(10000);
+    expect(parseQuantity("10000,0")).toBe(10000);
+    // Recusados: zero, negativo, mais de 3 casas, acima do limite, vazio e milhar.
     expect(parseQuantity("0")).toBeNull();
-    expect(parseQuantity("1,5")).toBeNull();
+    expect(parseQuantity("0,000")).toBeNull();
+    expect(parseQuantity("-1")).toBeNull();
+    expect(parseQuantity("1,2345")).toBeNull();
+    expect(parseQuantity("10000,001")).toBeNull();
     expect(parseQuantity("10001")).toBeNull();
+    expect(parseQuantity("")).toBeNull();
+    expect(parseQuantity("1,")).toBeNull();
+    expect(parseQuantity("1.234,5")).toBeNull();
+    expect(parseQuantity("abc")).toBeNull();
+  });
+
+  it("quantidade no formato brasileiro (ida e volta)", () => {
+    expect(formatQuantity(1.5)).toBe("1,5");
+    expect(formatQuantity(2)).toBe("2");
+    expect(formatQuantity(0.25)).toBe("0,25");
+    expect(formatQuantity(2.125)).toBe("2,125");
+    expect(formatQuantity(10000)).toBe("10000");
+    expect(formatQuantity(0.1 + 0.2)).toBe("0,3");
+    expect(parseQuantity(formatQuantity(1.005))).toBe(1.005);
+  });
+
+  it("total da linha igual ao servidor: meio centavo arredonda para cima", () => {
+    expect(itemTotalCents(1.5, 333)).toBe(500); // 1,5 x R$ 3,33 = 4,995 -> R$ 5,00
+    expect(itemTotalCents(1.5, 3)).toBe(5); // 1,5 x 3 centavos = 4,5 -> 5 centavos
+    expect(itemTotalCents(2, 1050)).toBe(2100);
+    expect(itemTotalCents(0.333, 100)).toBe(33); // 33,3 -> 33
+    expect(itemTotalCents(1.1, 3)).toBe(3); // 3,3 -> 3 (sem erro de ponto flutuante)
+    expect(itemTotalCents(1, 0)).toBe(0);
+    expect(draftTotal(item({ quantity: "1,5", price: "3,33" }))).toBe(500);
+    // Total da OS = soma das linhas já arredondadas (5 + 5, não 4,5 + 4,5 = 9).
+    expect(
+      draftsTotal([
+        item({ quantity: "1,5", price: "0,03" }),
+        item({ quantity: "1.5", price: "0,03" }),
+      ]),
+    ).toBe(10);
+  });
+
+  it("preço a definir: total 0 enquanto vazio; preenchido passa a contar", () => {
+    expect(isDraftPricePending(item({ pricePending: true, price: "" }))).toBe(true);
+    expect(isDraftPricePending(item({ pricePending: true, price: "12,00" }))).toBe(false);
+    expect(isDraftPricePending(item({ price: "" }))).toBe(false);
+    expect(draftTotal(item({ pricePending: true, price: "" }))).toBe(0);
+    expect(draftTotal(item({ pricePending: true, price: "12,00" }))).toBe(2400);
+    expect(pendingPriceCount([{ pricePending: true }, { pricePending: false }])).toBe(1);
   });
 
   it("total da linha e da OS em centavos (inválido conta 0)", () => {
@@ -141,6 +204,55 @@ describe("itens e total", () => {
     });
     expect(payload[1]).toMatchObject({ serviceId: "s2", unitPriceCents: 1050 });
     expect(payload[1]).not.toHaveProperty("id");
+  });
+
+  it("payload: quantidade fracionada vai como número", () => {
+    expect(itemsPayload([item({ quantity: "1,5" })])[0]!.quantity).toBe(1.5);
+  });
+
+  it("payload da gestão: item a definir em branco vai sem preço; preenchido vai com o valor", () => {
+    const payload = itemsPayload([
+      item({ id: "p1", pricePending: true, price: "" }),
+      item({ id: "p2", pricePending: true, price: "8,90" }),
+    ]);
+    expect(payload[0]).not.toHaveProperty("unitPriceCents");
+    expect(payload[1]).toMatchObject({ id: "p2", unitPriceCents: 890 });
+  });
+
+  it("compara os itens da tela com os gravados (iguais não pedem motivo)", () => {
+    const saved = [
+      {
+        id: "i1",
+        kind: "SERVICE" as const,
+        description: "Preventiva",
+        quantity: 1.5,
+        unitPriceCents: 1050,
+        pricePending: false,
+      },
+      {
+        id: "i2",
+        kind: "MATERIAL" as const,
+        description: "Cabo",
+        quantity: 2,
+        unitPriceCents: 0,
+        pricePending: true,
+      },
+    ];
+    const same = [
+      item({ id: "i1", kind: "SERVICE", description: " Preventiva ", quantity: "1.5" }),
+      item({ id: "i2", description: "Cabo", quantity: "2", price: "", pricePending: true }),
+    ];
+    expect(itemsChanged(same, saved)).toBe(false);
+    // Quantidade, preço, descrição, ordem, item novo ou removido: mudou.
+    expect(itemsChanged([{ ...same[0]!, quantity: "2" }, same[1]!], saved)).toBe(true);
+    expect(itemsChanged([{ ...same[0]!, price: "10,51" }, same[1]!], saved)).toBe(true);
+    expect(itemsChanged([{ ...same[0]!, description: "Outra" }, same[1]!], saved)).toBe(true);
+    expect(itemsChanged([same[1]!, same[0]!], saved)).toBe(true);
+    expect(itemsChanged([same[0]!], saved)).toBe(true);
+    expect(itemsChanged([...same, item()], saved)).toBe(true);
+    // Preço a definir preenchido pela gestão: mudou.
+    expect(itemsChanged([same[0]!, { ...same[1]!, price: "3,00" }], saved)).toBe(true);
+    expect(itemsChanged([], [])).toBe(false);
   });
 });
 
@@ -185,6 +297,52 @@ describe("validação do formulário de OS", () => {
 
   it("fim sem início é recusado", () => {
     expect(validateOrderForm({ ...base, end: "2026-12-06T13:00" }).scheduledStart).toBeTruthy();
+  });
+
+  // Linha de material com quantidade fracionada e valor vazio (para as regras de preço).
+  const material = (over: Partial<ItemDraft> = {}): ItemDraft => ({
+    key: "m",
+    kind: "MATERIAL",
+    serviceId: null,
+    description: "Cabo",
+    quantity: "1,5",
+    price: "",
+    ...over,
+  });
+
+  it("gestão: valor vazio é erro; item a definir pode ficar em branco", () => {
+    expect(validateOrderForm({ ...base, items: [material()] })).toHaveProperty(
+      "items.0.unitPriceCents",
+    );
+    expect(validateOrderForm({ ...base, items: [material({ pricePending: true })] })).toEqual({});
+  });
+
+  it("técnico (itens travados): os itens nem são validados (não vão na requisição)", () => {
+    expect(
+      validateOrderForm(
+        { ...base, items: [material({ quantity: "1,2345", description: "" })] },
+        { itemsLocked: true },
+      ),
+    ).toEqual({});
+  });
+
+  it("orçamento em rascunho: não deixa marcar data", () => {
+    expect(
+      validateOrderForm({ ...base, start: "2026-12-06T14:00" }, { scheduleBlocked: true })
+        .scheduledStart,
+    ).toMatch(/Aprove o orçamento/);
+    expect(validateOrderForm(base, { scheduleBlocked: true })).toEqual({});
+    expect(validateOrderForm({ ...base, start: "2026-12-06T14:00" })).toEqual({});
+  });
+});
+
+describe("reabertura", () => {
+  it("motivo obrigatório entre 3 e 500 caracteres (sem contar espaços das pontas)", () => {
+    expect(validateReopenReason("")).toBeTruthy();
+    expect(validateReopenReason("  ab  ")).toBeTruthy();
+    expect(validateReopenReason("abc")).toBeNull();
+    expect(validateReopenReason("x".repeat(500))).toBeNull();
+    expect(validateReopenReason("x".repeat(501))).toBeTruthy();
   });
 });
 
@@ -238,6 +396,176 @@ describe("histórico", () => {
     expect(describeEvent({ type: "CREATED", fromValue: null, toValue: "SCHEDULED" }).detail).toBe(
       "Status inicial: Agendada",
     );
+    expect(
+      describeEvent({
+        type: "REOPENED",
+        fromValue: "COMPLETED",
+        toValue: "IN_PROGRESS",
+        note: " Cliente pediu retorno ",
+      }),
+    ).toEqual({ title: "Reaberta", detail: "Motivo: Cliente pediu retorno" });
+    expect(
+      describeEvent({ type: "REOPENED", fromValue: "COMPLETED", toValue: "IN_PROGRESS" }).detail,
+    ).toBe("Concluída → Em andamento");
+  });
+
+  it("descreve os eventos do PDF e da assinatura", () => {
+    expect(describeEvent({ type: "REPORT_GENERATED", fromValue: null, toValue: "v2" })).toEqual({
+      title: "PDF gerado",
+      detail: "Versão 2",
+    });
+    expect(describeEvent({ type: "REPORT_FAILED", fromValue: null, toValue: "v1" })).toEqual({
+      title: "Falha ao gerar o PDF",
+      detail: "Versão 1 · use “Gerar de novo” no bloco Relatório PDF",
+    });
+    expect(
+      describeEvent({
+        type: "REPORT_SENT",
+        fromValue: "EMAIL",
+        toValue: "mariana@exemplo.com",
+        note: "cópia para ana@empresa.com",
+      }),
+    ).toEqual({
+      title: "Relatório enviado ao cliente",
+      detail: "Por e-mail para mariana@exemplo.com (cópia para ana@empresa.com)",
+    });
+    expect(
+      describeEvent({ type: "REPORT_SENT", fromValue: "EMAIL", toValue: "a@b.com", note: null })
+        .detail,
+    ).toBe("Por e-mail para a@b.com");
+    expect(
+      describeEvent({ type: "SIGNED", fromValue: null, toValue: "Cliente", note: "Mariana" }),
+    ).toEqual({ title: "Assinatura do cliente", detail: "Assinado por Mariana" });
+    expect(describeEvent({ type: "SIGNED", fromValue: null, toValue: "Técnico" })).toEqual({
+      title: "Assinatura do técnico",
+      detail: "Assinatura coletada",
+    });
+    expect(describeEvent({ type: "REPORT_GENERATED", fromValue: null, toValue: null }).detail).toBe(
+      "Nova versão",
+    );
+  });
+
+  it("descreve a falha de envio e os eventos do orçamento", () => {
+    expect(
+      describeEvent({
+        type: "REPORT_SEND_FAILED",
+        fromValue: "EMAIL",
+        toValue: "mariana@exemplo.com",
+        note: "Resend respondeu 500",
+      }),
+    ).toEqual({
+      title: "Falha no envio do relatório",
+      detail: "Por e-mail para mariana@exemplo.com · Motivo: Resend respondeu 500",
+    });
+    expect(
+      describeEvent({ type: "QUOTE_APPROVED", fromValue: null, toValue: "R$ 250,00" }),
+    ).toEqual({ title: "Orçamento aprovado", detail: "Total aprovado: R$ 250,00" });
+    expect(
+      describeEvent({
+        type: "QUOTE_AMENDED",
+        fromValue: "R$ 250,00",
+        toValue: "R$ 310,00",
+        note: " Cliente pediu mais uma peça ",
+      }),
+    ).toEqual({
+      title: "Orçamento alterado (aditivo)",
+      detail: "R$ 250,00 → R$ 310,00 · Motivo: Cliente pediu mais uma peça",
+    });
+    expect(describeEvent({ type: "QUOTE_AMENDED", fromValue: null, toValue: null }).detail).toBe(
+      "Itens alterados",
+    );
+  });
+
+  it("destaca falhas, aditivos e aprovações na linha do tempo", () => {
+    expect(eventTone("REPORT_SEND_FAILED")).toBe("danger");
+    expect(eventTone("REPORT_FAILED")).toBe("danger");
+    expect(eventTone("QUOTE_AMENDED")).toBe("warn");
+    expect(eventTone("QUOTE_APPROVED")).toBe("ok");
+    expect(eventTone("REPORT_SENT")).toBe("ok");
+    expect(eventTone("UPDATED")).toBe("done");
+  });
+});
+
+describe("itens: só a gestão mexe", () => {
+  it("gestão pode tudo", () => {
+    const all = { canAdd: true, canRemove: true, canEdit: true };
+    expect(itemEditRules()).toEqual(all);
+    expect(itemEditRules({ itemsLocked: false })).toEqual(all);
+  });
+
+  it("técnico: só leitura em qualquer OS (sem adicionar, remover ou editar)", () => {
+    expect(itemEditRules({ itemsLocked: true })).toEqual({
+      canAdd: false,
+      canRemove: false,
+      canEdit: false,
+    });
+  });
+});
+
+describe("orçamento antes da execução", () => {
+  const order = (over: Partial<Parameters<typeof quoteBlockedTransitions>[0]> = {}) => ({
+    status: "OPEN" as const,
+    quoteStatus: "DRAFT" as const,
+    scheduledStart: null,
+    permissions: { canEdit: true, transitions: ["CANCELED" as const] },
+    ...over,
+  });
+
+  it("mostra o selo do orçamento", () => {
+    expect(
+      quoteBadge({ quoteStatus: "DRAFT", quoteApprovedAt: null, quoteApprovedBy: null }),
+    ).toEqual({ label: "Orçamento (rascunho)", tone: "amber" });
+    const at = new Date(2026, 11, 7, 10, 30).toISOString();
+    expect(
+      quoteBadge({ quoteStatus: "APPROVED", quoteApprovedAt: at, quoteApprovedBy: "Ana" }),
+    ).toEqual({ label: "Orçamento aprovado em 07/12 por Ana", tone: "green" });
+    expect(
+      quoteBadge({ quoteStatus: "APPROVED", quoteApprovedAt: null, quoteApprovedBy: null })?.label,
+    ).toBe("Orçamento aprovado");
+    expect(
+      quoteBadge({ quoteStatus: "NONE", quoteApprovedAt: null, quoteApprovedBy: null }),
+    ).toBeNull();
+  });
+
+  it("rascunho: iniciar aparece travado (gestão e técnico)", () => {
+    expect(quoteBlockedTransitions(order(), { isTechnician: false })).toEqual(["IN_PROGRESS"]);
+    expect(quoteBlockedTransitions(order(), { isTechnician: true })).toEqual(["IN_PROGRESS"]);
+    // Em andamento (reaberta) em rascunho: pausar e concluir também esperam.
+    expect(
+      quoteBlockedTransitions(order({ status: "IN_PROGRESS" }), { isTechnician: false }),
+    ).toEqual(["WAITING", "COMPLETED"]);
+  });
+
+  it("nada travado fora do rascunho, sem poder editar ou se o servidor já liberou", () => {
+    expect(
+      quoteBlockedTransitions(order({ quoteStatus: "APPROVED" }), { isTechnician: false }),
+    ).toEqual([]);
+    expect(
+      quoteBlockedTransitions(order({ quoteStatus: "NONE" }), { isTechnician: false }),
+    ).toEqual([]);
+    expect(
+      quoteBlockedTransitions(order({ permissions: { canEdit: false, transitions: [] } }), {
+        isTechnician: false,
+      }),
+    ).toEqual([]);
+    expect(
+      quoteBlockedTransitions(
+        order({ permissions: { canEdit: true, transitions: ["IN_PROGRESS", "CANCELED"] } }),
+        { isTechnician: false },
+      ),
+    ).toEqual([]);
+  });
+
+  it("explica o rascunho para a gestão e para o técnico", () => {
+    expect(quoteDraftHint(false)).toMatch(/aprove o orçamento/);
+    expect(quoteDraftHint(true)).toMatch(/Espere a gestão aprovar/);
+  });
+
+  it("motivo do aditivo: obrigatório, de 3 a 500 letras", () => {
+    expect(validateItemsChangeReason("")).toMatch(/Informe o motivo/);
+    expect(validateItemsChangeReason("  ab ")).toMatch(/3 letras/);
+    expect(validateItemsChangeReason("x".repeat(501))).toMatch(/500/);
+    expect(validateItemsChangeReason(" Cliente pediu mais uma peça ")).toBeNull();
   });
 });
 

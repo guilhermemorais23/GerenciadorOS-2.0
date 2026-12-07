@@ -2,6 +2,8 @@ import { z } from "zod";
 import { WORK_ORDER_PRIORITIES, WORK_ORDER_STATUSES } from "../../shared/constants.js";
 import { paginationQuerySchema } from "../../shared/pagination.js";
 import { optionalText } from "../../shared/registry.js";
+import { PAYMENT_METHODS, PAYMENT_STATUSES } from "../reports/report-data.js";
+import { toQuantityMilli } from "./work-order-rules.js";
 
 /** Limites da OS (repetidos no frontend em lib/ordens.ts para avisar antes de enviar). */
 export const WORK_ORDER_LIMITS = {
@@ -10,7 +12,11 @@ export const WORK_ORDER_LIMITS = {
   address: 300,
   itemDescription: 200,
   maxItems: 50,
+  minQuantity: 0.001,
   maxQuantity: 10_000,
+  reopenReason: 500,
+  itemsChangeReason: 500,
+  maxWarrantyDays: 3650,
   maxUnitPriceCents: 100_000_000, // R$ 1.000.000,00 por unidade
   maxScheduleMinutes: 7 * 24 * 60, // um agendamento dura no máximo 7 dias
   maxAgendaDays: 42, // a agenda busca no máximo 6 semanas (visão de mês)
@@ -45,11 +51,13 @@ export const workOrderItemSchema = z.object({
   kind: z.enum(ITEM_KINDS, { error: "Tipo de item inválido." }),
   serviceId: optionalRef,
   description: optionalText(WORK_ORDER_LIMITS.itemDescription),
+  // Quantidade pode ser fracionada (1.5 m de cabo), com até 3 casas decimais. O servidor
+  // guarda em milésimos inteiros (ver toQuantityMilli).
   quantity: z
     .number({ error: "Informe a quantidade." })
-    .int("A quantidade precisa ser um número inteiro.")
-    .min(1, "A quantidade mínima é 1.")
-    .max(WORK_ORDER_LIMITS.maxQuantity, "Quantidade muito alta."),
+    .min(WORK_ORDER_LIMITS.minQuantity, "A quantidade precisa ser maior que zero.")
+    .max(WORK_ORDER_LIMITS.maxQuantity, "Quantidade muito alta.")
+    .refine((q) => toQuantityMilli(q) !== null, "Use no máximo 3 casas decimais."),
   unitPriceCents: z
     .number({ error: "Informe o valor." })
     .int("Valor inválido.")
@@ -107,11 +115,24 @@ function checkSchedule(
   }
 }
 
+/** Motivo de mudar os itens de um orçamento já aprovado (fica no histórico). */
+const itemsChangeReason = z
+  .string({ error: "Explique o motivo da mudança nos itens." })
+  .trim()
+  .min(3, "Explique o motivo em pelo menos 3 letras.")
+  .max(
+    WORK_ORDER_LIMITS.itemsChangeReason,
+    `Use no máximo ${WORK_ORDER_LIMITS.itemsChangeReason} caracteres.`,
+  );
+
 export const createWorkOrderSchema = z
   .object({
     ...workOrderFields,
     priority: workOrderFields.priority.default("MEDIUM"),
     items: items.default([]),
+    // A gestão pode criar já com o orçamento aprovado (serviço de preço conhecido). Sem
+    // isso, a OS nasce com o orçamento em rascunho e não pode ser agendada.
+    approveQuote: z.boolean({ error: "Use verdadeiro ou falso." }).default(false),
   })
   .superRefine(checkSchedule);
 export type CreateWorkOrderInput = z.infer<typeof createWorkOrderSchema>;
@@ -127,8 +148,33 @@ export const updateWorkOrderSchema = z
     technicianId: optionalRef,
     scheduledStart: optionalIsoDate,
     scheduledEnd: optionalIsoDate,
-    // Lista COMPLETA de itens: o que não vier é removido.
+    // Lista COMPLETA de itens: o que não vier é removido. Só a gestão.
     items: items.optional(),
+    // Obrigatório quando os itens de um orçamento APROVADO mudam (aditivo).
+    itemsChangeReason: itemsChangeReason.optional(),
+    // Relatório de conclusão (PDF): todos opcionais; null apaga.
+    workPerformed: optionalText(WORK_ORDER_LIMITS.description),
+    technicianNotes: optionalText(WORK_ORDER_LIMITS.description),
+    paymentMethod: z
+      .union([z.enum(PAYMENT_METHODS, { error: "Forma de pagamento inválida." }), z.null()])
+      .optional(),
+    paymentStatus: z
+      .union([z.enum(PAYMENT_STATUSES, { error: "Situação do pagamento inválida." }), z.null()])
+      .optional(),
+    // Garantia (só a gestão): ligada exige os dias (1 a 3650); desligada apaga os dias.
+    // Sem warrantyEnabled, mandar dias liga a garantia e mandar null desliga (compatível
+    // com a tela antiga). A regra completa fica no service (warrantyChange).
+    warrantyEnabled: z.boolean({ error: "Use verdadeiro ou falso." }).optional(),
+    warrantyDays: z
+      .union([
+        z
+          .number()
+          .int("Informe dias inteiros.")
+          .min(1, "A garantia precisa de pelo menos 1 dia.")
+          .max(WORK_ORDER_LIMITS.maxWarrantyDays, "Garantia de no máximo 10 anos."),
+        z.null(),
+      ])
+      .optional(),
   })
   .superRefine(checkSchedule)
   .refine((value) => Object.keys(value).length > 0, "Nada para alterar.");
@@ -136,6 +182,18 @@ export type UpdateWorkOrderInput = z.infer<typeof updateWorkOrderSchema>;
 
 export const changeStatusSchema = z.object({
   status: z.enum(WORK_ORDER_STATUSES, { error: "Status inválido." }),
+});
+
+/** Reabrir OS concluída: o motivo é obrigatório e fica no histórico. */
+export const reopenSchema = z.object({
+  reason: z
+    .string({ error: "Informe o motivo da reabertura." })
+    .trim()
+    .min(3, "Explique o motivo em pelo menos 3 letras.")
+    .max(
+      WORK_ORDER_LIMITS.reopenReason,
+      `Use no máximo ${WORK_ORDER_LIMITS.reopenReason} caracteres.`,
+    ),
 });
 
 /** Lista: busca + filtros. O período vale para a data marcada (ou a de abertura, sem agenda). */

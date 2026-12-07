@@ -4574,6 +4574,12 @@ button:disabled {
   flex-direction: column;
   gap: 18px;
 }
+/* A Nova OS e o Editar OS usam .cad-form junto com .new-os-layout: ali o formulário é o
+   grid de duas colunas (dados + resumo), e não a coluna do .cad-form. Em 760 px ou menos
+   o grid vira uma coluna só pela regra de .new-os-layout no @media. */
+.cad-form.new-os-layout {
+  display: grid;
+}
 .cad-form .form-input {
   min-height: 44px;
   font-size: 14px;
@@ -4720,6 +4726,10 @@ button:disabled {
 .btn-danger {
   min-height: 44px;
   padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   border: 1px solid var(--danger-line);
   border-radius: 9px;
   background: transparent;
@@ -4981,9 +4991,8 @@ a.detail-action {
   align-items: end;
   gap: 8px;
 }
-.os-item-row > .cad-tag {
+.os-item-row > .os-item-tags {
   align-self: center;
-  margin: 0;
 }
 .os-item-row label {
   display: flex;
@@ -5016,15 +5025,18 @@ a.detail-action {
     border: 1px solid var(--line);
     border-radius: 10px;
   }
-  .os-item-row > .cad-tag,
+  .os-item-row > .os-item-tags,
   .os-item-desc {
     grid-column: 1 / -1;
   }
   .os-item-total {
     text-align: left;
   }
-  .os-item-row .icon-btn {
+  /* Celular: lixeira com área de toque de 44 px. */
+  .os-item-row .icon-btn.os-item-remove {
     justify-self: end;
+    width: 44px;
+    height: 44px;
   }
   .os-items-sum {
     margin-left: 0;
@@ -5034,6 +5046,99 @@ a.detail-action {
     margin-left: 0;
     width: 100%;
   }
+  /* Celular: botões de status e das confirmações com 44 px de altura e largura cheia. */
+  .os-status-actions .btn-secondary,
+  .os-status-actions .btn-danger,
+  .os-confirm .cad-confirm .btn-primary,
+  .os-confirm .cad-confirm .btn-secondary,
+  .os-confirm .cad-confirm .btn-danger {
+    min-height: 44px;
+    flex: 1 1 140px;
+    justify-content: center;
+  }
+  /* Celular: ações do topo da OS (Lista, Editar, Reabrir, Concluir) com 44 px. */
+  .os-page .heading-actions {
+    flex-wrap: wrap;
+  }
+  .os-page .heading-actions .btn-primary,
+  .os-page .heading-actions .btn-secondary {
+    min-height: 44px;
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+/* Regras da OS (Fase E): selo de preço a definir e reabertura. Reaproveita as cores dos
+   avisos amarelos (--warn-*), que já têm o par escuro/claro. */
+.os-item-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  align-self: center;
+}
+.os-item-tags .cad-tag {
+  margin: 0;
+}
+.os-price-pending {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--warn-line);
+  border-radius: 999px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.os-item-tags .os-price-pending {
+  margin-left: 0;
+}
+/* Valor só para leitura (técnico): mesmo tamanho do campo, sem ser editável. */
+.os-price-locked {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  font-size: 13px;
+  color: var(--text);
+}
+.os-price-locked.pending {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-size: 12px;
+  line-height: 1.3;
+}
+.os-price-pending-note {
+  font-size: 11px;
+  color: var(--warn-text);
+}
+.os-confirm-warning {
+  margin: 8px 0 0;
+  color: var(--warn-text);
+  font-weight: 600;
+}
+.os-confirm-warning svg {
+  vertical-align: -2px;
+}
+.os-reopen-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: 12px;
+}
+.os-reopen-field .form-textarea {
+  min-height: 90px;
+  width: 100%;
+}
+.os-reopen .cad-confirm .btn-primary,
+.os-reopen .cad-confirm .btn-secondary {
+  min-height: 44px;
 }
 /* Sino: azul = informação (ex.: OS atribuída a você). */
 .notification-item.info {
@@ -5155,5 +5260,1690 @@ a.metric-card:hover {
 @media (max-width: 760px) {
   .detail-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ==========================================================================
+   PDF da OS (Fase E, parte B): relatório de conclusão, fotos, assinaturas, bloco do PDF,
+   janela de envio, Configurações › Relatório PDF e verificação pública (/v/CODIGO).
+   Cores sempre pelas variáveis de tema-cores.css (par escuro/claro). Mobile primeiro:
+   tudo usável em 390 px e alvos de toque com pelo menos 44 px.
+   ========================================================================== */
+.detail-panel-title h2 svg {
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+/* Botões das áreas novas: altura de toque confortável. */
+:is(
+    .pdf-form,
+    .pdf-photo-phases,
+    .sig-blocks,
+    .pdf-file-card,
+    .pdf-versions,
+    .pdf-missing,
+    .pdf-dialog,
+    .pdf-settings,
+    .verify-card
+  )
+  :is(.btn-primary, .btn-secondary, .btn-danger) {
+  min-height: 44px;
+  height: auto;
+  font-size: 13px;
+  justify-content: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+:is(.pdf-form, .pdf-dialog, .pdf-settings, .sig-form, .pdf-staged) .form-input {
+  min-height: 44px;
+  font-size: 14px;
+}
+:is(.pdf-form, .pdf-dialog, .pdf-settings) .form-textarea {
+  min-height: 96px;
+}
+/* Rótulo que abre o seletor de arquivo (input escondido dentro). */
+label.btn-primary,
+label.btn-secondary {
+  cursor: pointer;
+}
+label.btn-primary:focus-within,
+label.btn-secondary:focus-within {
+  outline: 2px solid var(--pdf-selected-line);
+  outline-offset: 2px;
+}
+.is-busy {
+  opacity: 0.6;
+  pointer-events: none;
+}
+.pdf-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.pdf-muted-line {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.pdf-muted-line b {
+  color: var(--text);
+}
+.pdf-saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ok-text);
+}
+
+/* ---- Relatório de conclusão ---- */
+.pdf-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.pdf-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+  color: var(--cad-label);
+}
+.pdf-field > span,
+.pdf-field > label,
+.pdf-field > legend {
+  font-size: 13px;
+  color: var(--cad-label);
+  padding: 0;
+}
+.pdf-form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.pdf-field-wide {
+  grid-column: 1 / -1;
+}
+.pdf-choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pdf-choice-row label,
+.pdf-shortcuts button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel2);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+.pdf-choice-row label {
+  position: relative;
+}
+.pdf-choice-row input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.pdf-choice-row label:focus-within {
+  outline: 2px solid var(--pdf-selected-line);
+  outline-offset: 2px;
+}
+.pdf-choice-row label.selected,
+.pdf-shortcuts button.selected {
+  border-color: var(--pdf-selected-line);
+  background: var(--pdf-selected-bg);
+  font-weight: 600;
+}
+.pdf-warranty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.pdf-warranty-input {
+  width: 130px;
+  flex: 0 0 auto;
+}
+.pdf-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pdf-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+.pdf-readonly {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+}
+.pdf-readonly dt {
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.pdf-readonly dd {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pdf-readonly-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+}
+
+/* ---- Fotos ---- */
+.pdf-photo-phases {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 18px;
+}
+.pdf-photo-phase {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.pdf-photo-phase header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.pdf-photo-phase h3,
+.sig-block h3,
+.pdf-versions h3,
+.pdf-company h3 {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+.pdf-counter {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.pdf-counter.full {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.pdf-photo-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.pdf-photo {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.pdf-photo a {
+  display: block;
+}
+.pdf-photo img,
+.pdf-photo-placeholder {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel2);
+}
+.pdf-photo-placeholder {
+  display: grid;
+  place-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.pdf-photo-caption {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.pdf-photo-delete {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 1px solid var(--danger-line);
+  background: var(--danger-bg);
+  color: var(--danger-btn);
+  cursor: pointer;
+}
+.pdf-photo-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text);
+}
+.pdf-photo-confirm span {
+  flex-basis: 100%;
+  font-weight: 600;
+}
+.pdf-photo-confirm button {
+  flex: 1;
+  padding: 0 8px;
+}
+.pdf-staged {
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--panel2);
+}
+.pdf-staged img {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 8px;
+  flex: 0 0 auto;
+}
+.pdf-staged > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--cad-label);
+}
+.pdf-staged-actions,
+.pdf-photo-add,
+.sig-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.pdf-staged-actions > *,
+.pdf-photo-add > * {
+  flex: 1 1 140px;
+}
+.sig-actions > span {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* ---- Assinaturas ---- */
+.sig-blocks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 18px;
+}
+.sig-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.sig-image {
+  display: grid;
+  place-items: center;
+  height: 140px;
+  padding: 8px;
+  border: 1px solid var(--sig-edge);
+  border-radius: 10px;
+  background: var(--sig-paper);
+  color: var(--pdf-paper-dark);
+  font-size: 12px;
+}
+.sig-image img {
+  max-width: 100%;
+  max-height: 120px;
+  object-fit: contain;
+}
+.sig-meta {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.sig-meta b {
+  color: var(--text);
+}
+.sig-start {
+  align-self: flex-start;
+}
+.sig-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sig-pad {
+  position: relative;
+}
+.sig-pad canvas {
+  display: block;
+  width: 100%;
+  height: 190px;
+  border: 1px dashed var(--sig-edge);
+  border-radius: 10px;
+  background: var(--sig-paper);
+  /* Arrastar o dedo desenha em vez de rolar a página. */
+  touch-action: none;
+  cursor: crosshair;
+}
+.sig-pad-guide {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 30px;
+  padding-top: 4px;
+  border-top: 1px solid var(--sig-guide);
+  font-size: 11px;
+  color: var(--sig-guide);
+  pointer-events: none;
+}
+.sig-pad-clear {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--pdf-paper-line);
+  border-radius: 9px;
+  background: var(--pdf-paper);
+  color: var(--pdf-paper-dark);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ---- Bloco Relatório PDF e cartão do arquivo ---- */
+.pdf-file-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel2);
+}
+.pdf-file-icon {
+  color: var(--pdf-file-icon);
+  flex: 0 0 auto;
+}
+.pdf-file-text {
+  flex: 1 1 180px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.pdf-file-text b {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.pdf-file-text small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.pdf-file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pdf-verify-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.pdf-verify-line a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--blue2);
+  font-weight: 600;
+}
+:is(.pdf-verify-line, .verify-card) code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+.pdf-versions {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.pdf-versions ul {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pdf-versions li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pdf-versions li > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+  min-width: 0;
+}
+.pdf-versions small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.pdf-version-actions {
+  display: flex;
+  gap: 8px;
+}
+.pdf-tag-superseded {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+.pdf-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.pdf-missing p {
+  margin: 0;
+}
+.pdf-missing svg {
+  vertical-align: -2px;
+}
+
+/* ---- Janela de envio ---- */
+.pdf-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  padding: 16px;
+  overflow-y: auto;
+  background: var(--pdf-overlay);
+}
+.pdf-dialog {
+  margin: auto;
+  width: min(600px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 26px 28px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 24px 60px var(--sombra-00000088);
+  outline: none;
+}
+.pdf-dialog-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+.pdf-dialog-head h2 {
+  margin: 6px 0 0;
+  font-size: 22px;
+}
+.pdf-dialog-head p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.pdf-done-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ok-text);
+}
+.pdf-dialog-close {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.pdf-send-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.pdf-channels {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pdf-channels legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--cad-label);
+}
+.pdf-channels > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.pdf-channel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+}
+.pdf-channel.selected {
+  border: 2px solid var(--pdf-selected-line);
+  background: var(--pdf-selected-bg);
+}
+.pdf-channel:disabled {
+  border-style: dashed;
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.pdf-soon {
+  margin-left: auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--pdf-soon-line);
+  background: var(--pdf-soon-bg);
+  color: var(--pdf-soon-text);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.pdf-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 13px;
+  color: var(--cad-label);
+  cursor: pointer;
+}
+.pdf-check input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--pdf-selected-line);
+}
+.pdf-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.pdf-sent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--ok-line);
+  border-radius: 12px;
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+.pdf-sent > div {
+  flex: 1 1 220px;
+}
+.pdf-sent p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* ---- Configurações › Relatório PDF ---- */
+.settings-nav button {
+  min-height: 44px;
+}
+.pdf-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.pdf-settings .settings-section-head,
+.pdf-settings .settings-info {
+  margin: 0;
+}
+.pdf-templates,
+.pdf-colors,
+.pdf-logo {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.pdf-templates legend,
+.pdf-colors legend,
+.pdf-logo legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--cad-label);
+}
+.pdf-template-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 14px;
+}
+.pdf-template {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+.pdf-template.selected {
+  border-color: var(--pdf-selected-line);
+  box-shadow: 0 0 0 1px var(--pdf-selected-line);
+  background: var(--pdf-selected-bg);
+}
+.pdf-template:focus-within {
+  outline: 2px solid var(--pdf-selected-line);
+  outline-offset: 2px;
+}
+.pdf-template b {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 14px;
+}
+.pdf-template b svg {
+  color: var(--pdf-selected-line);
+}
+.pdf-template small {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+/* Miniatura do modelo (papel branco; --cor = cor da empresa). */
+.pdf-thumb {
+  height: 150px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+  border-radius: 6px;
+  border: 1px solid var(--pdf-paper-edge);
+  background: var(--pdf-paper);
+}
+.pdf-thumb i {
+  display: block;
+  flex: 0 0 auto;
+  border-radius: 2px;
+}
+.pdf-thumb .row {
+  display: flex;
+  gap: 5px;
+}
+.pdf-thumb .row.between {
+  justify-content: space-between;
+}
+.pdf-thumb .line {
+  height: 5px;
+  background: var(--pdf-paper-line);
+}
+.pdf-thumb .line.short {
+  width: 75%;
+}
+.pdf-thumb .bar {
+  height: 4px;
+  background: var(--cor);
+}
+.pdf-thumb .logo {
+  width: 22px;
+  height: 22px;
+  border: 1px dashed var(--cor);
+  border-radius: 4px;
+}
+.pdf-thumb .title {
+  width: 40px;
+  height: 10px;
+  background: var(--pdf-paper-dark);
+}
+.pdf-thumb .box {
+  height: 28px;
+  border: 1px solid var(--pdf-paper-box);
+  border-radius: 3px;
+}
+.pdf-thumb .row .box {
+  flex: 1;
+}
+.pdf-thumb .total {
+  align-self: flex-end;
+  width: 50px;
+  height: 10px;
+  background: var(--cor);
+}
+.pdf-thumb-band {
+  padding: 0;
+}
+.pdf-thumb .band {
+  height: 50px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 4px;
+  background: var(--cor);
+}
+.pdf-thumb .logo.white {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--pdf-paper);
+}
+.pdf-thumb .title.white {
+  width: 60px;
+  height: 9px;
+  background: var(--pdf-paper);
+}
+.pdf-thumb .body {
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pdf-thumb .chip {
+  flex: 1;
+  height: 22px;
+  background: var(--pdf-paper-soft);
+}
+.pdf-thumb .strip {
+  height: 8px;
+  background: var(--cor);
+}
+.pdf-thumb-minimal {
+  padding: 14px;
+  gap: 8px;
+}
+.pdf-thumb .logo.dashed {
+  width: 30px;
+  height: 12px;
+  border: 1px dashed var(--pdf-paper-mid);
+  border-radius: 2px;
+}
+.pdf-thumb .dot {
+  width: 6px;
+  height: 6px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: var(--cor);
+}
+.pdf-thumb .gray {
+  background: var(--pdf-paper-mid);
+}
+.pdf-thumb .title.gray {
+  width: 70px;
+  height: 12px;
+}
+.pdf-thumb .rule {
+  height: 1px;
+  background: var(--pdf-paper-line);
+}
+.pdf-thumb .total.gray {
+  width: 44px;
+}
+.pdf-thumb-compact {
+  gap: 5px;
+}
+.pdf-thumb .head-rule {
+  height: 14px;
+  border-bottom: 2px solid var(--cor);
+  border-radius: 0;
+}
+.pdf-thumb .photo {
+  flex: 1;
+  height: 20px;
+  background: var(--pdf-paper-box);
+}
+.pdf-thumb .row .box.wide {
+  flex: 2;
+  height: 24px;
+}
+.pdf-thumb .row .box.soft {
+  height: 24px;
+  border-color: var(--cor);
+  background: color-mix(in srgb, var(--cor) 8%, transparent);
+}
+.pdf-thumb-form {
+  gap: 4px;
+}
+.pdf-thumb .cell {
+  height: 22px;
+  border: 1px solid var(--pdf-paper-dark);
+  border-radius: 0;
+}
+.pdf-thumb .cell.tall {
+  height: 32px;
+}
+.pdf-thumb .sep {
+  height: 6px;
+  border-radius: 0;
+  background: var(--cor);
+}
+.pdf-brand-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px 32px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel2);
+}
+.pdf-color-row,
+.pdf-logo-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.pdf-colors small,
+.pdf-logo small {
+  display: block;
+  margin-top: 8px;
+}
+.pdf-swatch {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+.pdf-swatch.selected,
+.pdf-swatch-other.selected {
+  outline: 3px solid var(--pdf-selected-line);
+  outline-offset: 2px;
+}
+.pdf-swatch-other {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+.pdf-swatch-other:focus-within {
+  outline: 2px solid var(--pdf-selected-line);
+  outline-offset: 2px;
+}
+.pdf-swatch-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+}
+.pdf-logo-preview {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  border: 1px dashed var(--sig-edge);
+  border-radius: 10px;
+  background: var(--pdf-paper);
+  color: var(--pdf-paper-mid);
+  font-size: 10px;
+  font-weight: 700;
+}
+.pdf-logo-preview img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.pdf-inline-confirm {
+  display: inline-flex;
+  gap: 8px;
+}
+.pdf-company {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pdf-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* ---- Página pública de verificação (/v/CODIGO) ---- */
+.verify-page {
+  min-height: 100dvh;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 32px 16px;
+  background: var(--bg);
+  color: var(--text);
+}
+.verify-card {
+  width: min(640px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+}
+.verify-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.verify-card h1 {
+  margin: 0;
+  font-size: 22px;
+}
+.verify-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel2);
+}
+.verify-status > svg {
+  flex: 0 0 auto;
+}
+.verify-status b {
+  font-size: 16px;
+}
+.verify-status p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.verify-status .btn-secondary {
+  margin-top: 10px;
+}
+.verify-status.ok {
+  border-color: var(--ok-line);
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+.verify-status.warn {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.verify-status.bad {
+  border-color: var(--danger-line);
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.verify-status.small b {
+  font-size: 14px;
+}
+.verify-data {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px 18px;
+  margin: 0;
+}
+.verify-data .wide {
+  grid-column: 1 / -1;
+}
+.verify-data dt {
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.verify-data dd {
+  margin: 4px 0 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.verify-card .verify-hash {
+  display: block;
+  padding: 8px 10px;
+  line-height: 1.6;
+  word-break: break-all;
+}
+.verify-file {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.verify-file h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 16px;
+}
+.verify-file > p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.verify-card .verify-pick {
+  align-self: flex-start;
+  min-height: 48px;
+  padding: 0 18px;
+}
+.verify-foot {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* ---- Celular ---- */
+@media (max-width: 800px) {
+  /* Configurações: 4 abas em 2 colunas (Relatório PDF + 3 de demonstração). */
+  .settings-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  :is(.pdf-form, .pdf-dialog, .pdf-settings, .sig-form, .pdf-staged) .form-input {
+    font-size: 16px; /* evita o zoom automático do iPhone ao tocar no campo */
+  }
+  .pdf-form-grid,
+  .pdf-readonly-row,
+  .verify-data {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pdf-form-actions > .btn-primary,
+  .pdf-settings-actions > button {
+    width: 100%;
+  }
+  .pdf-settings-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .pdf-file-actions,
+  .pdf-version-actions {
+    width: 100%;
+  }
+  .pdf-file-actions > *,
+  .pdf-version-actions > * {
+    flex: 1 1 120px;
+  }
+  .sig-actions > button {
+    flex: 1 1 140px;
+  }
+  .sig-start {
+    align-self: stretch;
+  }
+}
+@media (max-width: 600px) {
+  .pdf-dialog-backdrop {
+    padding: 0;
+  }
+  /* No celular a janela de envio ocupa a tela toda. */
+  .pdf-dialog {
+    width: 100%;
+    min-height: 100dvh;
+    margin: 0;
+    padding: 18px 16px 24px;
+    border: 0;
+    border-radius: 0;
+  }
+  .pdf-dialog-head h2 {
+    font-size: 19px;
+  }
+  .pdf-dialog-actions {
+    flex-direction: column-reverse;
+  }
+  .pdf-dialog-actions > button,
+  .pdf-sent > button {
+    width: 100%;
+  }
+  .pdf-staged {
+    flex-direction: column;
+  }
+  .pdf-staged img {
+    width: 100%;
+    height: auto;
+    max-height: 220px;
+  }
+  .verify-page {
+    padding: 0;
+  }
+  .verify-card {
+    min-height: 100dvh;
+    padding: 20px 16px;
+    border: 0;
+    border-radius: 0;
+  }
+  .verify-card .verify-pick {
+    align-self: stretch;
+  }
+  .settings-nav {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 420px) {
+  .pdf-channels > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pdf-template-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .pdf-thumb {
+    height: 130px;
+  }
+}
+
+/* Item travado para o técnico (já tem preço): sem lixeira e descrição só leitura. */
+.os-item-locked {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  justify-self: end;
+  color: var(--muted);
+}
+.os-item-desc .form-input[readonly] {
+  background: var(--panel2);
+  color: var(--muted);
+  cursor: default;
+}
+/* Aviso suave na conclusão (ex.: cliente ainda não assinou). Não bloqueia. */
+.os-confirm-hint {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--warn-text);
+}
+.os-confirm-hint svg {
+  vertical-align: -2px;
+}
+
+/* ---- Envio do PDF pela gestão (Fase E, etapa 2) ---- */
+/* Escolha do canal: E-mail, WhatsApp e Ambos (os dois últimos "Em breve"). */
+.pdf-channels > div {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.pdf-channel {
+  flex-wrap: wrap;
+  cursor: pointer;
+}
+.pdf-channel.disabled {
+  border-style: dashed;
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.pdf-channel:has(input:focus-visible) {
+  outline: 2px solid var(--pdf-selected-line);
+  outline-offset: 2px;
+}
+/* Envio repetido (clique duplo): aviso e "Enviar de novo" com confirmação. */
+.pdf-duplicate {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.pdf-duplicate p {
+  margin: 0;
+}
+.pdf-duplicate svg {
+  vertical-align: -2px;
+}
+.pdf-resend-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pdf-resend-confirm .cad-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pdf-duplicate button {
+  min-height: 44px;
+}
+/* Lista de envios no bloco Relatório PDF. */
+.pdf-deliveries {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.pdf-deliveries h3 {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+.pdf-deliveries ul {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pdf-deliveries li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.pdf-delivery-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.pdf-delivery-to {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.pdf-deliveries small {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.pdf-deliveries .pdf-delivery-error {
+  color: var(--danger-text);
+}
+.pdf-deliveries-error {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--danger-text);
+}
+/* Aviso no canto superior direito (toast). No celular ocupa a largura da tela. */
+.toast-viewport {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 120;
+  width: min(380px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+}
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 12px 12px 14px;
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 12px 32px var(--toast-shadow);
+  pointer-events: auto;
+}
+.toast p {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.toast > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+.toast-success {
+  border-color: var(--ok-line);
+}
+.toast-success > svg {
+  color: var(--ok-text);
+}
+.toast-error {
+  border-color: var(--danger-line);
+}
+.toast-error > svg {
+  color: var(--danger-text);
+}
+.toast-info > svg {
+  color: var(--pdf-selected-line);
+}
+.toast-close {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  margin: -6px -4px -6px 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.toast-close:hover,
+.toast-close:focus-visible {
+  color: var(--text);
+  background: var(--panel2);
+}
+@media (max-width: 600px) {
+  .pdf-channels > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .toast-viewport {
+    top: 10px;
+    right: 10px;
+    width: calc(100vw - 20px);
+  }
+}
+
+/* ---- Opções sim/não do PDF e garantia por OS (Fase E, etapa 3) ---- */
+.pdf-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pdf-options h3 {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+.pdf-switches {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.pdf-switches li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel2);
+}
+.pdf-switch {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 52px;
+  min-height: 44px;
+  padding: 2px 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pdf-switch-track {
+  position: relative;
+  width: 46px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1px solid var(--switch-off-line);
+  background: var(--switch-off-bg);
+  transition: background 0.15s ease;
+}
+.pdf-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--switch-thumb);
+  transition: transform 0.15s ease;
+}
+.pdf-switch[aria-checked="true"] {
+  color: var(--text);
+}
+.pdf-switch[aria-checked="true"] .pdf-switch-track {
+  border-color: var(--switch-on-bg);
+  background: var(--switch-on-bg);
+}
+.pdf-switch[aria-checked="true"] .pdf-switch-thumb {
+  transform: translateX(20px);
+}
+.pdf-switch:focus-visible {
+  outline: none;
+}
+.pdf-switch:focus-visible .pdf-switch-track {
+  outline: 2px solid var(--pdf-selected-line);
+  outline-offset: 2px;
+}
+.pdf-switch-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  cursor: pointer;
+}
+.pdf-switch-text b {
+  font-size: 13px;
+  color: var(--text);
+}
+.pdf-switch-text small {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pdf-switch-track,
+  .pdf-switch-thumb {
+    transition: none;
+  }
+}
+/* Garantia da OS: trecho do texto padrão da empresa. */
+.pdf-warranty-terms {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.pdf-warranty-terms q {
+  color: var(--text);
+  font-style: italic;
+}
+@media (max-width: 760px) {
+  .pdf-switches {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---- Orçamento antes da execução (Fase E, etapa 4) ---- */
+/* Explicação dos botões travados enquanto o orçamento está em rascunho. */
+.os-quote-hint svg {
+  vertical-align: -2px;
+}
+.os-status-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+/* "Orçamento já aprovado pelo cliente" na criação da OS. O seletor com .new-os-form vence
+   .new-os-form label (display: block), que punha a caixa numa linha e o texto embaixo. */
+.new-os-form .os-quote-check,
+.os-quote-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel2);
+  cursor: pointer;
+}
+.os-quote-check input {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  accent-color: var(--pdf-selected-line);
+}
+.os-quote-check span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.os-quote-check b {
+  font-size: 13px;
+  color: var(--text);
+}
+.os-quote-check small {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+/* Itens só para leitura (técnico). */
+.os-item-readonly {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel2);
+}
+.os-item-readonly-desc {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.os-item-readonly-qty {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.os-items-head svg {
+  vertical-align: -1px;
+}
+/* Histórico: falha em vermelho, aditivo em amarelo (o verde é o "done" de sempre). */
+.timeline-marker.danger {
+  border-color: var(--danger-text);
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.timeline-marker.warn {
+  border-color: var(--warn-text);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.timeline-danger b {
+  color: var(--danger-text);
+}
+.timeline-warn b {
+  color: var(--warn-text);
+}
+@media (max-width: 600px) {
+  .os-item-readonly {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .os-item-readonly > .os-item-tags,
+  .os-item-readonly-desc {
+    grid-column: 1 / -1;
+  }
+  .os-status-actions {
+    width: 100%;
+  }
+  .os-status-actions button {
+    flex: 1 1 140px;
+    min-height: 44px;
   }
 }

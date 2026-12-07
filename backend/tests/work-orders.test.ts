@@ -107,6 +107,18 @@ async function createOrder(c: Company, body: Record<string, unknown> = {}) {
   return res.json();
 }
 
+/**
+ * OS com orçamento aprovado na criação (etapa 4): sem aprovação a OS não é agendada, iniciada
+ * nem concluída. Sem itens no corpo, entra o serviço do cadastro como item.
+ */
+async function approvedOrder(c: Company, body: Record<string, unknown> = {}) {
+  return createOrder(c, {
+    items: [{ kind: "SERVICE", serviceId: c.service.id, quantity: 1 }],
+    approveQuote: true,
+    ...body,
+  });
+}
+
 const at = (iso: string) => new Date(iso).toISOString();
 
 // ------------------------------------------------------------------ regras puras
@@ -137,8 +149,8 @@ describe("regras de status (tabela)", () => {
   it("total, atraso e sobreposição de horários", () => {
     expect(
       orderTotal([
-        { quantity: 2, unitPriceCents: 1050 },
-        { quantity: 1, unitPriceCents: 99 },
+        { quantityMilli: 2000, unitPriceCents: 1050 },
+        { quantityMilli: 1000, unitPriceCents: 99 },
       ]),
     ).toBe(2199);
     const now = new Date("2026-12-06T12:00:00Z");
@@ -240,7 +252,7 @@ describe("CRUD da OS", () => {
 
   it("filtra por período (data marcada; sem agenda, data de abertura) e por atrasadas", async () => {
     const c = await company();
-    const past = await createOrder(c, {
+    const past = await approvedOrder(c, {
       scheduledStart: "2026-01-10T13:00:00.000Z",
       scheduledEnd: "2026-01-10T14:00:00.000Z",
     });
@@ -289,7 +301,7 @@ describe("numeração sequencial", () => {
 describe("mudança de status", () => {
   it("caminho completo grava datas, histórico e trava a OS concluída", async () => {
     const c = await company();
-    const os = await createOrder(c);
+    const os = await approvedOrder(c);
     for (const status of ["IN_PROGRESS", "WAITING", "IN_PROGRESS", "COMPLETED"]) {
       const res = await call(c.cookies.owner, "POST", `/work-orders/${os.id}/status`, { status });
       expect(res.statusCode, status).toBe(200);
@@ -319,7 +331,7 @@ describe("mudança de status", () => {
 
   it("recusa pular etapas, status desconhecido e agendar sem data", async () => {
     const c = await company();
-    const os = await createOrder(c);
+    const os = await approvedOrder(c);
     const skip = await call(c.cookies.owner, "POST", `/work-orders/${os.id}/status`, {
       status: "COMPLETED",
     });
@@ -337,7 +349,7 @@ describe("mudança de status", () => {
 
   it("cancelar grava a data; desagendar volta para Aberta sem data", async () => {
     const c = await company();
-    const os = await createOrder(c, { scheduledStart: "2027-03-01T12:00:00.000Z" });
+    const os = await approvedOrder(c, { scheduledStart: "2027-03-01T12:00:00.000Z" });
     expect(os.status).toBe("SCHEDULED");
     const unschedule = await call(c.cookies.owner, "POST", `/work-orders/${os.id}/status`, {
       status: "OPEN",
@@ -356,7 +368,7 @@ describe("mudança de status", () => {
 
   it("dois cliques ao mesmo tempo concluem uma vez só", async () => {
     const c = await company();
-    const os = await createOrder(c);
+    const os = await approvedOrder(c);
     await call(c.cookies.owner, "POST", `/work-orders/${os.id}/status`, { status: "IN_PROGRESS" });
     const results = await Promise.all(
       [1, 2].map(() =>
@@ -404,6 +416,7 @@ describe("itens, preço e total", () => {
     const c = await company();
     const os = await createOrder(c, {
       serviceId: c.service.id,
+      approveQuote: true,
       scheduledStart: "2027-01-05T12:00:00.000Z",
     });
     expect(os.service).toMatchObject({ id: c.service.id, name: "Manutenção preventiva" });
@@ -537,12 +550,14 @@ describe("técnico, financeiro e plano Básico", () => {
 
   it("técnico inicia e conclui a própria OS, mas não cancela, não cria e não reatribui", async () => {
     const c = await company();
-    const os = await createOrder(c, { technicianId: c.techA.id });
+    const os = await approvedOrder(c, { technicianId: c.techA.id });
     const detail = (await call(c.cookies.techA, "GET", `/work-orders/${os.id}`)).json();
     expect(detail.permissions).toMatchObject({
       canEdit: true,
       canEditAll: false,
       canAssign: false,
+      canEditItems: false,
+      canApproveQuote: false,
       transitions: ["IN_PROGRESS"],
     });
 
@@ -560,12 +575,12 @@ describe("técnico, financeiro e plano Básico", () => {
     });
     expect(create.statusCode).toBe(403);
 
-    // Registra material usado e conclui.
+    // Itens e preços são da gestão: com o orçamento aprovado o técnico recebe QUOTE_LOCKED.
     const items = await call(c.cookies.techA, "PATCH", `/work-orders/${os.id}`, {
-      items: [{ kind: "MATERIAL", description: "Capacitor", quantity: 1, unitPriceCents: 4500 }],
+      items: [{ kind: "MATERIAL", description: "Capacitor", quantity: 1 }],
     });
-    expect(items.statusCode).toBe(200);
-    expect(items.json().totalCents).toBe(4500);
+    expect(items.statusCode).toBe(403);
+    expect(items.json().error.code).toBe("QUOTE_LOCKED");
     for (const status of ["IN_PROGRESS", "COMPLETED"]) {
       const res = await call(c.cookies.techA, "POST", `/work-orders/${os.id}/status`, { status });
       expect(res.statusCode).toBe(200);
@@ -616,7 +631,7 @@ describe("técnico, financeiro e plano Básico", () => {
       technicianId: c.techA.id,
     });
     expect(withTech.statusCode).toBe(403);
-    const os = await createOrder(c);
+    const os = await approvedOrder(c);
     expect(os.permissions.canAssign).toBe(false);
     for (const status of ["IN_PROGRESS", "COMPLETED"]) {
       const res = await call(c.cookies.owner, "POST", `/work-orders/${os.id}/status`, { status });
@@ -695,25 +710,25 @@ describe("cadastros arquivados", () => {
 describe("agenda", () => {
   it("avisa conflito do mesmo técnico (sem bloquear) e marca na agenda", async () => {
     const c = await company();
-    const first = await createOrder(c, {
+    const first = await approvedOrder(c, {
       technicianId: c.techA.id,
       scheduledStart: "2027-02-01T12:00:00.000Z",
       scheduledEnd: "2027-02-01T14:00:00.000Z",
     });
     expect(first.scheduleConflicts).toEqual([]);
-    const clash = await createOrder(c, {
+    const clash = await approvedOrder(c, {
       technicianId: c.techA.id,
       scheduledStart: "2027-02-01T13:00:00.000Z",
       scheduledEnd: "2027-02-01T15:00:00.000Z",
     });
     expect(clash.scheduleConflicts.map((x: { id: string }) => x.id)).toEqual([first.id]);
     // Outro técnico no mesmo horário e horário encostado não são conflito.
-    const otherTech = await createOrder(c, {
+    const otherTech = await approvedOrder(c, {
       technicianId: c.techB.id,
       scheduledStart: "2027-02-01T13:00:00.000Z",
     });
     expect(otherTech.scheduleConflicts).toEqual([]);
-    const touching = await createOrder(c, {
+    const touching = await approvedOrder(c, {
       technicianId: c.techA.id,
       scheduledStart: "2027-02-01T15:00:00.000Z",
       scheduledEnd: "2027-02-01T16:00:00.000Z",
@@ -754,7 +769,7 @@ describe("agenda", () => {
 
   it("reagendar mantém a duração, registra no histórico e agenda uma OS aberta", async () => {
     const c = await company();
-    const os = await createOrder(c, { technicianId: c.techA.id });
+    const os = await approvedOrder(c, { technicianId: c.techA.id });
     const scheduled = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, {
       scheduledStart: "2027-02-03T12:00:00.000Z",
       scheduledEnd: "2027-02-03T14:00:00.000Z",
@@ -799,7 +814,7 @@ describe("agenda", () => {
 describe("notificações da OS", () => {
   it("atribuir avisa o técnico com login; concluir avisa dono e gestor (menos quem concluiu)", async () => {
     const c = await company();
-    const os = await createOrder(c, { technicianId: c.techA.id });
+    const os = await approvedOrder(c, { technicianId: c.techA.id });
     const assigned = await prisma.notification.findMany({ where: { workOrderId: os.id } });
     expect(assigned).toHaveLength(1);
     expect(assigned[0]).toMatchObject({
@@ -835,7 +850,7 @@ describe("notificações da OS", () => {
     const noLogin = await prisma.technician.create({
       data: { organizationId: c.org.id, name: "Terceirizado", phone: "11955554444" },
     });
-    const os = await createOrder(c, { technicianId: noLogin.id });
+    const os = await approvedOrder(c, { technicianId: noLogin.id });
     expect(await prisma.notification.count({ where: { workOrderId: os.id } })).toBe(0);
     await call(c.cookies.owner, "POST", `/work-orders/${os.id}/status`, { status: "IN_PROGRESS" });
     await call(c.cookies.owner, "POST", `/work-orders/${os.id}/status`, { status: "COMPLETED" });
@@ -851,15 +866,15 @@ describe("painel e contadores dos cadastros", () => {
   it("números reais: abertas, em andamento, concluídas no período, atrasadas", async () => {
     const c = await company();
     await createOrder(c); // aberta
-    await createOrder(c, {
+    await approvedOrder(c, {
       technicianId: c.techA.id,
       scheduledStart: "2026-01-10T13:00:00.000Z", // agendada no passado = atrasada
     });
-    const running = await createOrder(c, { technicianId: c.techA.id });
+    const running = await approvedOrder(c, { technicianId: c.techA.id });
     await call(c.cookies.owner, "POST", `/work-orders/${running.id}/status`, {
       status: "IN_PROGRESS",
     });
-    const done = await createOrder(c, { technicianId: c.techB.id });
+    const done = await approvedOrder(c, { technicianId: c.techB.id });
     await call(c.cookies.owner, "POST", `/work-orders/${done.id}/status`, {
       status: "IN_PROGRESS",
     });

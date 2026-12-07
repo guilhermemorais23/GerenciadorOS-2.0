@@ -16,6 +16,11 @@ export function resolveSqliteUrl(databaseUrl: string): string {
   return `file:${path.resolve(backendRoot, filePath)}`;
 }
 
+/** Caminho relativo à pasta backend/ (ex.: "./storage") -> absoluto. */
+export function resolveFromBackend(relativeOrAbsolute: string): string {
+  return path.resolve(backendRoot, relativeOrAbsolute);
+}
+
 export function createPrismaClient(databaseUrl: string): PrismaClient {
   const adapter = new PrismaBetterSqlite3({ url: resolveSqliteUrl(databaseUrl) });
   return new PrismaClient({ adapter });
