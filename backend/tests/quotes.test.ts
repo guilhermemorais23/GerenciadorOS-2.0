@@ -241,6 +241,26 @@ describe("orçamento: criar, editar, histórico e lista", () => {
       items: [{ kind: "MATERIAL", description: "Cabo", quantity: 1.2345, unitPriceCents: 1 }],
     });
     expect(badQty.statusCode).toBe(400);
+    // Quantidade e preço máximos juntos passariam do que o banco guarda: 400 claro, não 500.
+    const huge = await call(c.cookies.owner, "POST", "/quotes", {
+      customerId: c.customer.id,
+      items: [
+        { kind: "MATERIAL", description: "Lote", quantity: 10_000, unitPriceCents: 100_000_000 },
+      ],
+    });
+    expect(huge.statusCode).toBe(400);
+    expect(huge.json().error.details[0].path).toBe("items.0.unitPriceCents");
+    const sumTooHigh = await call(c.cookies.owner, "POST", "/quotes", {
+      customerId: c.customer.id,
+      items: Array.from({ length: 3 }, () => ({
+        kind: "MATERIAL",
+        description: "Lote",
+        quantity: 10,
+        unitPriceCents: 100_000_000,
+      })),
+    });
+    expect(sumTooHigh.statusCode).toBe(400);
+    expect(sumTooHigh.json().error.details[0].path).toBe("items");
 
     // Serviço arquivado depois: continua valendo no orçamento que já o tinha; novo não aceita.
     const q = await createQuote(c);

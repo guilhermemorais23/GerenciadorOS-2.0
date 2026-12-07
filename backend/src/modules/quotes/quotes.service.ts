@@ -147,8 +147,23 @@ function notEditable(status: string, workOrderId?: string | null) {
   return new AppError(409, "QUOTE_REJECTED", "Este orçamento foi recusado e não muda mais.");
 }
 
+/** Maior valor que o banco guarda num campo inteiro (centavos): R$ 21.474.836,47. */
+const MAX_TOTAL_CENTS = 2_147_483_647;
+
+/**
+ * Total do orçamento em centavos. Quantidade e preço máximos juntos passariam do que o banco
+ * guarda: aqui vira erro de campo (400) em vez de erro interno (500).
+ */
 function sumItems(items: readonly ResolvedItem[]): number {
-  return items.reduce((sum, item) => sum + itemTotal(item.quantityMilli, item.unitPriceCents), 0);
+  let sum = 0;
+  items.forEach((item, i) => {
+    const total = itemTotal(item.quantityMilli, item.unitPriceCents);
+    if (total > MAX_TOTAL_CENTS)
+      throw invalid(`items.${i}.unitPriceCents`, "Total do item muito alto.");
+    sum += total;
+  });
+  if (sum > MAX_TOTAL_CENTS) throw invalid("items", "Total do orçamento muito alto.");
+  return sum;
 }
 
 /**

@@ -728,6 +728,19 @@ export class WorkOrdersService {
           amendment.reason,
         );
       }
+      // Pagamento mudou pela tela da OS: mesma linha de histórico do Financeiro (antes/depois).
+      if (data.paymentStatus !== undefined) {
+        const label = (status: string | null) => (status === "PAID" ? "Pago" : "A receber");
+        await this.event(
+          tx,
+          actor,
+          id,
+          "PAYMENT_UPDATED",
+          label(current.paymentStatus),
+          label(data.paymentStatus as string | null),
+          (data.paymentMethod as string | null | undefined) ?? current.paymentMethod,
+        );
+      }
       if (changedOther || items) await this.event(tx, actor, id, "UPDATED", null, null);
     });
 

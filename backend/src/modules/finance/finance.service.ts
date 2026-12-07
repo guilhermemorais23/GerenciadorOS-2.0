@@ -155,7 +155,15 @@ export class FinanceService {
     await this.prisma.$transaction(async (tx) => {
       // Só grava se a situação ainda é a lida: dois cliques não registram dois pagamentos.
       const result = await tx.workOrder.updateMany({
-        where: { id: workOrderId, organizationId: orgId, paymentStatus: current.paymentStatus },
+        // Guarda também a situação da OS: se ela foi cancelada (ou voltou a rascunho) depois
+        // da leitura, nada é gravado e a pessoa recebe o aviso para recarregar.
+        where: {
+          id: workOrderId,
+          organizationId: orgId,
+          paymentStatus: current.paymentStatus,
+          status: { not: "CANCELED" },
+          quoteStatus: { not: "DRAFT" },
+        },
         data: {
           paymentStatus: nextStatus,
           paymentMethod: nextMethod,
