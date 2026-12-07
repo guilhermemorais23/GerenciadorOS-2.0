@@ -27,6 +27,7 @@ export type WorkOrderEventType =
   | "REPORT_GENERATED"
   | "REPORT_FAILED"
   | "REPORT_SENT"
+  | "REPORT_SEND_FAILED"
   | "SIGNED";
 
 /**
@@ -61,7 +62,8 @@ export async function findScopedWorkOrder<S extends Prisma.WorkOrderSelect>(
 /** Registra uma linha no histórico da OS (auditoria; nunca editada). */
 export async function recordWorkOrderEvent(
   tx: Prisma.TransactionClient | PrismaClient,
-  actor: Pick<Actor, "organizationId" | "userId" | "userName">,
+  // userId nulo: o usuário que pediu (ex.: um envio na fila) foi apagado depois.
+  actor: { organizationId: string; userId: string | null; userName: string },
   workOrderId: string,
   type: WorkOrderEventType,
   fromValue: string | null,

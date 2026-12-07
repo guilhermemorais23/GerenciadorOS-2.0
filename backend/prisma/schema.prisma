@@ -63,6 +63,7 @@ model Organization {
   photos        WorkOrderPhoto[]
   signatures    WorkOrderSignature[]
   reports       WorkOrderReport[]
+  deliveries    ReportDelivery[]
 }
 
 model User {
@@ -89,6 +90,7 @@ model User {
   createdInvitations Invitation[]     @relation("InvitationCreator")
   notifications      Notification[]
   workOrderEvents    WorkOrderEvent[]
+  reportDeliveries   ReportDelivery[]
 
   @@index([organizationId])
 }
@@ -263,6 +265,7 @@ model WorkOrder {
   photos        WorkOrderPhoto[]
   signatures    WorkOrderSignature[]
   reports       WorkOrderReport[]
+  deliveries    ReportDelivery[]
 
   @@unique([organizationId, number])
   @@index([organizationId, status])
@@ -293,7 +296,7 @@ model WorkOrderItem {
   unitPriceCents Int
   // Material lançado pelo técnico (plano Equipe): o preço fica para a gestão definir.
   // Enquanto true, o valor gravado é 0 e a OS não pode ser concluída.
-  pricePending   Boolean   @default(false)
+  pricePending   Boolean @default(false)
   // quantidade x valor unitário arredondado para centavos (ver itemTotal), gravado para o
   // histórico não depender de recálculo.
   totalCents     Int
@@ -320,7 +323,7 @@ model WorkOrderEvent {
   userName       String
 
   // CREATED | STATUS_CHANGED | ASSIGNED | RESCHEDULED | UPDATED | REOPENED |
-  // REPORT_GENERATED | REPORT_FAILED | REPORT_SENT | SIGNED
+  // REPORT_GENERATED | REPORT_FAILED | REPORT_SENT | REPORT_SEND_FAILED | SIGNED
   type      String
   fromValue String?
   toValue   String?
@@ -342,12 +345,12 @@ model WorkOrderPhoto {
   workOrderId    String
   workOrder      WorkOrder    @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
 
-  phase     String // BEFORE | AFTER
-  caption   String?
-  fileKey   String  @unique
-  width     Int
-  height    Int
-  sizeBytes Int
+  phase          String // BEFORE | AFTER
+  caption        String?
+  fileKey        String   @unique
+  width          Int
+  height         Int
+  sizeBytes      Int
   // Quem enviou (nome copiado, como no histórico).
   uploadedById   String?
   uploadedByName String
@@ -366,10 +369,10 @@ model WorkOrderSignature {
   workOrderId    String
   workOrder      WorkOrder    @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
 
-  role       String // CUSTOMER | TECHNICIAN
-  signerName String
-  fileKey    String   @unique
-  signedAt   DateTime @default(now())
+  role            String // CUSTOMER | TECHNICIAN
+  signerName      String
+  fileKey         String   @unique
+  signedAt        DateTime @default(now())
   // Quem estava com o aparelho (normalmente o técnico).
   collectedById   String?
   collectedByName String
@@ -387,9 +390,9 @@ model WorkOrderReport {
   workOrderId    String
   workOrder      WorkOrder    @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
 
-  version  Int
-  status   String // READY | FAILED
-  template String // modelo usado nesta versão
+  version      Int
+  status       String // READY | FAILED
+  template     String // modelo usado nesta versão
   // Código do QR de autenticidade (12 caracteres aleatórios, não adivinhável).
   verifyCode   String    @unique
   fileKey      String?   @unique
@@ -401,8 +404,50 @@ model WorkOrderReport {
   supersededAt DateTime?
   createdAt    DateTime  @default(now())
 
+  deliveries ReportDelivery[]
+
   @@unique([workOrderId, version])
   @@index([organizationId])
+}
+
+// Envio do PDF da OS ao cliente (fila persistida). A rota só ENFILEIRA; quem envia é a fila
+// do processo (src/modules/reports/delivery-queue.ts), um envio por vez, com até 3 tentativas.
+// Gravar o pedido no banco garante que um envio não se perde se o servidor cair no meio.
+model ReportDelivery {
+  id             String          @id @default(cuid())
+  organizationId String
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  workOrderId    String
+  workOrder      WorkOrder       @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  // Versão do PDF que vai anexada (se ela for substituída antes do envio, o envio falha).
+  reportId       String
+  report         WorkOrderReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  channel     String // EMAIL | WHATSAPP (WhatsApp ainda não disponível)
+  destination String // e-mail do cliente, sempre em minúsculas
+  copyTo      String? // cópia para quem pediu o envio
+  message     String? // mensagem livre da empresa
+
+  status          String    @default("PENDING") // PENDING | SENDING | SENT | FAILED
+  attempts        Int       @default(0)
+  // Motivo técnico curto da última falha (sem dado pessoal), ex.: "Resend respondeu 500".
+  lastError       String?
+  // OS + versão + canal + destino + sufixo de reenvio (#1, #2...): o clique duplo não
+  // cria dois envios (ver deliveryRequestPlan).
+  idempotencyKey  String    @unique
+  // Quem pediu (nome copiado, como no histórico).
+  requestedById   String?
+  requestedBy     User?     @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+  requestedByName String
+  nextAttemptAt   DateTime?
+  sentAt          DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([status, nextAttemptAt, createdAt])
+  @@index([workOrderId, createdAt])
+  @@index([organizationId, createdAt])
+  @@index([reportId])
 }
 
 // Aviso exibido no sino do topo para UM usuário (cada pessoa tem seu próprio "lido").

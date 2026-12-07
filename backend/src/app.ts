@@ -20,6 +20,11 @@ import {
   reportSettingsRoutes,
   workOrderMediaRoutes,
 } from "./modules/reports/reports.routes.js";
+import {
+  DEFAULT_DELIVERY_QUEUE_OPTIONS,
+  ReportDeliveryQueue,
+  type DeliveryQueueOptions,
+} from "./modules/reports/delivery-queue.js";
 import { ReportsService } from "./modules/reports/reports.service.js";
 import { LocalDiskStorage, type FileStorage } from "./modules/storage/file-storage.js";
 import { registerAuth, registerOriginCheck } from "./plugins/auth.js";
@@ -33,6 +38,8 @@ export type BuildAppOptions = {
   mailer?: Mailer;
   /** Onde gravar arquivos. Padrão: disco em STORAGE_DIR. Testes passam um em memória. */
   storage?: FileStorage;
+  /** Tempos da fila de envio do PDF. Testes passam esperas curtas. */
+  deliveryQueue?: DeliveryQueueOptions;
 };
 
 declare module "fastify" {
@@ -41,6 +48,8 @@ declare module "fastify" {
     platformAlerts: PlatformAlerts;
     /** Registro de erros 500 (também usado pela limpeza periódica). */
     errorTracker: ErrorTracker;
+    /** Fila de envio do PDF da OS (os testes usam drain() para esperar os envios). */
+    reportDeliveries: ReportDeliveryQueue;
   }
 }
 
@@ -53,6 +62,7 @@ export async function buildApp({
   prisma,
   mailer,
   storage,
+  deliveryQueue,
 }: BuildAppOptions): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
@@ -114,6 +124,26 @@ export async function buildApp({
   // PDF da OS (Fase E): fotos, assinaturas, versões do PDF, envio e verificação pública.
   const files = storage ?? new LocalDiskStorage(resolveFromBackend(config.STORAGE_DIR));
   const reports = new ReportsService(prisma, files, appMailer, config.APP_URL, app.log);
+  // Fila de envio do PDF ao cliente: a rota só enfileira; a fila manda (um por vez, com
+  // novas tentativas). Ao subir, retoma o que ficou pendente; ao fechar, para os timers.
+  const deliveries = new ReportDeliveryQueue(
+    prisma,
+    app.log,
+    (delivery) => reports.deliverEmail(delivery),
+    deliveryQueue ?? DEFAULT_DELIVERY_QUEUE_OPTIONS,
+  );
+  reports.attachQueue(deliveries);
+  app.decorate("reportDeliveries", deliveries);
+  app.addHook("onReady", async () => {
+    // Banco fora do ar na subida não impede o servidor de subir (o /health mostra o
+    // problema); os envios pendentes saem no próximo pedido que acordar a fila.
+    await deliveries.recover().catch((err: unknown) => {
+      app.log.error({ err }, "Não foi possível retomar a fila de envio do PDF");
+    });
+  });
+  app.addHook("onClose", async () => {
+    await deliveries.stop();
+  });
   const reportOptions = { prisma, storage: files, reports };
   // Ordens de serviço e agenda (Fase D). Ao concluir, gera o PDF (fora da transação).
   await app.register(workOrdersRoutes, { prefix: "/api/v1/work-orders", prisma, reports });

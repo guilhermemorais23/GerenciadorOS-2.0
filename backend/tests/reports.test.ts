@@ -1,7 +1,7 @@
 // Testes do PDF da OS (Fase E, parte B): fotos (tipo real, tamanho, limite, isolamento),
 // assinatura, geração na conclusão (5 modelos, versões, falha e "gerar de novo"),
-// verificação pública (válido/substituído/inexistente, sem dados pessoais), envio por
-// e-mail (anexo, cópia, limite, histórico, aviso) e Configurações › Relatório PDF.
+// verificação pública (válido/substituído/inexistente, sem dados pessoais), pedido de envio
+// (OS concluída e PDF pronto) e Configurações › Relatório PDF.
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -435,7 +435,10 @@ describe("geração do PDF na conclusão", () => {
     await start(c, os.id);
     const done = await complete(c, os.id);
     expect(done.latestReport).toMatchObject({ version: 1, status: "READY" });
-    expect(done.permissions.canSendReport).toBe(true);
+    // Quem concluiu foi o técnico: ele não envia (só a gestão).
+    expect(done.permissions.canSendReport).toBe(false);
+    const ownerView = (await call(c.cookies.owner, "GET", `/work-orders/${os.id}`)).json();
+    expect(ownerView.permissions.canSendReport).toBe(true);
 
     const [report] = await reportsOf(c, os.id);
     expect(report).toMatchObject({
@@ -625,76 +628,9 @@ describe("verificação pública (QR)", () => {
 });
 
 // ------------------------------------------------------------------ envio
+// O envio em si (fila, quem envia, deduplicação, tentativas, limites, histórico e sino)
+// está em tests/report-delivery.test.ts.
 describe("envio por e-mail", () => {
-  it("anexa o PDF, manda cópia para quem enviou, registra no histórico e avisa a equipe", async () => {
-    const c = await company();
-    await prisma.organization.update({
-      where: { id: c.org.id },
-      data: { email: "contato@climatiza.exemplo" },
-    });
-    const os = await createOrder(c);
-    await start(c, os.id);
-    await complete(c, os.id);
-    const before = mailer.sent.length;
-    const res = await call(c.cookies.owner, "POST", `/work-orders/${os.id}/reports/send`, {
-      to: "Mariana@Exemplo.com",
-      message: "Olá, Mariana! <b>Segue</b> o relatório.",
-      copyToMe: true,
-    });
-    expect(res.statusCode).toBe(200);
-    expect(res.json()).toMatchObject({
-      sent: true,
-      to: "mariana@exemplo.com",
-      copyTo: c.owner.email,
-    });
-    const mail = mailer.sent.at(-1)!;
-    expect(mailer.sent.length).toBe(before + 1);
-    expect(mail.to).toBe("mariana@exemplo.com");
-    expect(mail.cc).toEqual([c.owner.email]);
-    expect(mail.subject).toContain("OS-00001");
-    expect(mail.html).toContain("&lt;b&gt;Segue&lt;/b&gt;"); // mensagem escapada
-    // Texto livre vem marcado como da empresa; resposta do cliente vai para a empresa.
-    expect(mail.text).toContain("Mensagem de Climatiza Bem Serviços Ltda:");
-    expect(mail.replyTo).toBe("contato@climatiza.exemplo");
-    expect(mail.attachments?.[0]?.filename).toBe("Relatorio-OS-00001.pdf");
-    const [report] = await reportsOf(c, os.id);
-    expect(createHash("sha256").update(mail.attachments![0]!.content).digest("hex")).toBe(
-      report!.sha256,
-    );
-    expect(mail.text).toContain(report!.verifyUrl);
-
-    const detail = (await call(c.cookies.owner, "GET", `/work-orders/${os.id}`)).json();
-    const sent = detail.events.find((e: { type: string }) => e.type === "REPORT_SENT");
-    expect(sent).toMatchObject({ fromValue: "EMAIL", toValue: "mariana@exemplo.com" });
-    const notices = await prisma.notification.count({
-      where: { workOrderId: os.id, type: "WORK_ORDER_SENT" },
-    });
-    expect(notices).toBeGreaterThan(0);
-  });
-
-  it("técnico envia a OS dele; financeiro não; limite de 5 envios por OS em 24 h", async () => {
-    const c = await company();
-    const os = await createOrder(c);
-    await start(c, os.id);
-    await complete(c, os.id);
-    const body = { to: "cliente@exemplo.com", copyToMe: false };
-    expect(
-      (await call(c.cookies.finance, "POST", `/work-orders/${os.id}/reports/send`, body))
-        .statusCode,
-    ).toBe(403);
-    for (let i = 0; i < 5; i++) {
-      const res = await call(c.cookies.tech, "POST", `/work-orders/${os.id}/reports/send`, body);
-      expect(res.statusCode).toBe(200);
-    }
-    const sixth = await call(c.cookies.tech, "POST", `/work-orders/${os.id}/reports/send`, body);
-    expect(sixth.statusCode).toBe(429);
-    expect(sixth.json().error.code).toBe("SEND_LIMIT");
-    const bad = await call(c.cookies.owner, "POST", `/work-orders/${os.id}/reports/send`, {
-      to: "não-é-email",
-    });
-    expect(bad.statusCode).toBe(400);
-  });
-
   it("se a geração mais nova falhou, não envia a versão antiga (pede para gerar de novo)", async () => {
     const c = await company();
     const os = await createOrder(c);

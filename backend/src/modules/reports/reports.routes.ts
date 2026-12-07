@@ -18,6 +18,7 @@ import {
 import type { FileStorage } from "../storage/file-storage.js";
 import { IMAGE_LIMITS } from "../storage/images.js";
 import { actorOf } from "../work-orders/work-order-access.js";
+import { DELIVERY_REQUEST_CHANNELS } from "./delivery-rules.js";
 import { REPORT_TEMPLATES } from "./report-data.js";
 import type { ReportsService } from "./reports.service.js";
 import { SEND_LIMITS } from "./reports.service.js";
@@ -118,6 +119,14 @@ const sendBody = z.object({
         .nullable(),
     ),
   copyToMe: z.boolean().default(false),
+  // EMAIL (padrão), WHATSAPP ou BOTH. WhatsApp ainda não existe: o service responde 422.
+  channel: z.enum(DELIVERY_REQUEST_CHANNELS, { error: "Canal inválido." }).default("EMAIL"),
+  // Reenvio de propósito (cria outro envio mesmo se o anterior já saiu).
+  resend: z.boolean().default(false),
+});
+const deliveryParams = z.object({
+  id: z.string().min(1).max(64),
+  deliveryId: z.string().min(1).max(64),
 });
 const downloadQuery = z.object({ download: z.enum(["1"]).optional() });
 
@@ -220,15 +229,30 @@ export async function workOrderMediaRoutes(app: FastifyInstance, opts: ReportsRo
     return reply.status(201).send(await opts.reports.regenerate(actorOf(request), id));
   });
 
-  // Envio por e-mail. Limite por minuto além dos limites diários do service.
+  // Pedido de envio ao cliente: só a GESTÃO (papel conferido no service). Responde 202:
+  // o envio vai para a fila e a tela acompanha pelo GET do envio. Limite por minuto além
+  // dos limites diários do service.
   app.post(
     "/:id/reports/send",
     { ...canWrite, config: { rateLimit: { max: 10, timeWindow: "1 minute" } } },
-    async (request) => {
+    async (request, reply) => {
       const { id } = parse(idParamsSchema, request.params);
-      return opts.reports.send(actorOf(request), id, parse(sendBody, request.body));
+      const delivery = await opts.reports.send(actorOf(request), id, parse(sendBody, request.body));
+      // Pedido repetido (clique duplo) devolve o envio que já existe, com 200.
+      return reply.status(delivery.deduplicated ? 200 : 202).send(delivery);
     },
   );
+
+  // Envios da OS (mais novo primeiro) e um envio específico (para acompanhar o status).
+  app.get("/:id/reports/deliveries", canRead, async (request) => {
+    const { id } = parse(idParamsSchema, request.params);
+    return opts.reports.listDeliveries(actorOf(request), id);
+  });
+
+  app.get("/:id/reports/deliveries/:deliveryId", canRead, async (request) => {
+    const { id, deliveryId } = parse(deliveryParams, request.params);
+    return opts.reports.getDelivery(actorOf(request), id, deliveryId);
+  });
 }
 
 /**

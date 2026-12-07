@@ -315,8 +315,12 @@ export class WorkOrdersService {
         canReopen: canWrite && canReopen(actor.role, row.status),
         // Fotos e assinatura: quem edita a OS (técnico nas dele), enquanto não concluída.
         canCollect: canWrite && !final,
-        // Envio do PDF: quem tem escrita na OS (financeiro só consulta e baixa).
-        canSendReport: canWrite && row.status === "COMPLETED" && latestReport?.status === "READY",
+        // Envio do PDF ao cliente: só a gestão (técnico e financeiro só consultam e baixam).
+        canSendReport:
+          canWrite &&
+          canSetPrices(actor.role) &&
+          row.status === "COMPLETED" &&
+          latestReport?.status === "READY",
         canRegenerateReport:
           canWrite && row.status === "COMPLETED" && latestReport?.status !== "READY",
         // Técnico edita só itens e descrição; a gestão edita tudo.

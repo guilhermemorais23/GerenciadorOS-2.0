@@ -3,6 +3,7 @@ import { buildApp } from "../src/app.js";
 import { loadConfig, type AppConfig } from "../src/config/env.js";
 import { createPrismaClient, type PrismaClient } from "../src/database.js";
 import type { Mailer } from "../src/modules/alerts/mailer.js";
+import type { DeliveryQueueOptions } from "../src/modules/reports/delivery-queue.js";
 import { MemoryStorage, type FileStorage } from "../src/modules/storage/file-storage.js";
 
 export const TEST_DATABASE_URL = "file:./prisma/test.db";
@@ -27,8 +28,16 @@ export async function testApp(
   mailer?: Mailer,
   // Arquivos em memória: os testes nunca gravam na pasta storage/ de verdade.
   storage: FileStorage = new MemoryStorage(),
+  // Fila de envio do PDF: nos testes as novas tentativas saem quase na hora.
+  deliveryQueue: DeliveryQueueOptions = { retryDelaysMs: [5, 10] },
 ): Promise<{ app: FastifyInstance; prisma: PrismaClient; storage: FileStorage }> {
-  const app = await buildApp({ config: testConfig(overrides), prisma, mailer, storage });
+  const app = await buildApp({
+    config: testConfig(overrides),
+    prisma,
+    mailer,
+    storage,
+    deliveryQueue,
+  });
   return { app, prisma, storage };
 }
 

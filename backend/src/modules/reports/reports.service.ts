@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
+import { Prisma } from "../../generated/prisma/client.js";
 import type { PrismaClient } from "../../database.js";
 import { AppError } from "../../errors/app-error.js";
 import type { Mailer } from "../alerts/mailer.js";
-import { notifyWorkOrderSent } from "../notifications/notifications.service.js";
 import { assertOwnedKey, buildFileKey, type FileStorage } from "../storage/file-storage.js";
 import { photoForPdf } from "../storage/images.js";
 import {
@@ -12,7 +12,15 @@ import {
   type Actor,
 } from "../work-orders/work-order-access.js";
 import { formatWorkOrderNumber } from "../work-orders/work-order-number.js";
-import { itemTotal } from "../work-orders/work-order-rules.js";
+import { itemTotal, MANAGEMENT_ROLES } from "../work-orders/work-order-rules.js";
+import type { QueuedDelivery } from "./delivery-queue.js";
+import {
+  AVAILABLE_CHANNELS,
+  deliveryKeyBase,
+  deliveryRequestPlan,
+  PermanentDeliveryError,
+  type DeliveryRequestChannel,
+} from "./delivery-rules.js";
 import { renderReportPdf } from "./pdf/templates.js";
 import {
   formatDate,
@@ -71,6 +79,41 @@ type ReportRow = {
   createdAt: Date;
 };
 
+/** Envio (fila) como sai da consulta. */
+const deliveryFields = {
+  id: true,
+  channel: true,
+  destination: true,
+  copyTo: true,
+  message: true,
+  status: true,
+  attempts: true,
+  lastError: true,
+  idempotencyKey: true,
+  requestedByName: true,
+  nextAttemptAt: true,
+  sentAt: true,
+  createdAt: true,
+  reportId: true,
+} as const;
+
+type DeliveryRow = {
+  id: string;
+  channel: string;
+  destination: string;
+  copyTo: string | null;
+  message: string | null;
+  status: string;
+  attempts: number;
+  lastError: string | null;
+  idempotencyKey: string;
+  requestedByName: string;
+  nextAttemptAt: Date | null;
+  sentAt: Date | null;
+  createdAt: Date;
+  reportId: string;
+};
+
 /** Contexto mínimo de quem gerou (a conclusão vem de um usuário; o histórico guarda o nome). */
 type Author = Pick<Actor, "organizationId" | "userId" | "userName">;
 
@@ -93,6 +136,9 @@ function escapeHtml(text: string): string {
  * - O arquivo nunca é reescrito: o hash SHA-256 guardado confere com o PDF entregue.
  */
 export class ReportsService {
+  /** Fila de envio (acordada a cada pedido). */
+  private queue: { wake(): void } | null = null;
+
   constructor(
     private readonly prisma: PrismaClient,
     private readonly storage: FileStorage,
@@ -426,22 +472,45 @@ export class ReportsService {
 
   /* ------------------------------------------------------------------ envio */
 
+  /** Liga a fila (o app cria a fila depois do service; ela é acordada a cada pedido). */
+  attachQueue(queue: { wake(): void }) {
+    this.queue = queue;
+  }
+
   /**
-   * Envia o PDF atual por e-mail (anexo + link de verificação). Registra no histórico quem
-   * enviou, quando e para onde, e avisa a equipe no sino (notifyWorkOrderSent).
+   * Pedido de envio do PDF atual ao cliente. NÃO envia: grava o pedido (ReportDelivery) e
+   * acorda a fila, que manda o e-mail, registra no histórico e avisa no sino.
+   *
+   * - Só a gestão (dono, administrador, gestor) envia; técnico e financeiro não.
+   * - WhatsApp (e "Ambos") ainda não existe: 422 CHANNEL_UNAVAILABLE.
+   * - Mesmo pedido com um envio ainda pendente, enviando ou já enviado: devolve o existente
+   *   (`deduplicated: true`) — é o clique duplo. Reenviar de propósito: `resend: true`.
+   * - Limites (5 por OS e 100 por empresa em 24 h) contam os envios pedidos que não
+   *   falharam; o pedido deduplicado não conta como envio novo.
    */
   async send(
     actor: Actor,
     workOrderId: string,
-    input: { to: string; message: string | null; copyToMe: boolean },
+    input: {
+      to: string;
+      message: string | null;
+      copyToMe: boolean;
+      channel: DeliveryRequestChannel;
+      resend: boolean;
+    },
   ) {
     const orgId = actor.organizationId;
-    const order = await findScopedWorkOrder(this.prisma, actor, workOrderId, {
-      number: true,
-      status: true,
-      organization: { select: { name: true, email: true } },
-      customer: { select: { name: true } },
-    });
+    const order = await findScopedWorkOrder(this.prisma, actor, workOrderId, { status: true });
+    if (!MANAGEMENT_ROLES.includes(actor.role)) {
+      throw new AppError(
+        403,
+        "FORBIDDEN",
+        "Só o dono, o administrador ou o gestor enviam o relatório ao cliente.",
+      );
+    }
+    if (!AVAILABLE_CHANNELS.includes(input.channel)) {
+      throw new AppError(422, "CHANNEL_UNAVAILABLE", "WhatsApp em breve.");
+    }
     if (order.status !== "COMPLETED") {
       throw new AppError(
         409,
@@ -454,26 +523,74 @@ export class ReportsService {
     const report = await this.prisma.workOrderReport.findFirst({
       where: { workOrderId, organizationId: orgId },
       orderBy: { version: "desc" },
-      select: { fileKey: true, verifyCode: true, status: true, supersededAt: true },
+      select: { id: true, fileKey: true, status: true, supersededAt: true },
     });
     if (!report?.fileKey || report.status !== "READY" || report.supersededAt) {
       throw new AppError(409, "REPORT_NOT_READY", "O PDF ainda não está pronto. Gere de novo.");
     }
 
-    const since = new Date(Date.now() - DAY_MS);
-    const [perOrder, perOrg] = await Promise.all([
-      this.prisma.workOrderEvent.count({
-        where: {
-          workOrderId,
+    const channel = "EMAIL";
+    const destination = input.to.toLowerCase();
+    const base = deliveryKeyBase({ workOrderId, reportId: report.id, channel, destination });
+    const previous = await this.prisma.reportDelivery.findMany({
+      where: { organizationId: orgId, idempotencyKey: { startsWith: `${base}#` } },
+      select: deliveryFields,
+    });
+    const plan = deliveryRequestPlan(base, previous, input.resend);
+    if (plan.action === "reuse") return this.toDeliveryResponse(plan.existing, true);
+
+    await this.checkSendLimits(orgId, workOrderId);
+    const me = input.copyToMe
+      ? await this.prisma.user.findFirst({
+          where: { id: actor.userId, organizationId: orgId },
+          select: { email: true },
+        })
+      : null;
+    const copyTo = me?.email && me.email !== destination ? me.email : null;
+
+    let created: DeliveryRow;
+    try {
+      created = await this.prisma.reportDelivery.create({
+        data: {
           organizationId: orgId,
-          type: "REPORT_SENT",
-          createdAt: { gte: since },
+          workOrderId,
+          reportId: report.id,
+          channel,
+          destination,
+          copyTo,
+          message: input.message,
+          idempotencyKey: plan.idempotencyKey,
+          requestedById: actor.userId,
+          requestedByName: actor.userName,
         },
-      }),
-      this.prisma.workOrderEvent.count({
-        where: { organizationId: orgId, type: "REPORT_SENT", createdAt: { gte: since } },
-      }),
+        select: deliveryFields,
+      });
+    } catch (err) {
+      // Dois cliques ao mesmo tempo: os dois calcularam a mesma chave; o banco (chave
+      // única) deixa passar só um. O outro devolve o envio que ganhou.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        const winner = await this.prisma.reportDelivery.findFirst({
+          where: { organizationId: orgId, idempotencyKey: plan.idempotencyKey },
+          select: deliveryFields,
+        });
+        if (winner) return this.toDeliveryResponse(winner, true);
+      }
+      throw err;
+    }
+    this.queue?.wake();
+    return this.toDeliveryResponse(created, false);
+  }
+
+  /** 5 por OS e 100 por empresa em 24 h (pedidos que não falharam). */
+  private async checkSendLimits(organizationId: string, workOrderId: string) {
+    const since = new Date(Date.now() - DAY_MS);
+    const counted = { createdAt: { gte: since }, status: { not: "FAILED" } };
+    const [perOrder, perOrg] = await Promise.all([
+      this.prisma.reportDelivery.count({ where: { organizationId, workOrderId, ...counted } }),
+      this.prisma.reportDelivery.count({ where: { organizationId, ...counted } }),
     ]);
+    // Observação: contagem e gravação não são atômicas; dois pedidos simultâneos podem
+    // passar 1 além do limite — aceitável (há também o limite por minuto na rota).
     if (perOrder >= SEND_LIMITS.perWorkOrderPerDay) {
       throw new AppError(
         429,
@@ -488,65 +605,101 @@ export class ReportsService {
         "Limite diário de envios da empresa atingido. Tente amanhã.",
       );
     }
+  }
 
+  private toDeliveryResponse(row: DeliveryRow, deduplicated: boolean) {
+    return {
+      id: row.id,
+      status: row.status,
+      channel: row.channel,
+      destination: row.destination,
+      copyTo: row.copyTo,
+      deduplicated,
+    };
+  }
+
+  /** Envio como sai na listagem e no acompanhamento (com a versão do PDF). */
+  private toDeliveryApi(row: DeliveryRow & { report: { version: number; verifyCode: string } }) {
+    const { report, idempotencyKey: _key, ...rest } = row;
+    void _key;
+    return {
+      ...rest,
+      reportVersion: report.version,
+      reportVerifyCode: formatVerifyCode(report.verifyCode),
+    };
+  }
+
+  /** Envios da OS, mais novo primeiro (escopo: empresa; técnico só nas OS dele). */
+  async listDeliveries(actor: Actor, workOrderId: string) {
+    await findScopedWorkOrder(this.prisma, actor, workOrderId, { id: true });
+    const rows = await this.prisma.reportDelivery.findMany({
+      where: { workOrderId, organizationId: actor.organizationId },
+      select: { ...deliveryFields, report: { select: { version: true, verifyCode: true } } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 100,
+    });
+    return { data: rows.map((row) => this.toDeliveryApi(row)) };
+  }
+
+  /** Um envio (a tela consulta até sair de PENDING/SENDING e mostra o aviso). */
+  async getDelivery(actor: Actor, workOrderId: string, deliveryId: string) {
+    await findScopedWorkOrder(this.prisma, actor, workOrderId, { id: true });
+    const row = await this.prisma.reportDelivery.findFirst({
+      where: { id: deliveryId, workOrderId, organizationId: actor.organizationId },
+      select: { ...deliveryFields, report: { select: { version: true, verifyCode: true } } },
+    });
+    if (!row) throw new AppError(404, "DELIVERY_NOT_FOUND", "Envio não encontrado.");
+    return this.toDeliveryApi(row);
+  }
+
+  /**
+   * Chamado PELA FILA: monta e manda o e-mail de um envio. Lança erro se falhar (a fila
+   * decide se tenta de novo). PDF substituído ou arquivo sumido: falha permanente.
+   * Anexo, cópia, resposta para a empresa e o texto livre (marcado e escapado) são os
+   * mesmos de antes da fila.
+   */
+  async deliverEmail(delivery: QueuedDelivery) {
+    const orgId = delivery.organizationId;
+    const report = await this.prisma.workOrderReport.findFirst({
+      where: { id: delivery.reportId, workOrderId: delivery.workOrderId, organizationId: orgId },
+      select: { fileKey: true, status: true, supersededAt: true, verifyCode: true },
+    });
+    if (!report?.fileKey || report.status !== "READY") {
+      throw new PermanentDeliveryError("PDF desta versão não está disponível.");
+    }
+    if (report.supersededAt) {
+      throw new PermanentDeliveryError("PDF substituído por uma versão mais nova. Envie de novo.");
+    }
     assertOwnedKey(report.fileKey, orgId);
     const pdf = await this.storage.get(report.fileKey);
-    if (!pdf)
-      throw new AppError(409, "REPORT_NOT_READY", "O PDF não foi encontrado. Gere de novo.");
-    const me = input.copyToMe
-      ? await this.prisma.user.findFirst({
-          where: { id: actor.userId, organizationId: orgId },
-          select: { email: true },
-        })
-      : null;
+    if (!pdf) throw new PermanentDeliveryError("Arquivo do PDF não encontrado. Gere de novo.");
+    const order = await this.prisma.workOrder.findFirstOrThrow({
+      where: { id: delivery.workOrderId, organizationId: orgId },
+      select: { number: true, organization: { select: { name: true, email: true } } },
+    });
 
     const code = formatWorkOrderNumber(order.number);
     const company = order.organization.name;
     const link = verifyUrl(this.appUrl, report.verifyCode);
     // Texto livre vem marcado como da empresa, para o cliente não confundir com o sistema.
-    // Observação: contagem e registro do envio não são atômicos; dois envios simultâneos
-    // podem passar 1 além do limite — aceitável (há também o limite por minuto na rota).
-    const intro = input.message
+    const intro = delivery.message
       ? `Mensagem de ${company}:
-${input.message}`
+${delivery.message}`
       : `Olá! Segue o relatório do atendimento ${code}.`;
     const text = `${intro}\n\nO relatório está em anexo (PDF). Para conferir a autenticidade: ${link}\n\n${company}`;
     const html = `<p>${escapeHtml(intro).replace(/\n/g, "<br>")}</p><p>O relatório está em anexo (PDF). Para conferir a autenticidade, acesse <a href="${escapeHtml(link)}">${escapeHtml(link)}</a>.</p><p>${escapeHtml(company)}</p>`;
-    try {
-      await this.mailer.send({
-        to: input.to,
-        ...(me?.email && me.email !== input.to ? { cc: [me.email] } : {}),
-        // Resposta do cliente vai para a empresa, não para o remetente do sistema.
-        ...(order.organization.email ? { replyTo: order.organization.email } : {}),
-        subject: `Relatório de atendimento ${code} — ${company}`,
-        text,
-        html,
-        attachments: [
-          { filename: `Relatorio-${code}.pdf`, content: pdf, contentType: "application/pdf" },
-        ],
-      });
-    } catch (err) {
-      this.log.error({ err, workOrderId }, "Falha ao enviar o PDF da OS por e-mail");
-      throw new AppError(
-        502,
-        "MAIL_FAILED",
-        "Não foi possível enviar o e-mail agora. Tente de novo.",
-      );
-    }
-
-    await this.prisma.$transaction(async (tx) => {
-      await recordWorkOrderEvent(
-        tx,
-        actor,
-        workOrderId,
-        "REPORT_SENT",
-        "EMAIL",
-        input.to,
-        me?.email ? `cópia para ${me.email}` : null,
-      );
-      await notifyWorkOrderSent(tx, { organizationId: orgId, workOrderId });
+    await this.mailer.send({
+      to: delivery.destination,
+      ...(delivery.copyTo ? { cc: [delivery.copyTo] } : {}),
+      // Resposta do cliente vai para a empresa, não para o remetente do sistema.
+      ...(order.organization.email ? { replyTo: order.organization.email } : {}),
+      subject: `Relatório de atendimento ${code} — ${company}`,
+      text,
+      html,
+      attachments: [
+        { filename: `Relatorio-${code}.pdf`, content: pdf, contentType: "application/pdf" },
+      ],
     });
-    return { sent: true, to: input.to, copyTo: me?.email ?? null };
   }
 
   /* ------------------------------------------------------------------ verificação pública */
