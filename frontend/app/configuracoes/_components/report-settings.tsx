@@ -19,6 +19,7 @@ import { maskPhone } from "@/lib/format";
 import {
   BRAND_COLOR_SUGGESTIONS,
   MAX_UPLOAD_BYTES,
+  REPORT_OPTIONS,
   REPORT_TEMPLATES,
   SETTINGS_ADDRESS_MAX,
   SETTINGS_WARRANTY_MAX,
@@ -30,6 +31,7 @@ import {
   reportsApi,
   settingsDraftFrom,
   validateReportSettings,
+  type ReportOptionKey,
   type ReportSettings,
   type ReportSettingsDraft,
   type ReportTemplate,
@@ -39,8 +41,9 @@ import { useBlobUrl } from "@/lib/use-blob-url";
 
 /**
  * Configurações › Relatório PDF (só dono e administrador — settings:manage).
- * Modelo (5 cards), cor da empresa, logo, dados que saem no cabeçalho do PDF e texto
- * padrão da garantia. "Ver exemplo" usa o modelo e a cor escolhidos mesmo antes de salvar.
+ * Modelo (5 cards), cor da empresa, logo, dados que saem no cabeçalho do PDF, texto
+ * padrão da garantia e os interruptores "o que sai no PDF" (sim/não). "Ver exemplo" usa o
+ * modelo, a cor e os interruptores escolhidos mesmo antes de salvar.
  */
 export function ReportSettingsSection() {
   const query = useApiQuery<ReportSettings>(reportPaths.settings);
@@ -86,6 +89,12 @@ function ReportSettingsForm({ initial }: { initial: ReportSettings }) {
     setSavedOk(false);
   };
 
+  /** Liga/desliga um item do PDF (vale ao salvar; o "Ver exemplo" já mostra). */
+  const toggleOption = (key: ReportOptionKey) => {
+    setDraft((d) => ({ ...d, options: { ...d.options, [key]: !d.options[key] } }));
+    setSavedOk(false);
+  };
+
   async function save(event: FormEvent) {
     event.preventDefault();
     const problems = validateReportSettings(draft);
@@ -117,7 +126,7 @@ function ReportSettingsForm({ initial }: { initial: ReportSettings }) {
     setSampleError("");
     try {
       await openPdfInNewTab(
-        () => reportsApi.sample(draft.template, color),
+        () => reportsApi.sample(draft.template, color, draft.options),
         `Exemplo-${draft.template}.pdf`,
       );
     } catch (err) {
@@ -284,6 +293,47 @@ function ReportSettingsForm({ initial }: { initial: ReportSettings }) {
             </small>
           </label>
         </div>
+      </section>
+
+      <section className="pdf-options" aria-labelledby="pdf-options-title">
+        <h3 id="pdf-options-title">O que sai no PDF</h3>
+        <p className="pdf-muted-line">
+          Desligue o que não quer mostrar ao cliente. O resto do PDF se reorganiza sem deixar
+          buraco. Use “Ver exemplo em PDF” para conferir antes de salvar.
+        </p>
+        <ul className="pdf-switches">
+          {REPORT_OPTIONS.map((option) => {
+            const on = draft.options[option.key];
+            const id = `pdf-option-${option.key}`;
+            return (
+              <li key={option.key}>
+                <button
+                  id={id}
+                  type="button"
+                  role="switch"
+                  aria-checked={on}
+                  aria-labelledby={`${id}-label`}
+                  aria-describedby={`${id}-hint`}
+                  className="pdf-switch"
+                  onClick={() => toggleOption(option.key)}
+                >
+                  <span className="pdf-switch-track" aria-hidden>
+                    <span className="pdf-switch-thumb" />
+                  </span>
+                  <span className="pdf-switch-state" aria-hidden>
+                    {on ? "Sim" : "Não"}
+                  </span>
+                </button>
+                {/* O texto também liga/desliga (label de um botão aciona o botão). O nome
+                    lido pelo leitor de tela é só o título; a explicação vai como descrição. */}
+                <label htmlFor={id} className="pdf-switch-text">
+                  <b id={`${id}-label`}>{option.label}</b>
+                  <small id={`${id}-hint`}>{option.hint}</small>
+                </label>
+              </li>
+            );
+          })}
+        </ul>
       </section>
 
       <div className="settings-info">

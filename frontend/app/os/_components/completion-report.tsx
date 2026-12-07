@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { CheckCircle2, ClipboardCheck, Save } from "lucide-react";
 import { Panel } from "@/components/ui";
 import { ApiError } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { orderFieldErrors, ordersApi, type WorkOrderDetail } from "@/lib/ordens";
 import {
   COMPLETION_TEXT_MAX,
@@ -12,11 +13,15 @@ import {
   PAYMENT_STATUS_LABELS,
   completionPayload,
   completionValuesFrom,
-  formatWarranty,
+  formatOrderWarranty,
+  reportPaths,
   validateCompletion,
+  warrantyTermsPreview,
   type CompletionValues,
   type PaymentStatus,
+  type ReportSettings,
 } from "@/lib/relatorio";
+import { useApiQuery } from "@/lib/use-api";
 
 /** Atalhos de garantia (toque único no celular). */
 const WARRANTY_SHORTCUTS = [30, 90, 180, 365];
@@ -41,7 +46,8 @@ function paymentText(order: WorkOrderDetail): string {
  * Bloco "Relatório de conclusão" do detalhe da OS (o que vai no PDF entregue ao cliente).
  * Editável direto na tela, sem trocar de página (mais simples para o técnico no celular):
  * - técnico: serviço realizado e observações;
- * - gestão: também forma/situação do pagamento e dias de garantia.
+ * - gestão: também forma/situação do pagamento e a garantia ("Este serviço tem garantia?"
+ *   Sim/Não; com Sim, os dias e um trecho do texto padrão da empresa).
  * Depois de concluída (ou para quem só consulta), mostra os valores só para leitura.
  */
 export function CompletionReport({
@@ -72,7 +78,7 @@ export function CompletionReport({
             </div>
             <div>
               <dt>Garantia</dt>
-              <dd>{formatWarranty(order.warrantyDays)}</dd>
+              <dd>{formatOrderWarranty(order)}</dd>
             </div>
           </div>
         </dl>
@@ -95,6 +101,13 @@ function PanelTitle() {
 
 function CompletionForm({ order, onSaved }: { order: WorkOrderDetail; onSaved: () => void }) {
   const canManage = order.permissions.canEditAll;
+  const { can } = useAuth();
+  // Texto padrão da garantia: só quem mexe nas configurações (dono e administrador) lê a
+  // rota; para o gestor a tela só explica que o texto da empresa entra no PDF.
+  const settings = useApiQuery<ReportSettings>(
+    canManage && can("settings:manage") ? reportPaths.settings : null,
+  );
+  const termsPreview = warrantyTermsPreview(settings.data?.warrantyTerms);
   // "initial" = o que está salvo; muda depois de salvar, para o botão voltar a ficar inativo.
   const [initial, setInitial] = useState<CompletionValues>(() => completionValuesFrom(order));
   const [values, setValues] = useState<CompletionValues>(initial);
@@ -226,51 +239,90 @@ function CompletionForm({ order, onSaved }: { order: WorkOrderDetail; onSaved: (
                 ))}
               </div>
             </fieldset>
-            <div className="pdf-field pdf-field-wide">
-              <label htmlFor="os-warranty">Garantia</label>
-              <div className="pdf-warranty">
-                <div className="form-input cad-affix pdf-warranty-input">
-                  <input
-                    id="os-warranty"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    maxLength={4}
-                    placeholder="Ex.: 90"
-                    value={values.warrantyDays}
-                    aria-invalid={errors.warrantyDays ? true : undefined}
-                    aria-describedby="os-warranty-help"
-                    onChange={(e) => set("warrantyDays", e.target.value.replace(/\D/g, ""))}
-                  />
-                  <span>dias</span>
-                </div>
-                <div className="pdf-shortcuts" role="group" aria-label="Atalhos de garantia">
-                  {WARRANTY_SHORTCUTS.map((days) => (
-                    <button
-                      key={days}
-                      type="button"
-                      className={values.warrantyDays === String(days) ? "selected" : ""}
-                      aria-pressed={values.warrantyDays === String(days)}
-                      onClick={() => set("warrantyDays", String(days))}
-                    >
-                      {days} dias
-                    </button>
-                  ))}
-                </div>
+            <fieldset className="pdf-field pdf-field-wide pdf-choice">
+              <legend>Este serviço tem garantia?</legend>
+              <div className="pdf-choice-row">
+                {[true, false].map((enabled) => (
+                  <label
+                    key={String(enabled)}
+                    className={values.warrantyEnabled === enabled ? "selected" : ""}
+                  >
+                    <input
+                      type="radio"
+                      name="os-warranty-enabled"
+                      checked={values.warrantyEnabled === enabled}
+                      onChange={() => {
+                        set("warrantyEnabled", enabled);
+                        // "Não" esconde os dias: o erro deles também some.
+                        setErrors((e) => ({ ...e, warrantyDays: "" }));
+                      }}
+                    />
+                    {enabled ? "Sim" : "Não"}
+                  </label>
+                ))}
               </div>
-              <small
-                id="os-warranty-help"
-                className={errors.warrantyDays ? "cad-field-error" : "cad-field-hint"}
-              >
-                {errors.warrantyDays ||
-                  "Deixe vazio se não houver garantia combinada; 0 = sem garantia."}
-              </small>
-            </div>
+              {!values.warrantyEnabled && (
+                <small className="cad-field-hint">
+                  Sem garantia: o bloco de garantia não sai no PDF.
+                </small>
+              )}
+            </fieldset>
+            {values.warrantyEnabled && (
+              <div className="pdf-field pdf-field-wide">
+                <label htmlFor="os-warranty">Prazo da garantia *</label>
+                <div className="pdf-warranty">
+                  <div className="form-input cad-affix pdf-warranty-input">
+                    <input
+                      id="os-warranty"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={4}
+                      placeholder="Ex.: 90"
+                      value={values.warrantyDays}
+                      aria-invalid={errors.warrantyDays ? true : undefined}
+                      aria-describedby="os-warranty-help"
+                      onChange={(e) => set("warrantyDays", e.target.value.replace(/\D/g, ""))}
+                    />
+                    <span>dias</span>
+                  </div>
+                  <div className="pdf-shortcuts" role="group" aria-label="Atalhos de garantia">
+                    {WARRANTY_SHORTCUTS.map((days) => (
+                      <button
+                        key={days}
+                        type="button"
+                        className={values.warrantyDays === String(days) ? "selected" : ""}
+                        aria-pressed={values.warrantyDays === String(days)}
+                        onClick={() => set("warrantyDays", String(days))}
+                      >
+                        {days} dias
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <small
+                  id="os-warranty-help"
+                  className={errors.warrantyDays ? "cad-field-error" : "cad-field-hint"}
+                >
+                  {errors.warrantyDays || "De 1 a 3650 dias (10 anos)."}
+                </small>
+                {/* Texto padrão da empresa: trecho, quando a tela consegue ler; senão o aviso. */}
+                <p className="pdf-warranty-terms">
+                  {termsPreview ? (
+                    <>
+                      Entra no PDF junto com o prazo: <q>{termsPreview}</q>
+                    </>
+                  ) : (
+                    "O texto padrão da garantia da empresa (Configurações › Relatório PDF) entra no PDF junto com o prazo."
+                  )}
+                </p>
+              </div>
+            )}
           </div>
         ) : (
           // Técnico vê, mas não muda pagamento e garantia (o servidor recusaria).
           <p className="pdf-muted-line">
-            Pagamento: <b>{paymentText(order)}</b> · Garantia:{" "}
-            <b>{formatWarranty(order.warrantyDays)}</b> <span>(a gestão preenche)</span>
+            Pagamento: <b>{paymentText(order)}</b> · Garantia: <b>{formatOrderWarranty(order)}</b>{" "}
+            <span>(a gestão preenche)</span>
           </p>
         )}
 

@@ -2,6 +2,8 @@
 // fotos, assinatura, Configurações › Relatório PDF e a verificação pública.
 import { describe, expect, it } from "vitest";
 import {
+  ALL_REPORT_OPTIONS,
+  REPORT_OPTIONS,
   bufferToHex,
   completionPayload,
   completionValuesFrom,
@@ -11,6 +13,7 @@ import {
   fitWithin,
   formatDateTimeLong,
   formatFileSize,
+  formatOrderWarranty,
   formatPageCount,
   formatVerifyCode,
   formatWarranty,
@@ -39,6 +42,7 @@ import {
   validateSendForm,
   validateSignerName,
   verifyPath,
+  warrantyTermsPreview,
   type CompletionValues,
   type ReportSettings,
   type ReportSettingsDraft,
@@ -131,6 +135,22 @@ describe("caminhos da API", () => {
     expect(samplePath("CLASSIC", "azul")).toBe("/api/v1/settings/report/sample?template=CLASSIC");
   });
 
+  it("manda os interruptores do exemplo com os nomes da API", () => {
+    const query = new URLSearchParams(
+      samplePath("CLASSIC", "#1264ed", {
+        ...ALL_REPORT_OPTIONS,
+        showPrices: false,
+        showPhotos: false,
+      }).split("?")[1],
+    );
+    expect(query.get("showPrices")).toBe("false");
+    expect(query.get("showPhotos")).toBe("false");
+    expect(query.get("showPayment")).toBe("true");
+    expect(query.get("showTimes")).toBe("true");
+    // Os 7 interruptores vão (o que não for mandado usaria o salvo).
+    expect(REPORT_OPTIONS.every(({ key }) => query.has(key))).toBe(true);
+  });
+
   it("escapa o código da verificação pública", () => {
     expect(verifyPath(" 7F3K-92QA-XM4P ")).toBe("/api/v1/public/reports/7F3K-92QA-XM4P");
     expect(verifyPath("a/b")).toBe("/api/v1/public/reports/a%2Fb");
@@ -181,19 +201,48 @@ describe("relatório de conclusão", () => {
     technicianNotes: "",
     paymentMethod: "",
     paymentStatus: "",
+    warrantyEnabled: false,
     warrantyDays: "",
+  };
+  const source = {
+    workPerformed: "Limpeza",
+    technicianNotes: null,
+    paymentMethod: "PIX" as const,
+    paymentStatus: null,
+    warrantyEnabled: true,
+    warrantyDays: 90,
   };
 
   it("converte os dados da OS para o formulário", () => {
-    expect(
-      completionValuesFrom({
-        workPerformed: "Limpeza",
-        technicianNotes: null,
-        paymentMethod: "PIX",
-        paymentStatus: null,
-        warrantyDays: 0,
-      }),
-    ).toEqual({ ...empty, workPerformed: "Limpeza", paymentMethod: "PIX", warrantyDays: "0" });
+    expect(completionValuesFrom(source)).toEqual({
+      ...empty,
+      workPerformed: "Limpeza",
+      paymentMethod: "PIX",
+      warrantyEnabled: true,
+      warrantyDays: "90",
+    });
+    // Garantia desligada: os dias começam vazios (mesmo se a OS tiver um valor antigo).
+    expect(completionValuesFrom({ ...source, warrantyEnabled: false })).toMatchObject({
+      warrantyEnabled: false,
+      warrantyDays: "",
+    });
+  });
+
+  it("escreve a garantia da OS para leitura", () => {
+    expect(formatOrderWarranty({ warrantyEnabled: true, warrantyDays: 90 })).toBe("90 dias");
+    expect(formatOrderWarranty({ warrantyEnabled: true, warrantyDays: 1 })).toBe("1 dia");
+    expect(formatOrderWarranty({ warrantyEnabled: false, warrantyDays: null })).toBe(
+      "Sem garantia",
+    );
+    expect(formatOrderWarranty({ warrantyEnabled: false, warrantyDays: 30 })).toBe("Sem garantia");
+  });
+
+  it("corta o texto padrão da garantia num trecho", () => {
+    expect(warrantyTermsPreview(null)).toBe("");
+    expect(warrantyTermsPreview("  Cobre   o serviço.  ")).toBe("Cobre o serviço.");
+    const long = warrantyTermsPreview("a".repeat(300), 20);
+    expect(long).toHaveLength(20);
+    expect(long.endsWith("…")).toBe(true);
   });
 
   it("lê a garantia em dias", () => {
@@ -219,6 +268,7 @@ describe("relatório de conclusão", () => {
       ...empty,
       workPerformed: "x".repeat(2001),
       technicianNotes: "y".repeat(2001),
+      warrantyEnabled: true,
       warrantyDays: "99999",
     });
     expect(Object.keys(errors).sort()).toEqual([
@@ -228,8 +278,22 @@ describe("relatório de conclusão", () => {
     ]);
   });
 
+  it("garantia ligada exige os dias (1 a 3650); desligada ignora os dias", () => {
+    const on = { ...empty, warrantyEnabled: true };
+    expect(validateCompletion({ ...on, warrantyDays: "" }).warrantyDays).toMatch(/1 a 3650/);
+    expect(validateCompletion({ ...on, warrantyDays: "0" }).warrantyDays).toMatch(/1 a 3650/);
+    expect(validateCompletion({ ...on, warrantyDays: "3651" }).warrantyDays).toMatch(/10 anos/);
+    expect(validateCompletion({ ...on, warrantyDays: "90" })).toEqual({});
+    expect(validateCompletion({ ...empty, warrantyDays: "abc" })).toEqual({});
+  });
+
   it("manda só o que mudou; texto apagado vira null", () => {
-    const initial = { ...empty, workPerformed: "Limpeza", warrantyDays: "90" };
+    const initial = {
+      ...empty,
+      workPerformed: "Limpeza",
+      warrantyEnabled: true,
+      warrantyDays: "90",
+    };
     expect(completionPayload(initial, initial, { canManage: true })).toEqual({});
     expect(
       completionPayload(
@@ -245,28 +309,52 @@ describe("relatório de conclusão", () => {
   });
 
   it("gestão manda pagamento e garantia", () => {
+    const manage = { canManage: true };
+    // Liga a garantia: vai ligada + dias.
     expect(
       completionPayload(
-        { ...empty, paymentMethod: "PIX", paymentStatus: "PAID", warrantyDays: "30" },
-        empty,
-        { canManage: true },
-      ),
-    ).toEqual({ paymentMethod: "PIX", paymentStatus: "PAID", warrantyDays: 30 });
-    expect(
-      completionPayload(
-        empty,
-        { ...empty, paymentMethod: "CASH", warrantyDays: "30" },
         {
-          canManage: true,
+          ...empty,
+          paymentMethod: "PIX",
+          paymentStatus: "PAID",
+          warrantyEnabled: true,
+          warrantyDays: "30",
         },
+        empty,
+        manage,
       ),
-    ).toEqual({ paymentMethod: null, warrantyDays: null });
+    ).toEqual({
+      paymentMethod: "PIX",
+      paymentStatus: "PAID",
+      warrantyEnabled: true,
+      warrantyDays: 30,
+    });
+    const withWarranty = { ...empty, warrantyEnabled: true, warrantyDays: "30" };
+    // Desliga: vai só desligada, sem dias (dias junto dariam 400 no servidor).
+    expect(
+      completionPayload({ ...withWarranty, warrantyEnabled: false }, withWarranty, manage),
+    ).toEqual({ warrantyEnabled: false });
+    // Só muda os dias: vai ligada + dias novos.
+    expect(
+      completionPayload({ ...withWarranty, warrantyDays: "90" }, withWarranty, manage),
+    ).toEqual({ warrantyEnabled: true, warrantyDays: 90 });
+    // Dias digitados com a garantia desligada não contam como mudança.
+    expect(completionPayload({ ...empty, warrantyDays: "45" }, empty, manage)).toEqual({});
+    expect(completionPayload(empty, { ...empty, paymentMethod: "CASH" }, manage)).toEqual({
+      paymentMethod: null,
+    });
   });
 
   it("técnico nunca manda pagamento nem garantia (o servidor recusaria)", () => {
     expect(
       completionPayload(
-        { ...empty, workPerformed: "Feito", paymentMethod: "PIX", warrantyDays: "30" },
+        {
+          ...empty,
+          workPerformed: "Feito",
+          paymentMethod: "PIX",
+          warrantyEnabled: true,
+          warrantyDays: "30",
+        },
         empty,
         { canManage: false },
       ),
@@ -317,6 +405,8 @@ describe("Configurações › Relatório PDF", () => {
     warrantyTerms: null,
     hasLogo: false,
     templates: ["CLASSIC", "BAND", "MINIMAL", "COMPACT", "FORM"],
+    ...ALL_REPORT_OPTIONS,
+    showPayment: false,
   };
 
   it("normaliza a cor", () => {
@@ -342,6 +432,7 @@ describe("Configurações › Relatório PDF", () => {
       email: "contato@climatiza.com",
       address: "",
       warrantyTerms: "",
+      options: { ...ALL_REPORT_OPTIONS, showPayment: false },
     });
   });
 
@@ -396,6 +487,21 @@ describe("Configurações › Relatório PDF", () => {
       email: "novo@climatiza.com",
       address: "Rua A, 10",
     });
+  });
+
+  it("manda só os interruptores que mudaram", () => {
+    const saved = settingsDraftFrom(settings);
+    expect(
+      reportSettingsPayload(
+        { ...saved, options: { ...saved.options, showPayment: true, showPhotos: false } },
+        saved,
+      ),
+    ).toEqual({ showPayment: true, showPhotos: false });
+  });
+
+  it("tem um texto curto para cada interruptor", () => {
+    expect(REPORT_OPTIONS.map((o) => o.key).sort()).toEqual(Object.keys(ALL_REPORT_OPTIONS).sort());
+    expect(REPORT_OPTIONS.every((o) => o.label && o.hint.startsWith("Desligado"))).toBe(true);
   });
 });
 

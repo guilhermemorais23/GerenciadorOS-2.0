@@ -103,6 +103,8 @@ export type WorkOrderDetail = Omit<WorkOrderSummaryRow, "customer" | "technician
   /** Pagamento e garantia: só a gestão preenche. */
   paymentMethod: PaymentMethod | null;
   paymentStatus: PaymentStatus | null;
+  /** "Este serviço tem garantia?" Ligada = dias de 1 a 3650; desligada = sem bloco no PDF. */
+  warrantyEnabled: boolean;
   warrantyDays: number | null;
   /** Última versão do PDF (null = OS ainda sem PDF). */
   latestReport: LatestReport | null;

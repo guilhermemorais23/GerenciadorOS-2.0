@@ -82,8 +82,22 @@ export type WorkOrderSignature = {
   collectedByName: string;
 };
 
+/**
+ * Interruptores "o que sai no PDF" (sim/não), com os mesmos nomes da API (GET/PATCH
+ * /settings/report e a consulta do "Ver exemplo"). Todos ligados por padrão.
+ */
+export type ReportOptionKey =
+  | "showPrices"
+  | "showPayment"
+  | "showTechnicianSignature"
+  | "showPhotos"
+  | "showTechnicianNotes"
+  | "showCustomerDocument"
+  | "showTimes";
+export type ReportOptionFlags = Record<ReportOptionKey, boolean>;
+
 /** Configurações › Relatório PDF. */
-export type ReportSettings = {
+export type ReportSettings = ReportOptionFlags & {
   name: string;
   document: string | null;
   phone: string | null;
@@ -174,6 +188,58 @@ export const REPORT_TEMPLATES: {
   },
 ];
 
+/**
+ * Interruptores do PDF na ordem da tela, com o texto curto do que some quando desligado.
+ */
+export const REPORT_OPTIONS: { key: ReportOptionKey; label: string; hint: string }[] = [
+  {
+    key: "showPrices",
+    label: "Preços e totais",
+    hint: "Desligado: a tabela de itens sai só com descrição e quantidade, sem valores nem total.",
+  },
+  {
+    key: "showPayment",
+    label: "Pagamento",
+    hint: "Desligado: some a forma e a situação do pagamento.",
+  },
+  {
+    key: "showTechnicianSignature",
+    label: "Assinatura do técnico",
+    hint: "Desligado: sai só a assinatura do cliente.",
+  },
+  {
+    key: "showPhotos",
+    label: "Fotos de antes e depois",
+    hint: "Desligado: o PDF sai sem as fotos (e sem a página delas).",
+  },
+  {
+    key: "showTechnicianNotes",
+    label: "Observações do técnico",
+    hint: "Desligado: some o quadro de observações.",
+  },
+  {
+    key: "showCustomerDocument",
+    label: "CPF/CNPJ do cliente",
+    hint: "Desligado: o documento do cliente não aparece no cabeçalho.",
+  },
+  {
+    key: "showTimes",
+    label: "Horários do atendimento",
+    hint: "Desligado: somem o horário de início e de fim.",
+  },
+];
+
+/** Tudo ligado (padrão das empresas). */
+export const ALL_REPORT_OPTIONS: ReportOptionFlags = {
+  showPrices: true,
+  showPayment: true,
+  showTechnicianSignature: true,
+  showPhotos: true,
+  showTechnicianNotes: true,
+  showCustomerDocument: true,
+  showTimes: true,
+};
+
 /** Cores sugeridas para a marca da empresa (a pessoa também pode escolher outra). */
 export const BRAND_COLOR_SUGGESTIONS: { value: string; label: string }[] = [
   { value: "#1264ed", label: "Azul" },
@@ -238,11 +304,21 @@ export function photoCaptionHeaders(caption: string): Record<string, string> {
   return text ? { "x-photo-caption": encodeURIComponent(text) } : {};
 }
 
-/** PDF de exemplo no modelo e na cor escolhidos (mesmo antes de salvar). */
-export function samplePath(template: ReportTemplate, color: string): string {
+/**
+ * PDF de exemplo no modelo, na cor e com os interruptores escolhidos (mesmo antes de
+ * salvar). Cada interruptor vai como "true"/"false" com o nome da API (showPrices...).
+ */
+export function samplePath(
+  template: ReportTemplate,
+  color: string,
+  options?: ReportOptionFlags,
+): string {
   const query = new URLSearchParams({ template });
   const hex = normalizeHexColor(color);
   if (hex) query.set("color", hex);
+  if (options) {
+    for (const { key } of REPORT_OPTIONS) query.set(key, String(options[key]));
+  }
   return `${SETTINGS}/sample?${query.toString()}`;
 }
 
@@ -301,18 +377,22 @@ export type CompletionPayload = {
   technicianNotes?: string | null;
   paymentMethod?: PaymentMethod | null;
   paymentStatus?: PaymentStatus | null;
+  /** Garantia ligada exige os dias (1 a 3650); desligada vai sem dias. Só a gestão. */
+  warrantyEnabled?: boolean;
   warrantyDays?: number | null;
 };
 
-export type ReportSettingsPayload = Partial<{
-  template: ReportTemplate;
-  brandColor: string;
-  document: string | null;
-  phone: string | null;
-  email: string | null;
-  address: string | null;
-  warrantyTerms: string | null;
-}>;
+export type ReportSettingsPayload = Partial<
+  ReportOptionFlags & {
+    template: ReportTemplate;
+    brandColor: string;
+    document: string | null;
+    phone: string | null;
+    email: string | null;
+    address: string | null;
+    warrantyTerms: string | null;
+  }
+>;
 
 export const reportsApi = {
   uploadPhoto: (orderId: string, phase: PhotoPhase, caption: string, image: Blob) =>
@@ -350,8 +430,8 @@ export const reportsApi = {
       timeoutMs: 90_000,
     }),
   removeLogo: () => apiFetch<ReportSettings>(reportPaths.logo, { method: "DELETE" }),
-  sample: (template: ReportTemplate, color: string) =>
-    apiFetchBlob(samplePath(template, color), { timeoutMs: 60_000 }),
+  sample: (template: ReportTemplate, color: string, options?: ReportOptionFlags) =>
+    apiFetchBlob(samplePath(template, color, options), { timeoutMs: 60_000 }),
 };
 
 /* ----------------------------------------------------------------------------------------
@@ -491,6 +571,9 @@ export type CompletionValues = {
   technicianNotes: string;
   paymentMethod: "" | PaymentMethod;
   paymentStatus: "" | PaymentStatus;
+  /** "Este serviço tem garantia?" Sim/Não. */
+  warrantyEnabled: boolean;
+  /** Dias digitados (só valem com a garantia ligada). */
   warrantyDays: string;
 };
 
@@ -499,6 +582,7 @@ export type CompletionSource = {
   technicianNotes: string | null;
   paymentMethod: PaymentMethod | null;
   paymentStatus: PaymentStatus | null;
+  warrantyEnabled: boolean;
   warrantyDays: number | null;
 };
 
@@ -509,7 +593,10 @@ export function completionValuesFrom(order: CompletionSource): CompletionValues 
     technicianNotes: order.technicianNotes ?? "",
     paymentMethod: order.paymentMethod ?? "",
     paymentStatus: order.paymentStatus ?? "",
-    warrantyDays: order.warrantyDays === null ? "" : String(order.warrantyDays),
+    warrantyEnabled: order.warrantyEnabled,
+    // Garantia desligada não tem dias (o campo começa vazio ao ligar de novo).
+    warrantyDays:
+      order.warrantyEnabled && order.warrantyDays !== null ? String(order.warrantyDays) : "",
   };
 }
 
@@ -532,6 +619,22 @@ export function formatWarranty(days: number | null | undefined): string {
   return days === 1 ? "1 dia" : `${days} dias`;
 }
 
+/** Garantia da OS para leitura: ligada com dias -> "90 dias"; desligada -> "Sem garantia". */
+export function formatOrderWarranty(order: {
+  warrantyEnabled: boolean;
+  warrantyDays: number | null;
+}): string {
+  if (!order.warrantyEnabled || !order.warrantyDays) return "Sem garantia";
+  return formatWarranty(order.warrantyDays);
+}
+
+/** Trecho do texto padrão da garantia (para mostrar perto da pergunta, sem ocupar a tela). */
+export function warrantyTermsPreview(terms: string | null | undefined, max = 140): string {
+  const text = (terms ?? "").replace(/\s+/g, " ").trim();
+  if (text.length <= max) return text;
+  return `${text.slice(0, max - 1).trimEnd()}…`;
+}
+
 /** Erros por campo (chaves iguais às da API, para casar com os erros do servidor). */
 export function validateCompletion(values: CompletionValues): Record<string, string> {
   const errors: Record<string, string> = {};
@@ -541,8 +644,12 @@ export function validateCompletion(values: CompletionValues): Record<string, str
   if (values.technicianNotes.trim().length > COMPLETION_TEXT_MAX) {
     errors.technicianNotes = `Use no máximo ${COMPLETION_TEXT_MAX} caracteres.`;
   }
-  const warranty = parseWarrantyDays(values.warrantyDays);
-  if (!warranty.ok) errors.warrantyDays = warranty.message;
+  // Garantia: com "Sim", os dias são obrigatórios (1 a 3650); com "Não", os dias não contam.
+  if (values.warrantyEnabled) {
+    const warranty = parseWarrantyDays(values.warrantyDays);
+    if (!warranty.ok) errors.warrantyDays = warranty.message;
+    else if (!warranty.days) errors.warrantyDays = "Informe os dias de garantia (1 a 3650).";
+  }
   return errors;
 }
 
@@ -570,11 +677,17 @@ export function completionPayload(
   if (values.paymentStatus !== initial.paymentStatus) {
     body.paymentStatus = values.paymentStatus || null;
   }
-  const now = parseWarrantyDays(values.warrantyDays);
-  const before = parseWarrantyDays(initial.warrantyDays);
-  const nowDays = now.ok ? now.days : null;
-  const beforeDays = before.ok ? before.days : null;
-  if (nowDays !== beforeDays) body.warrantyDays = nowDays;
+  // Garantia: "Sim" manda ligada + dias; "Não" manda só desligada (dias junto dariam 400).
+  const days = (v: CompletionValues) => {
+    if (!v.warrantyEnabled) return null;
+    const parsed = parseWarrantyDays(v.warrantyDays);
+    return parsed.ok ? parsed.days : null;
+  };
+  const nowDays = days(values);
+  if (values.warrantyEnabled !== initial.warrantyEnabled || nowDays !== days(initial)) {
+    body.warrantyEnabled = values.warrantyEnabled;
+    if (values.warrantyEnabled) body.warrantyDays = nowDays;
+  }
   return body;
 }
 
@@ -659,6 +772,8 @@ export type ReportSettingsDraft = {
   email: string;
   address: string;
   warrantyTerms: string;
+  /** O que sai no PDF (sim/não). */
+  options: ReportOptionFlags;
 };
 
 /**
@@ -680,6 +795,10 @@ export function settingsDraftFrom(settings: ReportSettings): ReportSettingsDraft
     email: settings.email ?? "",
     address: settings.address ?? "",
     warrantyTerms: settings.warrantyTerms ?? "",
+    // Interruptor que não vier da API (servidor antigo) conta como ligado.
+    options: Object.fromEntries(
+      REPORT_OPTIONS.map(({ key }) => [key, settings[key] ?? ALL_REPORT_OPTIONS[key]]),
+    ) as ReportOptionFlags,
   };
 }
 
@@ -730,6 +849,9 @@ export function reportSettingsPayload(
   if (text(draft.address) !== text(saved.address)) body.address = text(draft.address);
   if (text(draft.warrantyTerms) !== text(saved.warrantyTerms)) {
     body.warrantyTerms = text(draft.warrantyTerms);
+  }
+  for (const { key } of REPORT_OPTIONS) {
+    if (draft.options[key] !== saved.options[key]) body[key] = draft.options[key];
   }
   return body;
 }

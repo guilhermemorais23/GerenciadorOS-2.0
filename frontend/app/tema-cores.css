@@ -792,3 +792,21 @@
 :root[data-theme="light"] {
   --toast-shadow: rgba(15, 30, 55, 0.18);
 }
+
+/*
+ * Opções sim/não do PDF (Fase E, etapa 3): interruptores de Configurações › Relatório PDF.
+ * O azul do ligado é o mesmo nos dois temas (é cor de botão); o desligado e a bolinha mudam.
+ */
+:root {
+  --switch-off-bg: #2a3b52;
+  --switch-off-line: #3a5372;
+  --switch-on-bg: #1264ed;
+  --switch-thumb: #e8eef8;
+}
+
+:root[data-theme="light"] {
+  --switch-off-bg: #c3ccd8;
+  --switch-off-line: #a9b5c5;
+  --switch-on-bg: #1264ed;
+  --switch-thumb: #ffffff;
+}
