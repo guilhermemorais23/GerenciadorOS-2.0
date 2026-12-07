@@ -4,11 +4,14 @@ import {
   Building2,
   ClipboardList,
   Bell,
+  FileText,
   ShieldCheck,
   Save,
   UploadCloud,
   CheckCircle2,
 } from "lucide-react";
+import { useAuth } from "@/lib/auth";
+import { ReportSettingsSection } from "./_components/report-settings";
 
 const initial = {
   name: "TechManutenção",
@@ -32,8 +35,14 @@ const initial = {
   notifyNewOS: false,
 };
 export default function ConfiguracoesPage() {
+  const { can } = useAuth();
+  // "Relatório PDF" é a única seção ligada à API (as outras ainda são demonstração), por isso
+  // abre primeiro. Só aparece para quem tem settings:manage (dono e administrador).
+  const canManage = can("settings:manage");
   const [data, setData] = useState(initial);
-  const [section, setSection] = useState("empresa");
+  const [section, setSection] = useState(canManage ? "relatorio" : "empresa");
+  // A seção do PDF tem o próprio "Salvar" (ligado à API); o da demonstração some nela.
+  const isDemo = section !== "relatorio";
   type Settings = typeof initial;
   const upd = <K extends keyof Settings>(key: K, value: Settings[K]) =>
     setData((d) => ({ ...d, [key]: value }));
@@ -47,13 +56,25 @@ export default function ConfiguracoesPage() {
           <h1>Configurações</h1>
           <p>Personalize os dados da empresa e os padrões de operação.</p>
         </div>
-        <button className="settings-save" onClick={save}>
-          <Save size={16} /> Salvar alterações
-        </button>
+        {isDemo && (
+          <button className="settings-save" onClick={save}>
+            <Save size={16} /> Salvar alterações
+          </button>
+        )}
       </div>
       <div className="settings-layout">
         <aside className="settings-nav">
           {[
+            ...(canManage
+              ? [
+                  {
+                    id: "relatorio",
+                    icon: FileText,
+                    label: "Relatório PDF",
+                    desc: "Modelo, cor e logo",
+                  },
+                ]
+              : []),
             { id: "empresa", icon: Building2, label: "Dados da empresa", desc: "Perfil e contato" },
             {
               id: "os",
@@ -68,6 +89,7 @@ export default function ConfiguracoesPage() {
               <button
                 key={item.id}
                 className={section === item.id ? "selected" : ""}
+                aria-current={section === item.id ? "page" : undefined}
                 onClick={() => setSection(item.id)}
               >
                 <Icon size={17} />
@@ -80,6 +102,7 @@ export default function ConfiguracoesPage() {
           })}
         </aside>
         <section className="settings-content">
+          {section === "relatorio" && canManage && <ReportSettingsSection />}
           {section === "empresa" && (
             <>
               <div className="settings-section-head">
@@ -250,14 +273,16 @@ export default function ConfiguracoesPage() {
               </div>
             </>
           )}
-          <div className="settings-footer">
-            <span>
-              <CheckCircle2 size={14} /> Dados demonstrativos · sem persistência
-            </span>
-            <button className="settings-save" onClick={save}>
-              <Save size={15} /> Salvar alterações
-            </button>
-          </div>
+          {isDemo && (
+            <div className="settings-footer">
+              <span>
+                <CheckCircle2 size={14} /> Dados demonstrativos · sem persistência
+              </span>
+              <button className="settings-save" onClick={save}>
+                <Save size={15} /> Salvar alterações
+              </button>
+            </div>
+          )}
         </section>
       </div>
     </div>

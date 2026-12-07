@@ -18,6 +18,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CalendarClock,
+  Lock,
   MapPin,
   Package,
   Plus,
@@ -49,6 +50,7 @@ import {
   formatQuantity,
   formatSchedule,
   isDraftPricePending,
+  itemEditRules,
   itemsPayload,
   localInputToDate,
   orderFieldErrors,
@@ -683,7 +685,7 @@ function OrderItemsEditor({
         <h3>Serviços e materiais</h3>
         <span>
           {priceLocked
-            ? "Os preços são definidos pela gestão. Material novo fica com preço a definir."
+            ? "Os preços são definidos pela gestão. Material novo fica com preço a definir; itens já com preço só a gestão remove ou renomeia."
             : "O valor vem do cadastro do serviço e pode ser ajustado só nesta OS."}
         </span>
       </div>
@@ -698,6 +700,8 @@ function OrderItemsEditor({
             // Linha com preço "a definir" (pendente e sem valor digitado).
             const pending = isDraftPricePending(item);
             const priceCents = parseMoneyToCents(item.price);
+            // Técnico: item já com preço não sai nem muda o nome; serviço novo usa o nome do cadastro.
+            const lock = itemEditRules(item, { priceLocked });
             return (
               <li key={item.key} className="os-item-row">
                 <span className="os-item-tags">
@@ -713,6 +717,10 @@ function OrderItemsEditor({
                     placeholder="Descrição"
                     maxLength={200}
                     value={item.description}
+                    readOnly={lock.descriptionLocked}
+                    title={
+                      lock.descriptionLocked ? "Só a gestão muda a descrição deste item" : undefined
+                    }
                     aria-invalid={err("description") ? true : undefined}
                     onChange={(e) => onChange(item.key, { description: e.target.value })}
                   />
@@ -764,14 +772,24 @@ function OrderItemsEditor({
                 <b className="os-item-total os-money">
                   {pending ? "A definir" : formatMoney(draftTotal(item))}
                 </b>
-                <button
-                  type="button"
-                  className="icon-btn small os-item-remove"
-                  aria-label={`Remover item ${i + 1}`}
-                  onClick={() => onRemove(item.key)}
-                >
-                  <Trash2 size={16} />
-                </button>
+                {lock.canRemove ? (
+                  <button
+                    type="button"
+                    className="icon-btn small os-item-remove"
+                    aria-label={`Remover item ${i + 1}`}
+                    onClick={() => onRemove(item.key)}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                ) : (
+                  // Mantém a coluna alinhada sem o botão de remover.
+                  <span
+                    className="os-item-remove os-item-locked"
+                    title="Só a gestão remove este item"
+                  >
+                    <Lock size={14} aria-label="Item travado" />
+                  </span>
+                )}
               </li>
             );
           })}

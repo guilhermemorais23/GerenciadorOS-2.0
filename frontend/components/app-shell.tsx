@@ -42,7 +42,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { state, refresh } = useAuth();
-  const isPublic = PUBLIC_ROUTES.includes(pathname) || pathname.startsWith("/convite/");
+  // /v/CODIGO = verificação pública do PDF (QR code): qualquer pessoa abre, sem login.
+  const isPublic =
+    PUBLIC_ROUTES.includes(pathname) ||
+    pathname.startsWith("/convite/") ||
+    pathname.startsWith("/v/");
 
   useEffect(() => {
     if (state.status === "authenticated" && !isPublic) {

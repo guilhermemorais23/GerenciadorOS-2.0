@@ -6,12 +6,9 @@ import { useState } from "react";
 import {
   AlertTriangle,
   CalendarClock,
-  Camera,
   CheckCircle2,
   Clock3,
-  FileText,
   List,
-  Mail,
   MapPin,
   Package,
   Pencil,
@@ -40,7 +37,13 @@ import {
   type WorkOrderDetail,
   type WorkOrderStatus,
 } from "@/lib/ordens";
+import { reportPaths, type WorkOrderSignature } from "@/lib/relatorio";
 import { useApiQuery } from "@/lib/use-api";
+import { CompletionReport } from "../_components/completion-report";
+import { OrderPhotos } from "../_components/order-photos";
+import { OrderSignatures } from "../_components/order-signatures";
+import { ReportPanel } from "../_components/report-panel";
+import { SendReportDialog } from "../_components/send-report-dialog";
 
 /** "há 5 min", "há 3 h", "há 2 dias" desde a abertura. */
 function since(iso: string) {
@@ -57,8 +60,10 @@ const FINAL: WorkOrderStatus[] = ["COMPLETED", "CANCELED"];
 /** /os/[id] — detalhe da OS: dados, itens com total, responsável, cliente e histórico. */
 export default function OrderDetailsPage() {
   const { id } = useParams<{ id: string }>();
-  const { can } = useAuth();
+  const { can, state } = useAuth();
   const query = useApiQuery<WorkOrderDetail>(orderPath(id));
+  // Janela de envio do PDF: "completed" = abriu sozinha logo após concluir; "manual" = botão.
+  const [sendDialog, setSendDialog] = useState<null | "completed" | "manual">(null);
   const [busy, setBusy] = useState<WorkOrderStatus | null>(null);
   const [confirming, setConfirming] = useState<WorkOrderStatus | null>(null);
   const [actionError, setActionError] = useState("");
@@ -70,6 +75,16 @@ export default function OrderDetailsPage() {
   const [reopenError, setReopenError] = useState("");
   const [reopening, setReopening] = useState(false);
   const order = query.data && query.data.id === id ? query.data : undefined;
+  // Ao pedir para concluir, confere se o cliente já assinou (aviso suave, não bloqueia).
+  const signatures = useApiQuery<{ data: WorkOrderSignature[] }>(
+    confirming === "COMPLETED" && order ? reportPaths.signatures(order.id) : null,
+  );
+  const missingCustomerSignature =
+    confirming === "COMPLETED" &&
+    !signatures.loading &&
+    !signatures.error &&
+    signatures.data !== undefined &&
+    !signatures.data.data.some((s) => s.role === "CUSTOMER");
 
   if (!order) {
     return (
@@ -84,9 +99,16 @@ export default function OrderDetailsPage() {
     setActionError("");
     setPricePendingError("");
     try {
-      await ordersApi.changeStatus(order!.id, status);
+      const updated = await ordersApi.changeStatus(order!.id, status);
       setConfirming(null);
       query.reload();
+      // Concluiu: abre a janela de envio do PDF (ou o aviso de falha com "Gerar de novo").
+      if (
+        status === "COMPLETED" &&
+        (updated.permissions.canSendReport || updated.permissions.canRegenerateReport)
+      ) {
+        setSendDialog("completed");
+      }
     } catch (err) {
       if (err instanceof ApiError && err.code === "PRICE_PENDING") {
         // Aviso próprio (amarelo), com o caminho para resolver; fecha a confirmação.
@@ -147,6 +169,12 @@ export default function OrderDetailsPage() {
   );
   const secondary = transitions.filter((s) => s !== primary);
   const canOpenCustomer = can("customers:write") && !order.customer.archived;
+  const companyName =
+    state.status === "authenticated" && state.session.kind === "organization"
+      ? state.session.organization.name
+      : null;
+  // Texto do botão enquanto espera: concluir também gera o PDF (pode levar alguns segundos).
+  const waitLabel = busy === "COMPLETED" ? "Concluindo e gerando o PDF…" : "Aguarde…";
 
   const actionButton = (target: WorkOrderStatus, isPrimary: boolean) => (
     <button
@@ -157,7 +185,7 @@ export default function OrderDetailsPage() {
       onClick={() => (FINAL.includes(target) ? setConfirming(target) : void changeStatus(target))}
     >
       {target === "COMPLETED" && <CheckCircle2 size={16} />}
-      {busy === target ? "Aguarde…" : TRANSITION_LABELS[target]}
+      {busy === target ? waitLabel : TRANSITION_LABELS[target]}
     </button>
   );
 
@@ -216,8 +244,14 @@ export default function OrderDetailsPage() {
             {confirming === "COMPLETED" ? `Concluir a ${order.code}?` : `Cancelar a ${order.code}?`}
           </b>{" "}
           {confirming === "COMPLETED"
-            ? "Depois de concluída, a OS não pode mais ser editada (só a gestão pode reabrir). A gestão recebe o aviso no sino."
+            ? "Depois de concluída, a OS não pode mais ser editada (só a gestão pode reabrir). O PDF com fotos e assinaturas é gerado na hora e a gestão recebe o aviso no sino."
             : "A OS cancelada sai da agenda e não pode ser reaberta."}
+          {missingCustomerSignature && (
+            <p className="os-confirm-hint">
+              <AlertTriangle size={15} aria-hidden /> O cliente ainda não assinou. Dá para concluir
+              assim mesmo, mas o PDF sai sem a assinatura dele (colete em “Assinaturas”).
+            </p>
+          )}
           {confirming === "COMPLETED" && pendingCount > 0 && (
             <p className="os-confirm-warning">
               <AlertTriangle size={15} aria-hidden /> Há {pendingCount}{" "}
@@ -240,7 +274,7 @@ export default function OrderDetailsPage() {
               disabled={busy !== null}
               onClick={() => void changeStatus(confirming)}
             >
-              {busy ? "Aguarde…" : confirming === "COMPLETED" ? "Sim, concluir" : "Sim, cancelar"}
+              {busy ? waitLabel : confirming === "COMPLETED" ? "Sim, concluir" : "Sim, cancelar"}
             </button>
           </div>
         </div>
@@ -334,6 +368,16 @@ export default function OrderDetailsPage() {
 
       <div className="detail-grid">
         <section className="detail-main">
+          {/* OS concluída: o PDF vem primeiro (é o que se faz com ela agora: ver e enviar).
+              key: busca a lista de versões de novo quando uma versão nova aparece. */}
+          {order.status === "COMPLETED" && (
+            <ReportPanel
+              key={order.latestReport?.id ?? "sem-pdf"}
+              order={order}
+              onSend={() => setSendDialog("manual")}
+              onChanged={query.reload}
+            />
+          )}
           <Panel>
             <div className="detail-panel-title">
               <h2>Resumo do atendimento</h2>
@@ -427,39 +471,19 @@ export default function OrderDetailsPage() {
             )}
           </Panel>
 
-          {order.status === "COMPLETED" && (
-            <Panel>
-              <div className="detail-panel-title">
-                <h2>Documento da OS</h2>
-              </div>
-              <div className="detail-photo-placeholder">
-                <div>
-                  <FileText size={22} />
-                  <b>Concluída em {formatDateTime(order.completedAt)}</b>
-                  <small>PDF da OS e envio ao cliente chegam na próxima etapa.</small>
-                </div>
-                <button className="btn-secondary" disabled title="Disponível na próxima etapa">
-                  <Mail size={15} /> Enviar ao cliente · em breve
-                </button>
-              </div>
-            </Panel>
-          )}
-
-          <Panel>
-            <div className="detail-panel-title">
-              <h2>Fotos do atendimento</h2>
-            </div>
-            <div className="detail-photo-placeholder">
-              <div>
-                <Camera size={22} />
-                <b>Fotos antes e depois</b>
-                <small>Envio de fotos chega em uma próxima etapa.</small>
-              </div>
-              <button className="btn-secondary" disabled title="Disponível em uma próxima etapa">
-                Adicionar fotos · em breve
-              </button>
-            </div>
-          </Panel>
+          {/* Relatório de conclusão, fotos e assinaturas: o que vai no PDF entregue ao cliente.
+              key: recomeça o formulário quando a OS passa a poder (ou não) ser editada. */}
+          <CompletionReport
+            key={`${order.id}|${order.permissions.canEdit}`}
+            order={order}
+            onSaved={query.reload}
+          />
+          <OrderPhotos
+            orderId={order.id}
+            canCollect={order.permissions.canCollect}
+            onLocked={query.reload}
+          />
+          <OrderSignatures order={order} onChanged={query.reload} />
         </section>
 
         <aside className="detail-side">
@@ -558,6 +582,18 @@ export default function OrderDetailsPage() {
           </Panel>
         </aside>
       </div>
+
+      {/* Só abre com a OS já concluída na tela (logo após concluir, espera o recarregamento). */}
+      {sendDialog && order.status === "COMPLETED" && (
+        <SendReportDialog
+          key={order.latestReport?.id ?? "sem-pdf"}
+          order={order}
+          companyName={companyName}
+          justCompleted={sendDialog === "completed"}
+          onClose={() => setSendDialog(null)}
+          onChanged={query.reload}
+        />
+      )}
     </div>
   );
 }

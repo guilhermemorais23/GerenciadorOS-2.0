@@ -6,6 +6,7 @@
  */
 import { apiFetch } from "./api";
 import { parseMoneyToCents } from "./format";
+import type { CompletionPayload, LatestReport, PaymentMethod, PaymentStatus } from "./relatorio";
 
 /* ----------------------------------------------------------------------------------------
  * Tipos devolvidos pela API (base /api/v1/work-orders)
@@ -68,7 +69,11 @@ export type WorkOrderEventType =
   | "ASSIGNED"
   | "RESCHEDULED"
   | "UPDATED"
-  | "REOPENED";
+  | "REOPENED"
+  | "REPORT_GENERATED"
+  | "REPORT_FAILED"
+  | "REPORT_SENT"
+  | "SIGNED";
 
 export type WorkOrderEvent = {
   id: string;
@@ -92,6 +97,15 @@ export type ScheduleConflict = {
 
 export type WorkOrderDetail = Omit<WorkOrderSummaryRow, "customer" | "technician"> & {
   description: string | null;
+  /** Relatório de conclusão (vai no PDF): o técnico preenche serviço realizado e observações. */
+  workPerformed: string | null;
+  technicianNotes: string | null;
+  /** Pagamento e garantia: só a gestão preenche. */
+  paymentMethod: PaymentMethod | null;
+  paymentStatus: PaymentStatus | null;
+  warrantyDays: number | null;
+  /** Última versão do PDF (null = OS ainda sem PDF). */
+  latestReport: LatestReport | null;
   customer: LinkedRef & {
     type: "COMPANY" | "PERSON";
     phone: string | null;
@@ -111,6 +125,12 @@ export type WorkOrderDetail = Omit<WorkOrderSummaryRow, "customer" | "technician
     canEditPrices: boolean;
     /** Pode reabrir a OS concluída (só gestão). */
     canReopen: boolean;
+    /** Pode tirar/apagar fotos e coletar assinaturas (quem edita, OS não finalizada). */
+    canCollect: boolean;
+    /** Pode enviar o PDF ao cliente (OS concluída com PDF pronto; financeiro não). */
+    canSendReport: boolean;
+    /** Pode pedir "Gerar de novo" (OS concluída e a última versão não está pronta). */
+    canRegenerateReport: boolean;
     transitions: WorkOrderStatus[];
   };
   /** Só nas respostas de criar/editar: OS do mesmo técnico no mesmo horário. */
@@ -282,8 +302,11 @@ export function conflictsPath(input: {
   return `${BASE}/conflicts?${query.toString()}`;
 }
 
-/** Corpo de criar/editar. Datas em ISO; null = remover. */
-export type OrderPayload = {
+/**
+ * Corpo de criar/editar. Datas em ISO; null = remover. Inclui os campos do relatório de
+ * conclusão (serviço realizado, observações, pagamento e garantia).
+ */
+export type OrderPayload = CompletionPayload & {
   customerId?: string;
   title?: string;
   description?: string;
@@ -312,8 +335,13 @@ export const ordersApi = {
   create: (body: OrderPayload) => apiFetch<WorkOrderDetail>(BASE, { method: "POST", body }),
   update: (id: string, body: OrderPayload) =>
     apiFetch<WorkOrderDetail>(orderPath(id), { method: "PATCH", body }),
+  // Concluir gera o PDF antes de responder: dá mais tempo para o servidor.
   changeStatus: (id: string, status: WorkOrderStatus) =>
-    apiFetch<WorkOrderDetail>(`${orderPath(id)}/status`, { method: "POST", body: { status } }),
+    apiFetch<WorkOrderDetail>(`${orderPath(id)}/status`, {
+      method: "POST",
+      body: { status },
+      timeoutMs: status === "COMPLETED" ? 90_000 : undefined,
+    }),
   /** Reabre uma OS concluída (só gestão): volta para "Em andamento" e o motivo vai ao histórico. */
   reopen: (id: string, reason: string) =>
     apiFetch<WorkOrderDetail>(`${orderPath(id)}/reopen`, {
@@ -644,6 +672,31 @@ export function itemsPayload(
   });
 }
 
+/**
+ * Item já salvo e com preço definido: para quem NÃO pode mexer em preço (técnico), ele fica
+ * travado — não pode ser removido nem ter a descrição trocada (o servidor responde 403
+ * ITEM_LOCKED). Material "a definir" continua livre para o técnico.
+ */
+export function isItemLockedForTech(item: Pick<ItemDraft, "id" | "pricePending">): boolean {
+  return Boolean(item.id) && !item.pricePending;
+}
+
+/**
+ * O que quem edita pode fazer na linha do item:
+ * - gestão (pode mexer em preço): tudo;
+ * - técnico: item travado (ver isItemLockedForTech) não sai nem muda a descrição; serviço
+ *   novo fica com a descrição igual ao nome do cadastro (o servidor usa o nome do cadastro).
+ */
+export function itemEditRules(
+  item: Pick<ItemDraft, "id" | "kind" | "pricePending">,
+  rules: ItemRules = {},
+): { canRemove: boolean; descriptionLocked: boolean } {
+  if (!rules.priceLocked) return { canRemove: true, descriptionLocked: false };
+  const locked = isItemLockedForTech(item);
+  const newService = !item.id && item.kind === "SERVICE";
+  return { canRemove: !locked, descriptionLocked: locked || newService };
+}
+
 /** Quantos itens da OS estão com preço "a definir pela gestão". */
 export function pendingPriceCount(items: readonly Pick<WorkOrderItem, "pricePending">[]): number {
   return items.filter((item) => item.pricePending).length;
@@ -668,6 +721,12 @@ export function validateReopenReason(reason: string): string | null {
 /* ----------------------------------------------------------------------------------------
  * Histórico
  * -------------------------------------------------------------------------------------- */
+
+/** "v2" -> "Versão 2" (versão do PDF gravada no histórico). */
+function reportVersionLabel(value: string | null): string {
+  const number = /^v?(\d+)$/.exec(value ?? "")?.[1];
+  return number ? `Versão ${number}` : "Nova versão";
+}
 
 /** Frase do histórico: "Status: Aberta → Em andamento", "Técnico: Carlos Silva" etc. */
 export function describeEvent(
@@ -710,6 +769,28 @@ export function describeEvent(
         detail: event.note?.trim()
           ? `Motivo: ${event.note.trim()}`
           : `${status(event.fromValue)} → ${status(event.toValue)}`,
+      };
+    case "REPORT_GENERATED":
+      return { title: "PDF gerado", detail: reportVersionLabel(event.toValue) };
+    case "REPORT_FAILED":
+      return {
+        title: "Falha ao gerar o PDF",
+        detail: `${reportVersionLabel(event.toValue)} · use “Gerar de novo” no bloco Relatório PDF`,
+      };
+    case "REPORT_SENT": {
+      // fromValue = canal ("EMAIL"); toValue = destino; note = "cópia para x" (opcional).
+      const channel = !event.fromValue || event.fromValue === "EMAIL" ? "e-mail" : event.fromValue;
+      const copy = event.note?.trim() ? ` (${event.note.trim()})` : "";
+      return {
+        title: "Relatório enviado ao cliente",
+        detail: `Por ${channel} para ${event.toValue ?? "—"}${copy}`,
+      };
+    }
+    case "SIGNED":
+      // toValue = "Cliente" ou "Técnico"; note = nome de quem assinou.
+      return {
+        title: `Assinatura do ${(event.toValue ?? "cliente").toLowerCase()}`,
+        detail: event.note?.trim() ? `Assinado por ${event.note.trim()}` : "Assinatura coletada",
       };
     default:
       return { title: "Dados atualizados", detail: "Resumo, itens ou outros campos" };

@@ -17,6 +17,8 @@ import {
   draftsTotal,
   draftTotal,
   formatHours,
+  isItemLockedForTech,
+  itemEditRules,
   formatQuantity,
   formatSchedule,
   formatWeekRange,
@@ -369,6 +371,83 @@ describe("histórico", () => {
     expect(
       describeEvent({ type: "REOPENED", fromValue: "COMPLETED", toValue: "IN_PROGRESS" }).detail,
     ).toBe("Concluída → Em andamento");
+  });
+
+  it("descreve os eventos do PDF e da assinatura", () => {
+    expect(describeEvent({ type: "REPORT_GENERATED", fromValue: null, toValue: "v2" })).toEqual({
+      title: "PDF gerado",
+      detail: "Versão 2",
+    });
+    expect(describeEvent({ type: "REPORT_FAILED", fromValue: null, toValue: "v1" })).toEqual({
+      title: "Falha ao gerar o PDF",
+      detail: "Versão 1 · use “Gerar de novo” no bloco Relatório PDF",
+    });
+    expect(
+      describeEvent({
+        type: "REPORT_SENT",
+        fromValue: "EMAIL",
+        toValue: "mariana@exemplo.com",
+        note: "cópia para ana@empresa.com",
+      }),
+    ).toEqual({
+      title: "Relatório enviado ao cliente",
+      detail: "Por e-mail para mariana@exemplo.com (cópia para ana@empresa.com)",
+    });
+    expect(
+      describeEvent({ type: "REPORT_SENT", fromValue: "EMAIL", toValue: "a@b.com", note: null })
+        .detail,
+    ).toBe("Por e-mail para a@b.com");
+    expect(
+      describeEvent({ type: "SIGNED", fromValue: null, toValue: "Cliente", note: "Mariana" }),
+    ).toEqual({ title: "Assinatura do cliente", detail: "Assinado por Mariana" });
+    expect(describeEvent({ type: "SIGNED", fromValue: null, toValue: "Técnico" })).toEqual({
+      title: "Assinatura do técnico",
+      detail: "Assinatura coletada",
+    });
+    expect(describeEvent({ type: "REPORT_GENERATED", fromValue: null, toValue: null }).detail).toBe(
+      "Nova versão",
+    );
+  });
+});
+
+describe("itens travados para o técnico", () => {
+  it("item salvo com preço definido fica travado; material a definir não", () => {
+    expect(isItemLockedForTech({ id: "i1", pricePending: false })).toBe(true);
+    expect(isItemLockedForTech({ id: "i1", pricePending: true })).toBe(false);
+    expect(isItemLockedForTech({ id: undefined, pricePending: false })).toBe(false);
+  });
+
+  it("gestão pode tudo", () => {
+    expect(itemEditRules({ id: "i1", kind: "SERVICE", pricePending: false })).toEqual({
+      canRemove: true,
+      descriptionLocked: false,
+    });
+    expect(
+      itemEditRules(
+        { id: undefined, kind: "SERVICE", pricePending: false },
+        { priceLocked: false },
+      ),
+    ).toEqual({ canRemove: true, descriptionLocked: false });
+  });
+
+  it("técnico: travado não sai nem muda nome; serviço novo usa o nome do cadastro", () => {
+    const tech = { priceLocked: true };
+    expect(itemEditRules({ id: "i1", kind: "SERVICE", pricePending: false }, tech)).toEqual({
+      canRemove: false,
+      descriptionLocked: true,
+    });
+    expect(itemEditRules({ id: "i2", kind: "MATERIAL", pricePending: true }, tech)).toEqual({
+      canRemove: true,
+      descriptionLocked: false,
+    });
+    expect(itemEditRules({ id: undefined, kind: "SERVICE", pricePending: false }, tech)).toEqual({
+      canRemove: true,
+      descriptionLocked: true,
+    });
+    expect(itemEditRules({ id: undefined, kind: "MATERIAL", pricePending: true }, tech)).toEqual({
+      canRemove: true,
+      descriptionLocked: false,
+    });
   });
 });
 
