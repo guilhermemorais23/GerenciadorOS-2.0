@@ -127,6 +127,8 @@ async function createOrder(c: Company) {
       { kind: "SERVICE", serviceId: c.service.id, quantity: 1 },
       { kind: "MATERIAL", description: "Cabo PP 2x1,5", quantity: 1.5, unitPriceCents: 333 },
     ],
+    // Orçamento já aprovado: sem isso a OS não inicia nem conclui (etapa 4).
+    approveQuote: true,
   });
   if (res.statusCode !== 201) throw new Error(`criar OS: ${res.statusCode} ${res.body}`);
   return res.json() as { id: string; code: string };

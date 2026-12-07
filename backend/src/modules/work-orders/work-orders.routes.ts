@@ -72,6 +72,12 @@ export async function workOrdersRoutes(
     return service.changeStatus(actorOf(request), id, status);
   });
 
+  // Aprovar o orçamento (só a gestão; o papel é conferido no service). Sem corpo.
+  app.post("/:id/quote/approve", canWrite, async (request) => {
+    const { id } = parse(idParamsSchema, request.params);
+    return service.approveQuote(actorOf(request), id);
+  });
+
   // Reabrir OS concluída (só a gestão; o papel é conferido no service).
   app.post("/:id/reopen", canWrite, async (request) => {
     const { id } = parse(idParamsSchema, request.params);

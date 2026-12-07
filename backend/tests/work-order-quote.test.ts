@@ -1,0 +1,482 @@
+// Orçamento antes da execução (Fase E, etapa 4):
+// - OS nova nasce com orçamento em rascunho (DRAFT): só a gestão mexe em itens e preços, e a
+//   OS não é agendada, iniciada nem concluída (409 QUOTE_NOT_APPROVED). Atribuir técnico e
+//   cancelar continuam valendo;
+// - POST /work-orders/:id/quote/approve: só a gestão, exige 1 item e nenhum preço a definir,
+//   grava data, quem aprovou e o evento QUOTE_APPROVED; aprovar de novo dá 409;
+// - aprovado: técnico recebe 403 QUOTE_LOCKED nos itens; a gestão altera com motivo
+//   (itemsChangeReason) e fica o evento QUOTE_AMENDED com o total antes/depois;
+// - OS antiga (NONE) segue sem aprovação; reabrir mantém o orçamento aprovado;
+// - o PDF mostra "Orçamento aprovado em dd/mm/aaaa".
+import PDFDocument from "pdfkit";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { FastifyInstance } from "fastify";
+import type { PrismaClient } from "../src/database.js";
+import { MemoryMailer } from "../src/modules/alerts/mailer.js";
+import { formatMoney } from "../src/modules/reports/report-data.js";
+import {
+  canApproveQuote,
+  canEditItems,
+  canTransition,
+  itemsChangeNeedsReason,
+} from "../src/modules/work-orders/work-order-rules.js";
+import { MemoryStorage } from "../src/modules/storage/file-storage.js";
+import { createTestOrganization, createTestUser, loginAs, testApp } from "./helpers.js";
+
+let app: FastifyInstance;
+let prisma: PrismaClient;
+
+beforeAll(async () => {
+  ({ app, prisma } = await testApp(
+    { LOGIN_RATE_LIMIT_MAX: "1000", RATE_LIMIT_MAX: "10000", APP_URL: "https://app.exemplo.com" },
+    undefined,
+    new MemoryMailer(),
+    new MemoryStorage(),
+  ));
+});
+afterAll(async () => {
+  await app.close();
+  await prisma.$disconnect();
+});
+
+type Method = "GET" | "POST" | "PATCH";
+const call = (cookie: string, method: Method, url: string, payload?: unknown) =>
+  app.inject({ method, url: `/api/v1${url}`, headers: { cookie }, payload: payload as object });
+
+/** Empresa com dono, gestor, financeiro, técnico com login, cliente e serviço de R$ 250,00. */
+async function company(plan: "BASIC" | "TEAM" = "TEAM") {
+  const org = await createTestOrganization(prisma);
+  if (plan !== "TEAM") await prisma.organization.update({ where: { id: org.id }, data: { plan } });
+  const owner = await createTestUser(prisma, org.id, { role: "OWNER", name: "Dona Ana" });
+  const manager = await createTestUser(prisma, org.id, { role: "MANAGER", name: "Gestor Bruno" });
+  const finance = await createTestUser(prisma, org.id, { role: "FINANCE" });
+  const techUser = await createTestUser(prisma, org.id, { role: "TECHNICIAN" });
+  const tech = await prisma.technician.create({
+    data: { organizationId: org.id, name: "Carlos Silva", userId: techUser.id },
+  });
+  const customer = await prisma.customer.create({
+    data: { organizationId: org.id, type: "PERSON", name: "Mariana Lima" },
+  });
+  const service = await prisma.service.create({
+    data: { organizationId: org.id, name: "Limpeza de split", basePriceCents: 25000 },
+  });
+  const cookies = {
+    owner: (await loginAs(app, owner.email)).cookie,
+    manager: (await loginAs(app, manager.email)).cookie,
+    finance: (await loginAs(app, finance.email)).cookie,
+    tech: (await loginAs(app, techUser.email)).cookie,
+  };
+  return { org, plan, tech, customer, service, cookies };
+}
+type Company = Awaited<ReturnType<typeof company>>;
+
+/** OS em rascunho com o serviço como item (e o técnico, no plano Equipe). */
+async function draftOrder(c: Company, body: Record<string, unknown> = {}) {
+  const res = await call(c.cookies.owner, "POST", "/work-orders", {
+    customerId: c.customer.id,
+    title: "Ar-condicionado pingando",
+    ...(c.plan === "TEAM" ? { technicianId: c.tech.id } : {}),
+    items: [{ kind: "SERVICE", serviceId: c.service.id, quantity: 1 }],
+    ...body,
+  });
+  if (res.statusCode !== 201) throw new Error(`criar OS: ${res.statusCode} ${res.body}`);
+  return res.json();
+}
+
+const approve = (cookie: string, id: string) =>
+  call(cookie, "POST", `/work-orders/${id}/quote/approve`);
+const setStatus = (cookie: string, id: string, status: string) =>
+  call(cookie, "POST", `/work-orders/${id}/status`, { status });
+
+async function eventsOf(id: string, type: string) {
+  return prisma.workOrderEvent.findMany({ where: { workOrderId: id, type } });
+}
+
+/** Captura os textos escritos no PDF enquanto a função roda. */
+async function pdfTexts(run: () => Promise<unknown>) {
+  const texts: string[] = [];
+  const original = PDFDocument.prototype.text;
+  const spy = vi.spyOn(PDFDocument.prototype, "text").mockImplementation(function (
+    this: PDFKit.PDFDocument,
+    ...args: unknown[]
+  ) {
+    if (typeof args[0] === "string") texts.push(args[0]);
+    return (original as (...a: unknown[]) => PDFKit.PDFDocument).apply(this, args);
+  });
+  try {
+    await run();
+  } finally {
+    spy.mockRestore();
+  }
+  return texts.join("\n");
+}
+
+// ------------------------------------------------------------------ regras puras
+describe("regras do orçamento (puras)", () => {
+  it("só a gestão edita itens e aprova (e só em rascunho); motivo só depois de aprovado", () => {
+    for (const role of ["OWNER", "ADMIN", "MANAGER"]) {
+      expect(canEditItems(role)).toBe(true);
+      expect(canApproveQuote(role, "DRAFT")).toBe(true);
+      expect(canApproveQuote(role, "APPROVED")).toBe(false);
+      expect(canApproveQuote(role, "NONE")).toBe(false);
+    }
+    for (const role of ["TECHNICIAN", "FINANCE"]) {
+      expect(canEditItems(role)).toBe(false);
+      expect(canApproveQuote(role, "DRAFT")).toBe(false);
+    }
+    expect(itemsChangeNeedsReason("APPROVED")).toBe(true);
+    expect(itemsChangeNeedsReason("DRAFT")).toBe(false);
+    expect(itemsChangeNeedsReason("NONE")).toBe(false);
+  });
+
+  it("rascunho bloqueia agendar, iniciar, aguardar e concluir; cancelar continua", () => {
+    const gestao = { isTechnician: false, hasSchedule: true, quoteDraft: true };
+    for (const target of ["SCHEDULED", "IN_PROGRESS", "COMPLETED"]) {
+      expect(canTransition("OPEN", target, gestao), target).toBe(false);
+    }
+    expect(canTransition("IN_PROGRESS", "WAITING", gestao)).toBe(false);
+    expect(canTransition("OPEN", "CANCELED", gestao)).toBe(true);
+    expect(canTransition("OPEN", "IN_PROGRESS", { ...gestao, quoteDraft: false })).toBe(true);
+  });
+});
+
+// ------------------------------------------------------------------ fluxo completo
+describe("orçamento: fluxo completo", () => {
+  it("rascunho -> gestão ajusta -> aprova -> agenda -> técnico executa -> PDF com a data", async () => {
+    const c = await company();
+    const os = await draftOrder(c);
+    expect(os).toMatchObject({
+      quoteStatus: "DRAFT",
+      quoteApprovedAt: null,
+      quoteApprovedBy: null,
+    });
+    expect(os.permissions).toMatchObject({
+      canEditItems: true,
+      canApproveQuote: true,
+      itemsChangeNeedsReason: false,
+    });
+    // O técnico vê o rascunho, mas não mexe nos itens nem inicia.
+    const techView = (await call(c.cookies.tech, "GET", `/work-orders/${os.id}`)).json();
+    expect(techView.permissions).toMatchObject({
+      canEditItems: false,
+      canApproveQuote: false,
+      transitions: [],
+    });
+
+    // Em rascunho a gestão ajusta à vontade, sem motivo e sem evento de aditivo.
+    const adjusted = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, {
+      items: [
+        { ...os.items[0], unitPriceCents: 20000 },
+        { kind: "MATERIAL", description: "Dreno 1 m", quantity: 2, unitPriceCents: 1500 },
+      ],
+    });
+    expect(adjusted.statusCode).toBe(200);
+    expect(adjusted.json().totalCents).toBe(23000);
+    expect(await eventsOf(os.id, "QUOTE_AMENDED")).toHaveLength(0);
+
+    const approved = await approve(c.cookies.manager, os.id);
+    expect(approved.statusCode).toBe(200);
+    const body = approved.json();
+    expect(body.quoteStatus).toBe("APPROVED");
+    expect(body.quoteApprovedBy).toBe("Gestor Bruno");
+    expect(Date.now() - new Date(body.quoteApprovedAt).getTime()).toBeLessThan(60_000);
+    expect(body.permissions).toMatchObject({
+      canApproveQuote: false,
+      canEditItems: true,
+      itemsChangeNeedsReason: true,
+    });
+    expect(body.events.at(-1)).toMatchObject({
+      type: "QUOTE_APPROVED",
+      toValue: formatMoney(23000),
+    });
+
+    // Agora agenda e o técnico executa.
+    const scheduled = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, {
+      scheduledStart: "2027-02-03T12:00:00.000Z",
+    });
+    expect(scheduled.json().status).toBe("SCHEDULED");
+    expect((await setStatus(c.cookies.tech, os.id, "IN_PROGRESS")).statusCode).toBe(200);
+    const pdf = await pdfTexts(async () => {
+      expect((await setStatus(c.cookies.tech, os.id, "COMPLETED")).statusCode).toBe(200);
+    });
+    const report = await prisma.workOrderReport.findFirst({ where: { workOrderId: os.id } });
+    expect(report?.status).toBe("READY");
+    const approvedAt = await prisma.workOrder.findUniqueOrThrow({ where: { id: os.id } });
+    const day = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo" }).format(
+      approvedAt.quoteApprovedAt!,
+    );
+    expect(pdf.toLowerCase()).toContain("orçamento aprovado em");
+    expect(pdf).toContain(day);
+
+    // Reabrir mantém o orçamento aprovado.
+    const reopened = await call(c.cookies.owner, "POST", `/work-orders/${os.id}/reopen`, {
+      reason: "Cliente ligou: voltou a pingar",
+    });
+    expect(reopened.statusCode).toBe(200);
+    expect(reopened.json()).toMatchObject({ status: "IN_PROGRESS", quoteStatus: "APPROVED" });
+    expect(reopened.json().quoteApprovedBy).toBe("Gestor Bruno");
+  });
+
+  it("criar já aprovado grava a aprovação e o evento; sem item dá 409 QUOTE_EMPTY", async () => {
+    const c = await company();
+    const os = await draftOrder(c, { approveQuote: true });
+    expect(os).toMatchObject({ quoteStatus: "APPROVED", quoteApprovedBy: "Dona Ana" });
+    expect(await eventsOf(os.id, "QUOTE_APPROVED")).toHaveLength(1);
+
+    const empty = await call(c.cookies.owner, "POST", "/work-orders", {
+      customerId: c.customer.id,
+      title: "Sem itens",
+      items: [],
+      approveQuote: true,
+    });
+    expect(empty.statusCode).toBe(409);
+    expect(empty.json().error.code).toBe("QUOTE_EMPTY");
+  });
+
+  it("OS antiga (sem orçamento) continua concluindo e não tem o que aprovar", async () => {
+    const c = await company();
+    const os = await draftOrder(c);
+    await prisma.workOrder.update({ where: { id: os.id }, data: { quoteStatus: "NONE" } });
+    const detail = (await call(c.cookies.owner, "GET", `/work-orders/${os.id}`)).json();
+    expect(detail.permissions).toMatchObject({
+      canApproveQuote: false,
+      itemsChangeNeedsReason: false,
+    });
+    const res = await approve(c.cookies.owner, os.id);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe("QUOTE_NOT_DRAFT");
+    // A gestão muda itens sem motivo.
+    const edit = await call(c.cookies.owner, "PATCH", `/work-orders/${os.id}`, {
+      items: [{ ...os.items[0], quantity: 2 }],
+    });
+    expect(edit.statusCode).toBe(200);
+    expect(await eventsOf(os.id, "QUOTE_AMENDED")).toHaveLength(0);
+
+    const pdf = await pdfTexts(async () => {
+      for (const status of ["IN_PROGRESS", "COMPLETED"]) {
+        expect((await setStatus(c.cookies.tech, os.id, status)).statusCode, status).toBe(200);
+      }
+    });
+    expect(pdf.toLowerCase()).not.toContain("orçamento aprovado");
+  });
+});
+
+// ------------------------------------------------------------------ rascunho
+describe("orçamento em rascunho", () => {
+  it("bloqueia agendar, iniciar e concluir (409 QUOTE_NOT_APPROVED)", async () => {
+    const c = await company();
+    const create = await call(c.cookies.owner, "POST", "/work-orders", {
+      customerId: c.customer.id,
+      title: "Já agendada",
+      scheduledStart: "2027-02-03T12:00:00.000Z",
+    });
+    expect(create.statusCode).toBe(409);
+    expect(create.json().error.code).toBe("QUOTE_NOT_APPROVED");
+
+    const os = await draftOrder(c);
+    const schedule = await call(c.cookies.owner, "PATCH", `/work-orders/${os.id}`, {
+      scheduledStart: "2027-02-03T12:00:00.000Z",
+    });
+    expect(schedule.statusCode).toBe(409);
+    expect(schedule.json().error.code).toBe("QUOTE_NOT_APPROVED");
+    for (const [cookie, status] of [
+      [c.cookies.owner, "SCHEDULED"],
+      [c.cookies.owner, "IN_PROGRESS"],
+      [c.cookies.tech, "IN_PROGRESS"],
+      [c.cookies.owner, "COMPLETED"],
+    ] as const) {
+      const res = await setStatus(cookie, os.id, status);
+      expect(res.statusCode, status).toBe(409);
+      expect(res.json().error.code, status).toBe("QUOTE_NOT_APPROVED");
+    }
+    const still = await prisma.workOrder.findUniqueOrThrow({ where: { id: os.id } });
+    expect(still).toMatchObject({ status: "OPEN", scheduledStart: null, quoteStatus: "DRAFT" });
+  });
+
+  it("atribuir técnico e cancelar continuam permitidos", async () => {
+    const c = await company();
+    const os = await draftOrder(c, { technicianId: undefined });
+    const assign = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, {
+      technicianId: c.tech.id,
+    });
+    expect(assign.statusCode).toBe(200);
+    expect(assign.json().technician).toMatchObject({ id: c.tech.id });
+    const cancel = await setStatus(c.cookies.owner, os.id, "CANCELED");
+    expect(cancel.statusCode).toBe(200);
+    // Cancelada não aprova mais.
+    const late = await approve(c.cookies.owner, os.id);
+    expect(late.statusCode).toBe(409);
+    expect(late.json().error.code).toBe("WORK_ORDER_LOCKED");
+  });
+
+  it("aprovar sem item ou com preço a definir dá 409; aprovar de novo dá 409", async () => {
+    const c = await company();
+    const empty = await draftOrder(c, { items: [] });
+    const noItem = await approve(c.cookies.owner, empty.id);
+    expect(noItem.statusCode).toBe(409);
+    expect(noItem.json().error.code).toBe("QUOTE_EMPTY");
+
+    const pending = await draftOrder(c);
+    // Item com preço a definir (dado antigo, lançado antes do orçamento).
+    await prisma.workOrderItem.updateMany({
+      where: { workOrderId: pending.id },
+      data: { pricePending: true, unitPriceCents: 0, totalCents: 0 },
+    });
+    const withPending = await approve(c.cookies.owner, pending.id);
+    expect(withPending.statusCode).toBe(409);
+    expect(withPending.json().error.code).toBe("PRICE_PENDING");
+    expect(await eventsOf(pending.id, "QUOTE_APPROVED")).toHaveLength(0);
+
+    const ok = await draftOrder(c);
+    expect((await approve(c.cookies.owner, ok.id)).statusCode).toBe(200);
+    const again = await approve(c.cookies.manager, ok.id);
+    expect(again.statusCode).toBe(409);
+    expect(again.json().error.code).toBe("QUOTE_ALREADY_APPROVED");
+  });
+
+  it("dois cliques ao mesmo tempo aprovam uma vez só", async () => {
+    const c = await company();
+    const os = await draftOrder(c);
+    const results = await Promise.all([
+      approve(c.cookies.owner, os.id),
+      approve(c.cookies.manager, os.id),
+    ]);
+    expect(results.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    expect(await eventsOf(os.id, "QUOTE_APPROVED")).toHaveLength(1);
+  });
+});
+
+// ------------------------------------------------------------------ aditivo
+describe("orçamento aprovado: aditivo", () => {
+  it("gestão altera itens só com motivo; grava QUOTE_AMENDED com total antes/depois", async () => {
+    const c = await company();
+    const os = await draftOrder(c, { approveQuote: true });
+    const items = [
+      os.items[0],
+      { kind: "MATERIAL", description: "Capacitor 35 µF", quantity: 1, unitPriceCents: 4500 },
+    ];
+
+    const noReason = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, { items });
+    expect(noReason.statusCode).toBe(400);
+    expect(noReason.json().error.details.map((d: { path: string }) => d.path)).toContain(
+      "itemsChangeReason",
+    );
+    const short = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, {
+      items,
+      itemsChangeReason: "ok",
+    });
+    expect(short.statusCode).toBe(400);
+    const long = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, {
+      items,
+      itemsChangeReason: "x".repeat(501),
+    });
+    expect(long.statusCode).toBe(400);
+    expect(
+      await prisma.workOrderItem.count({ where: { workOrderId: os.id } }),
+      "nada gravado sem motivo",
+    ).toBe(1);
+
+    const ok = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, {
+      items,
+      itemsChangeReason: "Capacitor queimado encontrado na visita",
+    });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toMatchObject({ totalCents: 29500, quoteStatus: "APPROVED" });
+    const amended = await eventsOf(os.id, "QUOTE_AMENDED");
+    expect(amended).toHaveLength(1);
+    expect(amended[0]).toMatchObject({
+      fromValue: formatMoney(25000),
+      toValue: formatMoney(29500),
+      note: "Capacitor queimado encontrado na visita",
+    });
+
+    // A tela manda a lista igual (formulário inteiro): não pede motivo nem grava aditivo.
+    const same = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, {
+      title: "Ar-condicionado pingando muito",
+      items: ok.json().items,
+    });
+    expect(same.statusCode).toBe(200);
+    expect(await eventsOf(os.id, "QUOTE_AMENDED")).toHaveLength(1);
+    // Nada mudou de verdade: 200 sem gravar nada.
+    const noop = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, {
+      items: same.json().items,
+    });
+    expect(noop.statusCode).toBe(200);
+  });
+
+  it("vale também com a OS em andamento", async () => {
+    const c = await company();
+    const os = await draftOrder(c, { approveQuote: true });
+    expect((await setStatus(c.cookies.tech, os.id, "IN_PROGRESS")).statusCode).toBe(200);
+    const res = await call(c.cookies.owner, "PATCH", `/work-orders/${os.id}`, {
+      items: [{ ...os.items[0], quantity: 2 }],
+      itemsChangeReason: "Duas máquinas em vez de uma",
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().totalCents).toBe(50000);
+    expect(await eventsOf(os.id, "QUOTE_AMENDED")).toHaveLength(1);
+  });
+});
+
+// ------------------------------------------------------------------ permissões
+describe("orçamento: permissões", () => {
+  it("técnico recebe 403 em tudo: itens (rascunho e aprovado) e aprovação", async () => {
+    const c = await company();
+    const os = await draftOrder(c);
+    const draftItems = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
+      items: os.items,
+    });
+    expect(draftItems.statusCode).toBe(403);
+    expect(draftItems.json().error.code).toBe("ITEM_LOCKED");
+    expect((await approve(c.cookies.tech, os.id)).statusCode).toBe(403);
+    expect((await approve(c.cookies.finance, os.id)).statusCode).toBe(403);
+    expect((await prisma.workOrder.findUniqueOrThrow({ where: { id: os.id } })).quoteStatus).toBe(
+      "DRAFT",
+    );
+
+    expect((await approve(c.cookies.owner, os.id)).statusCode).toBe(200);
+    for (const payload of [
+      { items: os.items },
+      { items: [{ ...os.items[0], quantity: 2 }], itemsChangeReason: "Mais uma máquina" },
+      { items: [], itemsChangeReason: "Cliente desistiu" },
+    ]) {
+      const res = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, payload);
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error.code).toBe("QUOTE_LOCKED");
+    }
+    expect((await approve(c.cookies.tech, os.id)).statusCode).toBe(403);
+    expect(await prisma.workOrderItem.count({ where: { workOrderId: os.id } })).toBe(1);
+    expect(await eventsOf(os.id, "QUOTE_AMENDED")).toHaveLength(0);
+  });
+
+  it("plano Básico: o dono monta, aprova, altera com motivo e conclui", async () => {
+    const c = await company("BASIC");
+    const os = await draftOrder(c);
+    expect(os.permissions).toMatchObject({ canEditItems: true, canApproveQuote: true });
+    expect((await approve(c.cookies.owner, os.id)).statusCode).toBe(200);
+    const amend = await call(c.cookies.owner, "PATCH", `/work-orders/${os.id}`, {
+      items: [{ ...os.items[0], unitPriceCents: 30000 }],
+      itemsChangeReason: "Peça mais cara",
+    });
+    expect(amend.statusCode).toBe(200);
+    for (const status of ["IN_PROGRESS", "COMPLETED"]) {
+      expect((await setStatus(c.cookies.owner, os.id, status)).statusCode, status).toBe(200);
+    }
+  });
+
+  it("isolamento: outra empresa não aprova (404) e não vê a OS", async () => {
+    const a = await company();
+    const b = await company();
+    const os = await draftOrder(a);
+    const res = await approve(b.cookies.owner, os.id);
+    expect(res.statusCode).toBe(404);
+    const edit = await call(b.cookies.owner, "PATCH", `/work-orders/${os.id}`, {
+      items: [],
+      itemsChangeReason: "tentativa",
+    });
+    expect(edit.statusCode).toBe(404);
+    const still = await prisma.workOrder.findUniqueOrThrow({ where: { id: os.id } });
+    expect(still).toMatchObject({ quoteStatus: "DRAFT", quoteApprovedAt: null });
+    expect(await eventsOf(os.id, "QUOTE_APPROVED")).toHaveLength(0);
+  });
+});

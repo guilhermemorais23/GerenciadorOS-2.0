@@ -43,16 +43,60 @@ export function isFinalStatus(status: string): boolean {
   return (FINAL_STATUSES as readonly string[]).includes(status);
 }
 
+/* ------------------------------------------------------------------ orçamento */
+
+/**
+ * Orçamento antes da execução:
+ * - DRAFT (rascunho): OS nova. Só a gestão mexe nos itens e preços. Não agenda, não inicia
+ *   e não conclui (409 QUOTE_NOT_APPROVED). Atribuir técnico e cancelar continuam valendo.
+ * - APPROVED: a gestão aprovou (com pelo menos 1 item e nenhum preço a definir). O técnico
+ *   não mexe nos itens; a gestão altera com motivo ("aditivo", evento QUOTE_AMENDED).
+ * - NONE: OS criada antes do orçamento existir (fluxo antigo, segue como era).
+ * Em QUALQUER caso o técnico não edita itens: o orçamento é da gestão.
+ */
+export const QUOTE_STATUSES = ["NONE", "DRAFT", "APPROVED"] as const;
+export type QuoteStatus = (typeof QUOTE_STATUSES)[number];
+
+/** Status que dependem do orçamento aprovado (agendar, iniciar, pausar, concluir). */
+export const QUOTE_GATED_TARGETS: readonly WorkOrderStatus[] = [
+  "SCHEDULED",
+  "IN_PROGRESS",
+  "WAITING",
+  "COMPLETED",
+];
+
+/** true se o orçamento ainda está em rascunho (trava agenda e execução). */
+export function isQuoteDraft(quoteStatus: string): boolean {
+  return quoteStatus === "DRAFT";
+}
+
+/** Quem mexe nos itens e preços: só a gestão, em qualquer situação do orçamento. */
+export function canEditItems(role: string): boolean {
+  return MANAGEMENT_ROLES.includes(role);
+}
+
+/** Aprovar o orçamento: só a gestão e só em rascunho. */
+export function canApproveQuote(role: string, quoteStatus: string): boolean {
+  return MANAGEMENT_ROLES.includes(role) && isQuoteDraft(quoteStatus);
+}
+
+/** Depois de aprovado, mudar os itens exige motivo (fica no histórico como aditivo). */
+export function itemsChangeNeedsReason(quoteStatus: string): boolean {
+  return quoteStatus === "APPROVED";
+}
+
 /** Próximos status que ESTE usuário pode escolher (o botão da tela usa a mesma lista). */
 export function allowedTransitions(
   status: string,
-  options: { isTechnician: boolean; hasSchedule: boolean },
+  options: { isTechnician: boolean; hasSchedule: boolean; quoteDraft?: boolean },
 ): WorkOrderStatus[] {
   const next = STATUS_TRANSITIONS[status as WorkOrderStatus] ?? [];
   return next.filter((target) => {
     if (options.isTechnician && !TECHNICIAN_TARGETS.includes(target)) return false;
     // "Agendada" exige data marcada; sem agendamento a OS não pode ir para lá.
     if (target === "SCHEDULED" && !options.hasSchedule) return false;
+    // Orçamento em rascunho: só cancelar (agenda e execução esperam a aprovação).
+    if (options.quoteDraft && QUOTE_GATED_TARGETS.includes(target)) return false;
     return true;
   });
 }
@@ -61,7 +105,7 @@ export function allowedTransitions(
 export function canTransition(
   from: string,
   to: string,
-  options: { isTechnician: boolean; hasSchedule: boolean },
+  options: { isTechnician: boolean; hasSchedule: boolean; quoteDraft?: boolean },
 ): boolean {
   return allowedTransitions(from, options).includes(to as WorkOrderStatus);
 }
@@ -107,8 +151,8 @@ export const MANAGEMENT_ROLES: readonly string[] = ["OWNER", "ADMIN", "MANAGER"]
 
 /**
  * Quem pode definir ou mudar o PREÇO dos itens. No plano Básico quem usa é o dono (ele
- * mesmo faz o serviço), então pode. No plano Equipe o técnico de campo NÃO mexe em preço:
- * item de serviço usa o preço do cadastro e material avulso fica "a definir" pela gestão.
+ * mesmo faz o serviço), então pode. No plano Equipe o técnico de campo NÃO mexe em preço
+ * nem em itens (o orçamento é da gestão; ver canEditItems).
  * A regra é por papel (vale nos dois planos): o papel TECHNICIAN nunca define preço.
  */
 export function canSetPrices(role: string): boolean {

@@ -75,6 +75,7 @@ export async function sampleReportData(input: {
     timeStart: "13:10",
     timeEnd: "15:40",
     serviceType: "Manutenção corretiva",
+    quoteApprovedDate: "04/12/2026",
     problem: "Ar-condicionado do quarto não gela e pinga água pela evaporadora.",
     workPerformed:
       "Limpeza completa da evaporadora e do dreno, troca do capacitor do compressor e recarga de gás. Equipamento testado: saída de ar a 9 °C.",

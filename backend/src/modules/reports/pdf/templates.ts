@@ -69,6 +69,11 @@ function columns(
   ];
 }
 
+/** Campo "Orçamento aprovado em" (só nas OS com orçamento aprovado). */
+function approvedField(data: ReportData, label: string, span: number): Field[] {
+  return data.quoteApprovedDate ? [{ label, value: data.quoteApprovedDate, span }] : [];
+}
+
 /** Campos do cliente com o documento só se o interruptor estiver ligado. */
 function documentField(data: ReportData): Field[] {
   return data.show.customerDocument ? [{ label: "Documento", value: data.customer.document }] : [];
@@ -189,6 +194,7 @@ function classic(c: Canvas, data: ReportData) {
     { label: "Data", value: data.date },
     ...(data.show.times ? [{ label: "Horário", value: data.timeRange }] : []),
     { label: "Tipo de serviço", value: data.serviceType, span: 2 },
+    ...approvedField(data, "Orçamento aprovado em", 2),
   ];
   const inner = half - 32;
   const boxH =
@@ -523,7 +529,12 @@ function band(c: Canvas, data: ReportData) {
     },
     { label: "LOCAL", value: data.customer.address ?? DASH, sub: "", bold: false },
     // O pagamento fica só embaixo da tabela, ao lado do total (sem repetir aqui).
-    { label: "SERVIÇO", value: data.serviceType ?? DASH, sub: "", bold: false },
+    {
+      label: "SERVIÇO",
+      value: data.serviceType ?? DASH,
+      sub: data.quoteApprovedDate ? `Orçamento aprovado em ${data.quoteApprovedDate}` : "",
+      bold: false,
+    },
   ];
   const cardInner = cardW - 32;
   const cardH =
@@ -785,7 +796,13 @@ function minimal(c: Canvas, data: ReportData) {
     .filter(Boolean)
     .join(" · ");
   textRow("Cliente", customerLine, data.customer.address ?? undefined);
-  textRow("Técnico", data.technicianName ?? DASH, data.serviceType ?? undefined);
+  const serviceLine = [
+    data.serviceType,
+    data.quoteApprovedDate ? `Orçamento aprovado em ${data.quoteApprovedDate}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  textRow("Técnico", data.technicianName ?? DASH, serviceLine || undefined);
   textRow("Relato", texts.problem);
   textRow("Serviço", texts.work);
 
@@ -1031,6 +1048,7 @@ function compact(c: Canvas, data: ReportData) {
     { label: "Endereço", value: data.customer.address, span: 2 },
     { label: "Técnico", value: data.technicianName },
     { label: "Tipo", value: data.serviceType },
+    ...approvedField(data, "Orçamento aprovado em", 2),
   ];
   c.y += fieldGrid(c, fields, X, c.y, W, grid) + 16;
 
@@ -1305,7 +1323,8 @@ function form(c: Canvas, data: ReportData) {
             },
           ]
         : []),
-      { label: "Tipo de serviço", value: data.serviceType, span: 4 },
+      { label: "Tipo de serviço", value: data.serviceType, span: data.quoteApprovedDate ? 2 : 4 },
+      ...approvedField(data, "Orçamento aprovado em", 2),
       { label: "Defeito relatado", value: texts.problem, span: 4 },
       { label: "Serviço executado", value: texts.work, span: 4 },
     ],

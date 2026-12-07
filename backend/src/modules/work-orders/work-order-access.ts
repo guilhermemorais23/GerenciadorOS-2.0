@@ -28,6 +28,8 @@ export type WorkOrderEventType =
   | "REPORT_FAILED"
   | "REPORT_SENT"
   | "REPORT_SEND_FAILED"
+  | "QUOTE_APPROVED"
+  | "QUOTE_AMENDED"
   | "SIGNED";
 
 /**

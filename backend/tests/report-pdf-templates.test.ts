@@ -201,3 +201,21 @@ describe("garantia no PDF", () => {
     },
   );
 });
+
+describe("orçamento aprovado no PDF", () => {
+  it.each(REPORT_TEMPLATES)("%s mostra a data da aprovação uma vez", async (template) => {
+    const texts = await renderTexts(template);
+    expect(count(texts, "orçamento aprovado em")).toBe(1);
+    expect(texts.join("\n")).toContain("04/12/2026");
+  });
+
+  it.each(REPORT_TEMPLATES)(
+    "%s de OS antiga (sem orçamento) não mostra a linha",
+    async (template) => {
+      const data = await sample(template);
+      data.quoteApprovedDate = null;
+      const { texts } = await renderData(data);
+      expect(count(texts, "orçamento aprovado")).toBe(0);
+    },
+  );
+});

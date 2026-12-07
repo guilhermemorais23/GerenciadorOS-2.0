@@ -101,6 +101,7 @@ model User {
   notifications      Notification[]
   workOrderEvents    WorkOrderEvent[]
   reportDeliveries   ReportDelivery[]
+  approvedQuotes     WorkOrder[]      @relation("QuoteApprover")
 
   @@index([organizationId])
 }
@@ -260,10 +261,19 @@ model WorkOrder {
   totalCents Int @default(0)
 
   // Relatório de conclusão (PDF). Todos opcionais.
-  workPerformed   String? // serviço realizado (preenchido pelo técnico)
-  technicianNotes String? // observações do técnico
-  paymentMethod   String? // PIX | CASH | CREDIT_CARD | DEBIT_CARD | TRANSFER | BOLETO | OTHER
-  paymentStatus   String? // PAID | PENDING
+  workPerformed     String? // serviço realizado (preenchido pelo técnico)
+  technicianNotes   String? // observações do técnico
+  paymentMethod     String? // PIX | CASH | CREDIT_CARD | DEBIT_CARD | TRANSFER | BOLETO | OTHER
+  paymentStatus     String? // PAID | PENDING
+  // Orçamento antes da execução (ver work-order-rules.ts):
+  // DRAFT = rascunho (só a gestão mexe nos itens; não agenda, não inicia, não conclui);
+  // APPROVED = aprovado (técnico não mexe nos itens; a gestão altera com motivo no histórico);
+  // NONE = OS de antes do orçamento existir (fluxo antigo, continua funcionando).
+  quoteStatus       String    @default("DRAFT") // NONE | DRAFT | APPROVED
+  quoteApprovedAt   DateTime?
+  quoteApprovedById String?
+  quoteApprovedBy   User?     @relation("QuoteApprover", fields: [quoteApprovedById], references: [id], onDelete: SetNull)
+
   // Garantia: ligada = dias obrigatórios (1 a 3650); desligada = sem dias e sem bloco no PDF.
   warrantyEnabled Boolean @default(false)
   warrantyDays    Int? // prazo de garantia do serviço, em dias
@@ -335,7 +345,8 @@ model WorkOrderEvent {
   userName       String
 
   // CREATED | STATUS_CHANGED | ASSIGNED | RESCHEDULED | UPDATED | REOPENED |
-  // REPORT_GENERATED | REPORT_FAILED | REPORT_SENT | REPORT_SEND_FAILED | SIGNED
+  // REPORT_GENERATED | REPORT_FAILED | REPORT_SENT | REPORT_SEND_FAILED | SIGNED |
+  // QUOTE_APPROVED | QUOTE_AMENDED
   type      String
   fromValue String?
   toValue   String?

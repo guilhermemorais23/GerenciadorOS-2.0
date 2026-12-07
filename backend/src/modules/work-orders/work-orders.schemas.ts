@@ -15,6 +15,7 @@ export const WORK_ORDER_LIMITS = {
   minQuantity: 0.001,
   maxQuantity: 10_000,
   reopenReason: 500,
+  itemsChangeReason: 500,
   maxWarrantyDays: 3650,
   maxUnitPriceCents: 100_000_000, // R$ 1.000.000,00 por unidade
   maxScheduleMinutes: 7 * 24 * 60, // um agendamento dura no máximo 7 dias
@@ -114,11 +115,24 @@ function checkSchedule(
   }
 }
 
+/** Motivo de mudar os itens de um orçamento já aprovado (fica no histórico). */
+const itemsChangeReason = z
+  .string({ error: "Explique o motivo da mudança nos itens." })
+  .trim()
+  .min(3, "Explique o motivo em pelo menos 3 letras.")
+  .max(
+    WORK_ORDER_LIMITS.itemsChangeReason,
+    `Use no máximo ${WORK_ORDER_LIMITS.itemsChangeReason} caracteres.`,
+  );
+
 export const createWorkOrderSchema = z
   .object({
     ...workOrderFields,
     priority: workOrderFields.priority.default("MEDIUM"),
     items: items.default([]),
+    // A gestão pode criar já com o orçamento aprovado (serviço de preço conhecido). Sem
+    // isso, a OS nasce com o orçamento em rascunho e não pode ser agendada.
+    approveQuote: z.boolean({ error: "Use verdadeiro ou falso." }).default(false),
   })
   .superRefine(checkSchedule);
 export type CreateWorkOrderInput = z.infer<typeof createWorkOrderSchema>;
@@ -134,8 +148,10 @@ export const updateWorkOrderSchema = z
     technicianId: optionalRef,
     scheduledStart: optionalIsoDate,
     scheduledEnd: optionalIsoDate,
-    // Lista COMPLETA de itens: o que não vier é removido.
+    // Lista COMPLETA de itens: o que não vier é removido. Só a gestão.
     items: items.optional(),
+    // Obrigatório quando os itens de um orçamento APROVADO mudam (aditivo).
+    itemsChangeReason: itemsChangeReason.optional(),
     // Relatório de conclusão (PDF): todos opcionais; null apaga.
     workPerformed: optionalText(WORK_ORDER_LIMITS.description),
     technicianNotes: optionalText(WORK_ORDER_LIMITS.description),

@@ -307,6 +307,8 @@ export class ReportsService {
         paymentStatus: true,
         warrantyEnabled: true,
         warrantyDays: true,
+        quoteStatus: true,
+        quoteApprovedAt: true,
         organization: {
           select: {
             name: true,
@@ -415,6 +417,11 @@ export class ReportsService {
       timeStart: started ? formatTime(started) : null,
       timeEnd: formatTime(completedAt),
       serviceType: order.service?.name ?? null,
+      // Os itens do PDF são os atuais (orçamento aprovado + aditivos).
+      quoteApprovedDate:
+        order.quoteStatus === "APPROVED" && order.quoteApprovedAt
+          ? formatDate(order.quoteApprovedAt)
+          : null,
       problem: order.description ? `${order.title}\n${order.description}` : order.title,
       workPerformed: order.workPerformed,
       items,

@@ -102,10 +102,10 @@ async function completedOrder(c: Company) {
   return { ...os, reportId: report.id, sha256: report.sha256 };
 }
 
-/** Aprova o orçamento (etapa 4). Antes da etapa 4 a rota não existe e nada é preciso. */
+/** Aprova o orçamento: sem isso a OS não inicia nem conclui. */
 async function approveQuote(c: Company, id: string) {
   const res = await call(c.cookies.owner, "POST", `/work-orders/${id}/quote/approve`);
-  if (res.statusCode !== 200 && res.statusCode !== 404) {
+  if (res.statusCode !== 200) {
     throw new Error(`aprovar orçamento: ${res.statusCode} ${res.body}`);
   }
 }

@@ -134,6 +134,8 @@ export type ReportData = {
   timeStart: string | null;
   timeEnd: string | null;
   serviceType: string | null;
+  /** "04/12/2026" quando a OS teve orçamento aprovado; null nas OS antigas. */
+  quoteApprovedDate: string | null;
   problem: string; // título + descrição
   workPerformed: string | null;
   items: { description: string; quantity: string; unitPrice: string; total: string }[];

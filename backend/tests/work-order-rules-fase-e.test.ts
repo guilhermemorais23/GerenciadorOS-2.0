@@ -1,6 +1,6 @@
 // Regras da OS decididas na Fase E (parte A):
-// - preço dos itens: gestão define; técnico (plano Equipe) não altera nem define preço;
-//   material avulso do técnico fica "a definir" e trava a conclusão;
+// - preço dos itens: gestão define; o técnico não edita itens (etapa 4: o orçamento é da
+//   gestão); item antigo com preço "a definir" continua travando a conclusão;
 // - reabertura de OS concluída só pela gestão, com motivo no histórico; cancelada não reabre;
 // - quantidade fracionada guardada em milésimos e total arredondado para centavos.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -66,6 +66,15 @@ async function createOrder(c: Company, body: Record<string, unknown> = {}) {
   });
   if (res.statusCode !== 201) throw new Error(`criar OS falhou: ${res.statusCode} ${res.body}`);
   return res.json();
+}
+
+/** OS com orçamento aprovado na criação (sem aprovação ela não inicia nem conclui). */
+async function approvedOrder(c: Company, body: Record<string, unknown> = {}) {
+  return createOrder(c, {
+    items: [{ kind: "SERVICE", serviceId: c.service.id, quantity: 1 }],
+    approveQuote: true,
+    ...body,
+  });
 }
 
 async function complete(c: Company, id: string, cookie = c.cookies.owner) {
@@ -168,7 +177,7 @@ describe("preço dos itens por plano e papel", () => {
     expect(res.json().totalCents).toBe(15000);
   });
 
-  it("plano Equipe: gestor muda o preço; técnico não muda preço de item existente", async () => {
+  it("plano Equipe: gestor muda o preço; técnico não edita itens (rascunho ou aprovado)", async () => {
     const c = await company();
     const os = await createOrder(c, {
       technicianId: c.tech.id,
@@ -180,113 +189,49 @@ describe("preço dos itens por plano e papel", () => {
     expect(byManager.json().totalCents).toBe(22000);
 
     const detail = (await call(c.cookies.tech, "GET", `/work-orders/${os.id}`)).json();
-    expect(detail.permissions.canEditPrices).toBe(false);
+    expect(detail.permissions).toMatchObject({ canEditPrices: false, canEditItems: false });
     const item = detail.items[0];
-    const cheaper = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
-      items: [{ ...item, unitPriceCents: 1 }],
+    // Em rascunho: qualquer lista de itens (até a mesma) é recusada para o técnico.
+    for (const items of [
+      [{ ...item, unitPriceCents: 1 }],
+      [{ ...item, quantity: 2 }],
+      [item],
+      [],
+      [item, { kind: "MATERIAL", description: "Fita", quantity: 1 }],
+    ]) {
+      const res = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, { items });
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error.code).toBe("ITEM_LOCKED");
+    }
+    // Campos de execução continuam com ele.
+    const notes = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
+      technicianNotes: "Dreno entupido",
     });
-    expect(cheaper.statusCode).toBe(403);
-    expect(cheaper.json().error.code).toBe("PRICE_LOCKED");
-    // Mesmo valor (ou sem valor) é aceito: o técnico muda só quantidade e descrição.
-    const sameAndQty = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
-      items: [{ ...item, quantity: 2 }],
-    });
-    expect(sameAndQty.statusCode).toBe(200);
-    const { unitPriceCents: _ignored, ...withoutPrice } = item;
-    void _ignored;
-    const noPrice = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
-      items: [{ ...withoutPrice, quantity: 3 }],
-    });
-    expect(noPrice.statusCode).toBe(200);
-    expect(noPrice.json().items[0]).toMatchObject({ unitPriceCents: 22000, totalCents: 66000 });
+    expect(notes.statusCode).toBe(200);
+    expect(
+      (await prisma.workOrderItem.findMany({ where: { workOrderId: os.id } })).map(
+        (i) => i.unitPriceCents,
+      ),
+    ).toEqual([22000]);
   });
 
-  it("técnico: serviço novo usa o preço do cadastro; não pode mandar outro preço", async () => {
-    const c = await company();
-    const os = await createOrder(c, { technicianId: c.tech.id });
-    const forged = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
-      items: [{ kind: "SERVICE", serviceId: c.service.id, quantity: 1, unitPriceCents: 100 }],
-    });
-    expect(forged.statusCode).toBe(403);
-    const ok = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
-      items: [{ kind: "SERVICE", serviceId: c.service.id, quantity: 1 }],
-    });
-    expect(ok.statusCode).toBe(200);
-    expect(ok.json().items[0]).toMatchObject({ unitPriceCents: 25000, pricePending: false });
-  });
-
-  it("técnico não remove nem renomeia item cobrado; serviço novo usa o nome do cadastro", async () => {
+  it("item antigo com preço a definir (antes do orçamento) continua travando a conclusão", async () => {
     const c = await company();
     const os = await createOrder(c, {
       technicianId: c.tech.id,
-      items: [{ kind: "SERVICE", serviceId: c.service.id, quantity: 1 }],
+      items: [{ kind: "MATERIAL", description: "Capacitor 35 µF", quantity: 1, unitPriceCents: 1 }],
     });
-    const item = (await call(c.cookies.tech, "GET", `/work-orders/${os.id}`)).json().items[0];
-
-    const removed = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, { items: [] });
-    expect(removed.statusCode).toBe(403);
-    expect(removed.json().error.code).toBe("ITEM_LOCKED");
-
-    const renamed = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
-      items: [{ ...item, description: "Instalação completa" }],
+    // Simula dado antigo: OS sem orçamento (NONE) com material lançado pelo técnico sem preço.
+    await prisma.workOrder.update({
+      where: { id: os.id },
+      data: { quoteStatus: "NONE", totalCents: 0 },
     });
-    expect(renamed.statusCode).toBe(403);
-    expect(renamed.json().error.code).toBe("ITEM_LOCKED");
-
-    const retyped = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
-      items: [{ ...item, kind: "MATERIAL" }],
+    await prisma.workOrderItem.updateMany({
+      where: { workOrderId: os.id },
+      data: { pricePending: true, unitPriceCents: 0, totalCents: 0 },
     });
-    expect(retyped.statusCode).toBe(403);
-    expect(retyped.json().error.code).toBe("ITEM_LOCKED");
-
-    const freeName = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
-      items: [
-        item,
-        { kind: "SERVICE", serviceId: c.service.id, quantity: 1, description: "Outra coisa" },
-      ],
-    });
-    expect(freeName.statusCode).toBe(403);
-    expect(freeName.json().error.code).toBe("ITEM_LOCKED");
-
-    // Material a definir lançado pelo técnico: ele pode corrigir e remover.
-    const withMaterial = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
-      items: [item, { kind: "MATERIAL", description: "Fita", quantity: 1 }],
-    });
-    expect(withMaterial.statusCode).toBe(200);
-    const material = withMaterial.json().items[1];
-    const fixed = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
-      items: [item, { ...material, description: "Fita isolante" }],
-    });
-    expect(fixed.statusCode).toBe(200);
-    const dropped = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
-      items: [item],
-    });
-    expect(dropped.statusCode).toBe(200);
-    expect(dropped.json().items).toHaveLength(1);
-
-    // A gestão continua livre para remover.
-    const byManager = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, {
-      items: [],
-    });
-    expect(byManager.statusCode).toBe(200);
-  });
-
-  it("técnico lança material sem preço: fica a definir e trava a conclusão até a gestão definir", async () => {
-    const c = await company();
-    const os = await createOrder(c, { technicianId: c.tech.id });
-    const withPrice = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
-      items: [{ kind: "MATERIAL", description: "Capacitor", quantity: 1, unitPriceCents: 4500 }],
-    });
-    expect(withPrice.statusCode).toBe(403);
-    const pending = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
-      items: [{ kind: "MATERIAL", description: "Capacitor 35 µF", quantity: 1 }],
-    });
-    expect(pending.statusCode).toBe(200);
-    expect(pending.json().items[0]).toMatchObject({
-      pricePending: true,
-      unitPriceCents: 0,
-      totalCents: 0,
-    });
+    const pending = (await call(c.cookies.tech, "GET", `/work-orders/${os.id}`)).json();
+    expect(pending.items[0]).toMatchObject({ pricePending: true, unitPriceCents: 0 });
 
     await call(c.cookies.tech, "POST", `/work-orders/${os.id}/status`, { status: "IN_PROGRESS" });
     const blocked = await call(c.cookies.tech, "POST", `/work-orders/${os.id}/status`, {
@@ -295,17 +240,23 @@ describe("preço dos itens por plano e papel", () => {
     expect(blocked.statusCode).toBe(409);
     expect(blocked.json().error.code).toBe("PRICE_PENDING");
 
-    // Gestor salva sem informar valor: continua pendente. Com valor: resolvido.
-    const item = pending.json().items[0];
-    const { unitPriceCents: _zero, ...noValue } = item;
+    // O técnico não define o preço; a gestão salva sem valor (continua pendente) e com valor.
+    const byTech = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
+      items: [{ ...pending.items[0], unitPriceCents: 4500 }],
+    });
+    expect(byTech.statusCode).toBe(403);
+    const { unitPriceCents: _zero, ...noValue } = pending.items[0];
     void _zero;
     const still = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, {
       items: [noValue],
     });
+    expect(still.statusCode, still.body).toBe(200);
     expect(still.json().items[0].pricePending).toBe(true);
     const priced = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, {
       items: [{ ...noValue, unitPriceCents: 4500 }],
     });
+    // OS antiga (sem orçamento): a gestão muda itens sem precisar de motivo.
+    expect(priced.statusCode).toBe(200);
     expect(priced.json().items[0]).toMatchObject({ pricePending: false, totalCents: 4500 });
     const done = await call(c.cookies.tech, "POST", `/work-orders/${os.id}/status`, {
       status: "COMPLETED",
@@ -319,7 +270,7 @@ describe("reabrir OS concluída", () => {
   it("gestão reabre com motivo: volta para Em andamento, sem data de conclusão, motivo no histórico", async () => {
     const c = await company();
     for (const who of ["owner", "manager"] as const) {
-      const os = await createOrder(c);
+      const os = await approvedOrder(c);
       await complete(c, os.id);
       const detail = (await call(c.cookies[who], "GET", `/work-orders/${os.id}`)).json();
       expect(detail.permissions.canReopen).toBe(true);
@@ -347,7 +298,7 @@ describe("reabrir OS concluída", () => {
 
   it("técnico e financeiro não reabrem; motivo é obrigatório; cancelada não reabre", async () => {
     const c = await company();
-    const os = await createOrder(c, { technicianId: c.tech.id });
+    const os = await approvedOrder(c, { technicianId: c.tech.id });
     await complete(c, os.id, c.cookies.tech);
     const techView = (await call(c.cookies.tech, "GET", `/work-orders/${os.id}`)).json();
     expect(techView.permissions.canReopen).toBe(false);
@@ -387,7 +338,7 @@ describe("reabrir OS concluída", () => {
   it("OS de outra empresa não é reaberta (404)", async () => {
     const a = await company();
     const b = await company();
-    const os = await createOrder(a);
+    const os = await approvedOrder(a);
     await complete(a, os.id);
     const res = await call(b.cookies.owner, "POST", `/work-orders/${os.id}/reopen`, {
       reason: "tentativa",
