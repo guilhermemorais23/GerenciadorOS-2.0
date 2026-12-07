@@ -11,8 +11,14 @@ import {
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
-import { Panel } from "@/components/ui";
+import { Panel, StatusBadge } from "@/components/ui";
 import { ApiError } from "@/lib/api";
+import {
+  deliveryStatusLabel,
+  deliveryStatusTone,
+  isFinalDeliveryStatus,
+  type ReportDelivery,
+} from "@/lib/envios";
 import type { WorkOrderDetail } from "@/lib/ordens";
 import {
   currentReport,
@@ -24,23 +30,27 @@ import {
   reportsApi,
   type WorkOrderReport,
 } from "@/lib/relatorio";
-import { useApiQuery } from "@/lib/use-api";
+import { useApiQuery, type ApiQuery } from "@/lib/use-api";
 import { usePdfActions } from "./use-pdf-actions";
 
 export type ReportList = { data: WorkOrderReport[] };
+export type DeliveryList = { data: ReportDelivery[] };
 
 /**
- * Bloco "Relatório PDF" da OS concluída: versão atual (Ver, Baixar, Enviar), link de
- * autenticidade e versões anteriores marcadas como substituídas. Se a geração falhou,
- * mostra o aviso com "Gerar de novo".
+ * Bloco "Relatório PDF" da OS concluída: versão atual (Ver, Baixar e, para a gestão,
+ * Enviar), link de autenticidade, envios ao cliente com o status de cada um e versões
+ * anteriores marcadas como substituídas. Se a geração falhou, mostra "Gerar de novo".
  * Use com key = id da última versão, para buscar a lista de novo quando surgir outra.
  */
 export function ReportPanel({
   order,
+  deliveries,
   onSend,
   onChanged,
 }: {
   order: WorkOrderDetail;
+  /** Envios do PDF desta OS (a página busca e recarrega quando um envio muda). */
+  deliveries: ApiQuery<DeliveryList>;
   /** Abre a janela de envio ao cliente. */
   onSend: () => void;
   /** Gerou uma versão nova: o detalhe recarrega. */
@@ -104,7 +114,7 @@ export function ReportPanel({
               </button>
               {order.permissions.canSendReport && (
                 <button type="button" className="btn-primary" onClick={onSend}>
-                  <Mail size={16} aria-hidden /> Enviar ao cliente
+                  <Mail size={16} aria-hidden /> Enviar
                 </button>
               )}
             </div>
@@ -133,6 +143,8 @@ export function ReportPanel({
           {pdf.error}
         </div>
       )}
+
+      <DeliveryHistory deliveries={deliveries} />
 
       {previous.length > 0 && (
         <div className="pdf-versions">
@@ -177,6 +189,63 @@ export function ReportPanel({
         </div>
       )}
     </Panel>
+  );
+}
+
+/**
+ * Envios do PDF ao cliente (mais novo primeiro): status (Na fila / Enviando / Enviado /
+ * Falhou), destino, quem pediu e quando. Falha mostra o motivo curto e as tentativas.
+ * Some quando a OS ainda não teve envio.
+ */
+function DeliveryHistory({ deliveries }: { deliveries: ApiQuery<DeliveryList> }) {
+  if (deliveries.error && !deliveries.data) {
+    return (
+      <p className="pdf-deliveries-error" role="alert">
+        Não foi possível carregar os envios.{" "}
+        <button type="button" className="pdf-link-btn" onClick={deliveries.reload}>
+          <RefreshCw size={14} aria-hidden /> Tentar de novo
+        </button>
+      </p>
+    );
+  }
+  const list = deliveries.data?.data ?? [];
+  if (list.length === 0) return null;
+  return (
+    <div className="pdf-deliveries">
+      <h3>Envios ao cliente</h3>
+      <ul>
+        {list.map((delivery) => (
+          <li key={delivery.id}>
+            <div className="pdf-delivery-main">
+              <StatusBadge
+                label={deliveryStatusLabel(delivery.status)}
+                tone={deliveryStatusTone(delivery.status)}
+              />
+              <b className="pdf-delivery-to">{delivery.destination}</b>
+            </div>
+            <small>
+              {delivery.status === "SENT" && delivery.sentAt
+                ? `Enviado em ${formatDateTimeLong(delivery.sentAt)}`
+                : `Pedido em ${formatDateTimeLong(delivery.createdAt)}`}{" "}
+              · por {delivery.requestedByName} · PDF versão {delivery.reportVersion}
+              {delivery.copyTo ? ` · cópia para ${delivery.copyTo}` : ""}
+            </small>
+            {delivery.status === "FAILED" && (
+              <small className="pdf-delivery-error">
+                {delivery.lastError ? `Motivo: ${delivery.lastError} · ` : ""}
+                {delivery.attempts} {delivery.attempts === 1 ? "tentativa" : "tentativas"}
+              </small>
+            )}
+            {!isFinalDeliveryStatus(delivery.status) && delivery.attempts > 0 && (
+              <small>
+                {delivery.attempts} {delivery.attempts === 1 ? "tentativa" : "tentativas"} até
+                agora; a fila tenta de novo sozinha.
+              </small>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

@@ -304,8 +304,6 @@ export type CompletionPayload = {
   warrantyDays?: number | null;
 };
 
-export type SendReportInput = { to: string; message: string | null; copyToMe: boolean };
-
 export type ReportSettingsPayload = Partial<{
   template: ReportTemplate;
   brandColor: string;
@@ -340,11 +338,7 @@ export const reportsApi = {
   /** "Gerar de novo" (quando a geração automática falhou). Gerar PDF pode demorar. */
   regenerate: (orderId: string) =>
     apiFetch<WorkOrderReport>(reportPaths.reports(orderId), { method: "POST", timeoutMs: 90_000 }),
-  send: (orderId: string, input: SendReportInput) =>
-    apiFetch<{ sent: boolean; to: string; copyTo: string | null }>(
-      `${reportPaths.reports(orderId)}/send`,
-      { method: "POST", body: input, timeoutMs: 60_000 },
-    ),
+  // O envio ao cliente (fila) fica em lib/envios.ts.
   pdf: (orderId: string, reportId: string, download = false) =>
     apiFetchBlob(reportPaths.pdf(orderId, reportId, download)),
   saveSettings: (body: ReportSettingsPayload) =>
@@ -460,17 +454,10 @@ export function validateSendForm(values: { to: string; message: string }): SendF
   return errors;
 }
 
-/** Corpo do envio: e-mail sem espaços e mensagem vazia vira null. */
-export function sendPayload(values: {
-  to: string;
-  message: string;
-  copyToMe: boolean;
-}): SendReportInput {
-  const message = values.message.trim();
-  return { to: values.to.trim(), message: message || null, copyToMe: values.copyToMe };
-}
-
-/** Mensagem amigável para cada erro do envio (o resto usa a mensagem do servidor). */
+/**
+ * Mensagem amigável para cada erro do pedido de envio (o resto usa a mensagem do servidor).
+ * O corpo do envio é montado em lib/envios.ts (sendRequestBody).
+ */
 export function sendErrorMessage(err: {
   status?: number;
   code?: string;
@@ -479,13 +466,18 @@ export function sendErrorMessage(err: {
   if (err.code === "SEND_LIMIT" || err.status === 429) {
     return "Limite de envios atingido (até 5 por OS em 24 horas). Tente mais tarde ou baixe o PDF e mande por conta própria.";
   }
-  if (err.code === "MAIL_FAILED" || err.status === 502) {
-    return "O e-mail não pôde ser enviado agora. Tente de novo em alguns minutos ou baixe o PDF e mande por conta própria.";
+  if (err.code === "CHANNEL_UNAVAILABLE" || err.status === 422) {
+    return "O envio por WhatsApp chega em breve. Por enquanto, envie por e-mail.";
   }
   if (err.code === "REPORT_NOT_READY") {
     return "O PDF desta OS ainda não está pronto. Gere o PDF de novo antes de enviar.";
   }
-  if (err.status === 403) return "Seu perfil pode baixar o PDF, mas não enviar ao cliente.";
+  if (err.code === "WORK_ORDER_NOT_COMPLETED") {
+    return "Só OS concluída tem relatório para enviar. Recarregue a página.";
+  }
+  if (err.status === 403) {
+    return "Só o dono, o administrador ou o gestor enviam o relatório ao cliente. Você pode baixar o PDF.";
+  }
   return err.message || "Não foi possível enviar. Tente de novo.";
 }
 

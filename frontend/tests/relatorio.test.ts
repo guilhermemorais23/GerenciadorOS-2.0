@@ -31,7 +31,6 @@ import {
   sameSha256,
   samplePath,
   sendErrorMessage,
-  sendPayload,
   settingsDraftFrom,
   suggestedSendMessage,
   uploadContentType,
@@ -162,20 +161,14 @@ describe("envio ao cliente", () => {
     expect(validateSendForm({ to: "a@b.com", message: "x".repeat(1001) }).message).toMatch(/1000/);
   });
 
-  it("monta o corpo do envio (mensagem vazia vira null)", () => {
-    expect(sendPayload({ to: " a@b.com ", message: "  ", copyToMe: true })).toEqual({
-      to: "a@b.com",
-      message: null,
-      copyToMe: true,
-    });
-    expect(sendPayload({ to: "a@b.com", message: " Oi ", copyToMe: false }).message).toBe("Oi");
-  });
-
   it("explica os erros do envio", () => {
     expect(sendErrorMessage({ status: 429, code: "SEND_LIMIT" })).toMatch(/Limite de envios/);
-    expect(sendErrorMessage({ status: 502, code: "MAIL_FAILED" })).toMatch(/não pôde ser enviado/);
+    expect(sendErrorMessage({ status: 422, code: "CHANNEL_UNAVAILABLE" })).toMatch(/em breve/);
     expect(sendErrorMessage({ status: 409, code: "REPORT_NOT_READY" })).toMatch(/não está pronto/);
-    expect(sendErrorMessage({ status: 403, code: "FORBIDDEN" })).toMatch(/não enviar/);
+    expect(sendErrorMessage({ status: 409, code: "WORK_ORDER_NOT_COMPLETED" })).toMatch(
+      /Só OS concluída/,
+    );
+    expect(sendErrorMessage({ status: 403, code: "FORBIDDEN" })).toMatch(/baixar o PDF/);
     expect(sendErrorMessage({ status: 400, code: "X", message: "Outro erro." })).toBe(
       "Outro erro.",
     );

@@ -779,3 +779,16 @@
   --sig-edge: #c3ccd8;
   --sig-guide: #64748b;
 }
+
+/*
+ * Envio do PDF pela gestão (Fase E, etapa 2): aviso no canto da tela ("toast").
+ * As cores do aviso reaproveitam --ok-* (sucesso), --danger-* (erro) e --panel; aqui fica só
+ * a sombra, que no claro precisa ser bem mais suave.
+ */
+:root {
+  --toast-shadow: rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="light"] {
+  --toast-shadow: rgba(15, 30, 55, 0.18);
+}

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
   AlertTriangle,
   CalendarClock,
@@ -17,8 +17,10 @@ import {
 } from "lucide-react";
 import { PageHeader, Panel, StatusBadge } from "@/components/ui";
 import { LoadState } from "@/components/cadastros";
+import { ToastViewport, useToasts } from "@/components/toast";
 import { ApiError } from "@/lib/api";
 import { initials, useAuth } from "@/lib/auth";
+import { deliveryPaths, deliveryToast, type SendResult } from "@/lib/envios";
 import { formatMoney, formatPhone } from "@/lib/format";
 import {
   PRIORITY_LABELS,
@@ -42,8 +44,9 @@ import { useApiQuery } from "@/lib/use-api";
 import { CompletionReport } from "../_components/completion-report";
 import { OrderPhotos } from "../_components/order-photos";
 import { OrderSignatures } from "../_components/order-signatures";
-import { ReportPanel } from "../_components/report-panel";
+import { ReportPanel, type DeliveryList } from "../_components/report-panel";
 import { SendReportDialog } from "../_components/send-report-dialog";
+import { useDeliveryTracker, type TrackedOutcome } from "../_components/use-delivery-tracker";
 
 /** "há 5 min", "há 3 h", "há 2 dias" desde a abertura. */
 function since(iso: string) {
@@ -75,6 +78,32 @@ export default function OrderDetailsPage() {
   const [reopenError, setReopenError] = useState("");
   const [reopening, setReopening] = useState(false);
   const order = query.data && query.data.id === id ? query.data : undefined;
+  // Envios do PDF ao cliente (só existem com a OS concluída).
+  const deliveries = useApiQuery<DeliveryList>(
+    order?.status === "COMPLETED" ? deliveryPaths.list(id) : null,
+  );
+  // Avisos no canto da tela (envio saiu / falhou).
+  const toasts = useToasts();
+  const reloadOrder = query.reload;
+  const reloadDeliveries = deliveries.reload;
+  const showToast = toasts.show;
+  // Fim do acompanhamento de um envio: aviso no canto + listas atualizadas (envios e
+  // histórico). Código da OS e destino vêm guardados do momento do pedido.
+  const onDeliveryDone = useCallback(
+    ({ step, delivery }: TrackedOutcome, meta: { code: string; destination: string }) => {
+      const toast = deliveryToast({
+        step,
+        orderCode: meta.code,
+        destination: delivery?.destination ?? meta.destination,
+        lastError: delivery?.lastError,
+      });
+      showToast(toast.tone, toast.text);
+      reloadDeliveries();
+      reloadOrder();
+    },
+    [reloadDeliveries, reloadOrder, showToast],
+  );
+  const track = useDeliveryTracker(id, onDeliveryDone);
   // Ao pedir para concluir, confere se o cliente já assinou (aviso suave, não bloqueia).
   const signatures = useApiQuery<{ data: WorkOrderSignature[] }>(
     confirming === "COMPLETED" && order ? reportPaths.signatures(order.id) : null,
@@ -94,6 +123,12 @@ export default function OrderDetailsPage() {
     );
   }
 
+  /** Um envio entrou (ou já estava) na fila: atualiza a lista e acompanha até ele sair. */
+  function onQueued(result: SendResult) {
+    reloadDeliveries();
+    track(result.id, { code: order!.code, destination: result.destination });
+  }
+
   async function changeStatus(status: WorkOrderStatus) {
     setBusy(status);
     setActionError("");
@@ -102,11 +137,9 @@ export default function OrderDetailsPage() {
       const updated = await ordersApi.changeStatus(order!.id, status);
       setConfirming(null);
       query.reload();
-      // Concluiu: abre a janela de envio do PDF (ou o aviso de falha com "Gerar de novo").
-      if (
-        status === "COMPLETED" &&
-        (updated.permissions.canSendReport || updated.permissions.canRegenerateReport)
-      ) {
+      // Concluiu: abre a janela de envio do PDF só para quem pode enviar (a gestão). O
+      // técnico continua vendo e baixando o PDF no bloco "Relatório PDF".
+      if (status === "COMPLETED" && updated.permissions.canSendReport) {
         setSendDialog("completed");
       }
     } catch (err) {
@@ -374,6 +407,7 @@ export default function OrderDetailsPage() {
             <ReportPanel
               key={order.latestReport?.id ?? "sem-pdf"}
               order={order}
+              deliveries={deliveries}
               onSend={() => setSendDialog("manual")}
               onChanged={query.reload}
             />
@@ -592,8 +626,11 @@ export default function OrderDetailsPage() {
           justCompleted={sendDialog === "completed"}
           onClose={() => setSendDialog(null)}
           onChanged={query.reload}
+          onQueued={onQueued}
         />
       )}
+      {/* Avisos do envio (canto superior direito). Sempre na tela, para o leitor anunciar. */}
+      <ToastViewport toasts={toasts.toasts} onDismiss={toasts.dismiss} />
     </div>
   );
 }

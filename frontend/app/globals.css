@@ -6546,3 +6546,177 @@ label.btn-secondary:focus-within {
 .os-confirm-hint svg {
   vertical-align: -2px;
 }
+
+/* ---- Envio do PDF pela gestão (Fase E, etapa 2) ---- */
+/* Escolha do canal: E-mail, WhatsApp e Ambos (os dois últimos "Em breve"). */
+.pdf-channels > div {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.pdf-channel {
+  flex-wrap: wrap;
+  cursor: pointer;
+}
+.pdf-channel.disabled {
+  border-style: dashed;
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.pdf-channel:has(input:focus-visible) {
+  outline: 2px solid var(--pdf-selected-line);
+  outline-offset: 2px;
+}
+/* Envio repetido (clique duplo): aviso e "Enviar de novo" com confirmação. */
+.pdf-duplicate {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.pdf-duplicate p {
+  margin: 0;
+}
+.pdf-duplicate svg {
+  vertical-align: -2px;
+}
+.pdf-resend-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pdf-resend-confirm .cad-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pdf-duplicate button {
+  min-height: 44px;
+}
+/* Lista de envios no bloco Relatório PDF. */
+.pdf-deliveries {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.pdf-deliveries h3 {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+.pdf-deliveries ul {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pdf-deliveries li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.pdf-delivery-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.pdf-delivery-to {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.pdf-deliveries small {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.pdf-deliveries .pdf-delivery-error {
+  color: var(--danger-text);
+}
+.pdf-deliveries-error {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--danger-text);
+}
+/* Aviso no canto superior direito (toast). No celular ocupa a largura da tela. */
+.toast-viewport {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 120;
+  width: min(380px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+}
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 12px 12px 14px;
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 12px 32px var(--toast-shadow);
+  pointer-events: auto;
+}
+.toast p {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.toast > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+.toast-success {
+  border-color: var(--ok-line);
+}
+.toast-success > svg {
+  color: var(--ok-text);
+}
+.toast-error {
+  border-color: var(--danger-line);
+}
+.toast-error > svg {
+  color: var(--danger-text);
+}
+.toast-info > svg {
+  color: var(--pdf-selected-line);
+}
+.toast-close {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  margin: -6px -4px -6px 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.toast-close:hover,
+.toast-close:focus-visible {
+  color: var(--text);
+  background: var(--panel2);
+}
+@media (max-width: 600px) {
+  .pdf-channels > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .toast-viewport {
+    top: 10px;
+    right: 10px;
+    width: calc(100vw - 20px);
+  }
+}

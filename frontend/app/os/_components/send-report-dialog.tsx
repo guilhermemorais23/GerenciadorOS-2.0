@@ -2,18 +2,32 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
+  AlertTriangle,
   Check,
-  CheckCircle2,
+  Clock3,
   Download,
   Eye,
   FileText,
+  Layers,
   Loader2,
   Mail,
   MessageCircle,
+  RotateCcw,
   Send,
   X,
 } from "lucide-react";
 import { ApiError } from "@/lib/api";
+import {
+  SEND_CHANNELS,
+  canOfferResend,
+  deliveriesApi,
+  duplicateNotice,
+  isChannelAvailable,
+  isFinalDeliveryStatus,
+  sendRequestBody,
+  type DeliveryChannel,
+  type SendResult,
+} from "@/lib/envios";
 import type { WorkOrderDetail } from "@/lib/ordens";
 import {
   SEND_MESSAGE_MAX,
@@ -21,9 +35,7 @@ import {
   reportFileInfo,
   reportFileName,
   reportPaths,
-  reportsApi,
   sendErrorMessage,
-  sendPayload,
   suggestedSendMessage,
   validateSendForm,
   type SendFormErrors,
@@ -32,11 +44,23 @@ import { useApiQuery } from "@/lib/use-api";
 import { ReportMissing, type ReportList } from "./report-panel";
 import { usePdfActions } from "./use-pdf-actions";
 
+/** Ícone de cada canal na escolha. */
+const CHANNEL_ICONS: Record<DeliveryChannel, typeof Mail> = {
+  EMAIL: Mail,
+  WHATSAPP: MessageCircle,
+  BOTH: Layers,
+};
+
 /**
- * Janela "Enviar relatório ao cliente". Abre sozinha logo depois de concluir a OS e também
- * pelo botão "Enviar ao cliente" do bloco Relatório PDF.
- * - E-mail já preenchido com o do cliente; mensagem sugerida; "cópia para mim" marcado.
- * - WhatsApp aparece desativado ("Em breve").
+ * Janela "Enviar relatório ao cliente" (só a gestão envia). Abre sozinha logo depois de
+ * concluir a OS (para quem pode enviar) e pelo botão "Enviar" do bloco Relatório PDF.
+ * - Primeiro a escolha do canal: E-mail ativo; WhatsApp e Ambos desativados ("Em breve").
+ * - Depois o formulário do e-mail: para, mensagem sugerida e "cópia para mim".
+ * - O envio entra numa fila no servidor: a janela mostra "na fila" e a página acompanha o
+ *   envio (onQueued), com aviso no canto da tela quando ele sai ou falha.
+ * - Clique duplo não gera dois pedidos: o botão fica desativado durante o envio e o
+ *   servidor devolve o envio que já existe (deduplicated). "Enviar de novo" pede
+ *   confirmação e manda resend: true.
  * - Se o PDF falhou, mostra o aviso com "Gerar de novo" no lugar do formulário.
  * No celular ocupa a tela toda; Esc ou "Agora não" fecham.
  */
@@ -46,20 +70,24 @@ export function SendReportDialog({
   justCompleted,
   onClose,
   onChanged,
+  onQueued,
 }: {
   order: WorkOrderDetail;
   companyName: string | null;
   /** Aberta logo após concluir: mostra o selo "OS concluída". */
   justCompleted: boolean;
   onClose: () => void;
-  /** Gerou um PDF novo ou enviou (histórico mudou): o detalhe recarrega. */
+  /** Gerou um PDF novo: o detalhe recarrega. */
   onChanged: () => void;
+  /** Um envio entrou (ou já estava) na fila: a página acompanha até ele sair. */
+  onQueued: (result: SendResult) => void;
 }) {
   const query = useApiQuery<ReportList>(reportPaths.reports(order.id));
   const pdf = usePdfActions(order.id, order.code);
   const current = query.data ? currentReport(query.data.data) : null;
   const dialogRef = useRef<HTMLDivElement>(null);
 
+  const [channel, setChannel] = useState<DeliveryChannel>("EMAIL");
   const [to, setTo] = useState(order.customer.email ?? "");
   const [message, setMessage] = useState(() =>
     suggestedSendMessage(order.customer.name, companyName),
@@ -67,8 +95,14 @@ export function SendReportDialog({
   const [copyToMe, setCopyToMe] = useState(true);
   const [errors, setErrors] = useState<SendFormErrors>({});
   const [sending, setSending] = useState(false);
+  // Trava síncrona contra o clique duplo (o estado "sending" só vale no próximo desenho).
+  const sendingRef = useRef(false);
   const [sendError, setSendError] = useState("");
-  const [result, setResult] = useState<{ to: string; copyTo: string | null } | null>(null);
+  // Envio novo que entrou na fila (mostra a confirmação no lugar do formulário).
+  const [queued, setQueued] = useState<SendResult | null>(null);
+  // O servidor devolveu um envio igual que já existia (clique duplo ou pedido repetido).
+  const [duplicate, setDuplicate] = useState<SendResult | null>(null);
+  const [confirmResend, setConfirmResend] = useState(false);
 
   // onClose guardado numa ref: o efeito abaixo roda só ao abrir (senão a cada recarga da
   // página o foco voltaria para a janela no meio da digitação).
@@ -93,17 +127,30 @@ export function SendReportDialog({
     };
   }, []);
 
-  async function send(event: FormEvent) {
-    event.preventDefault();
+  /** Pede o envio. `resend` = reenvio de propósito (depois da confirmação). */
+  async function send(resend: boolean) {
+    if (sendingRef.current) return;
     const problems = validateSendForm({ to, message });
     setErrors(problems);
     if (Object.keys(problems).length > 0) return;
+    sendingRef.current = true;
     setSending(true);
     setSendError("");
     try {
-      const sent = await reportsApi.send(order.id, sendPayload({ to, message, copyToMe }));
-      setResult({ to: sent.to, copyTo: sent.copyTo });
-      onChanged();
+      const result = await deliveriesApi.send(
+        order.id,
+        sendRequestBody({ to, message, copyToMe, channel, resend }),
+      );
+      setConfirmResend(false);
+      if (result.deduplicated) {
+        setDuplicate(result);
+        // Ainda na fila: acompanha esse mesmo envio (o aviso sai quando ele terminar).
+        if (!isFinalDeliveryStatus(result.status)) onQueued(result);
+      } else {
+        setDuplicate(null);
+        setQueued(result);
+        onQueued(result);
+      }
     } catch (err) {
       if (err instanceof ApiError && err.code === "VALIDATION_ERROR") {
         setErrors({ to: "Confira o e-mail." });
@@ -112,9 +159,17 @@ export function SendReportDialog({
         err instanceof ApiError ? sendErrorMessage(err) : "Não foi possível enviar. Tente de novo.",
       );
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    void send(false);
+  }
+
+  const canSend = isChannelAvailable(channel);
 
   return (
     // Toque no fundo escuro fecha (só se o toque começou no fundo, não ao arrastar uma
@@ -203,15 +258,15 @@ export function SendReportDialog({
           </div>
         )}
 
-        {result ? (
+        {queued ? (
           <div className="pdf-sent" role="status">
-            <CheckCircle2 size={22} aria-hidden />
+            <Clock3 size={22} aria-hidden />
             <div>
-              <b>Relatório enviado!</b>
+              <b>Envio na fila</b>
               <p>
-                Enviado para {result.to}.
-                {result.copyTo ? ` Uma cópia foi para ${result.copyTo}.` : ""} O envio ficou no
-                histórico da OS.
+                O relatório vai para {queued.destination}
+                {queued.copyTo ? `, com cópia para ${queued.copyTo}` : ""}. Avisamos no canto da
+                tela quando o e-mail sair. Você já pode fechar esta janela.
               </p>
             </div>
             <button type="button" className="btn-primary" onClick={onClose}>
@@ -221,24 +276,39 @@ export function SendReportDialog({
         ) : (
           current &&
           order.permissions.canSendReport && (
-            <form className="pdf-send-form" onSubmit={(e) => void send(e)} noValidate>
+            <form className="pdf-send-form" onSubmit={submit} noValidate>
               <fieldset className="pdf-channels">
                 <legend>Enviar por</legend>
                 <div>
-                  <button type="button" className="pdf-channel selected" aria-pressed="true">
-                    <Mail size={18} aria-hidden /> E-mail
-                  </button>
-                  <button
-                    type="button"
-                    className="pdf-channel"
-                    disabled
-                    aria-describedby="send-whatsapp-soon"
-                  >
-                    <MessageCircle size={18} aria-hidden /> WhatsApp
-                    <span id="send-whatsapp-soon" className="pdf-soon">
-                      Em breve
-                    </span>
-                  </button>
+                  {SEND_CHANNELS.map((option) => {
+                    const Icon = CHANNEL_ICONS[option.value];
+                    const selected = channel === option.value;
+                    return (
+                      <label
+                        key={option.value}
+                        className={`pdf-channel ${selected ? "selected" : ""} ${option.available ? "" : "disabled"}`}
+                      >
+                        <input
+                          type="radio"
+                          name="send-channel"
+                          className="sr-only"
+                          value={option.value}
+                          checked={selected}
+                          disabled={!option.available}
+                          aria-describedby={
+                            option.available ? undefined : `send-soon-${option.value}`
+                          }
+                          onChange={() => setChannel(option.value)}
+                        />
+                        <Icon size={18} aria-hidden /> {option.label}
+                        {!option.available && (
+                          <span id={`send-soon-${option.value}`} className="pdf-soon">
+                            Em breve
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })}
                 </div>
               </fieldset>
               <label className="pdf-field" htmlFor="send-to">
@@ -257,6 +327,9 @@ export function SendReportDialog({
                   onChange={(e) => {
                     setTo(e.target.value);
                     setErrors((v) => ({ ...v, to: undefined }));
+                    // Outro destino: o aviso de "envio repetido" não vale mais.
+                    setDuplicate(null);
+                    setConfirmResend(false);
                   }}
                 />
                 {errors.to && (
@@ -295,6 +368,50 @@ export function SendReportDialog({
                 />
                 Enviar uma cópia para mim
               </label>
+
+              {duplicate && (
+                <div className="cad-notice info pdf-duplicate" role="status">
+                  <p>
+                    <AlertTriangle size={15} aria-hidden /> {duplicateNotice(duplicate.status)}
+                  </p>
+                  {canOfferResend(duplicate.status) &&
+                    (confirmResend ? (
+                      <div className="pdf-resend-confirm">
+                        <p>
+                          <b>Enviar de novo para {duplicate.destination}?</b> O cliente vai receber
+                          outro e-mail com o mesmo PDF.
+                        </p>
+                        <div className="cad-confirm">
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            disabled={sending}
+                            onClick={() => setConfirmResend(false)}
+                          >
+                            Voltar
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-primary"
+                            disabled={sending}
+                            onClick={() => void send(true)}
+                          >
+                            <RotateCcw size={16} aria-hidden />{" "}
+                            {sending ? "Enviando…" : "Sim, enviar de novo"}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => setConfirmResend(true)}
+                      >
+                        <RotateCcw size={16} aria-hidden /> Enviar de novo
+                      </button>
+                    ))}
+                </div>
+              )}
               {sendError && (
                 <div className="cad-notice danger" role="alert">
                   {sendError}
@@ -304,15 +421,20 @@ export function SendReportDialog({
                 <button type="button" className="btn-secondary" onClick={onClose}>
                   Agora não
                 </button>
-                <button type="submit" className="btn-primary" disabled={sending}>
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  disabled={sending || !canSend}
+                  aria-busy={sending || undefined}
+                >
                   <Send size={16} aria-hidden /> {sending ? "Enviando…" : "Enviar por e-mail"}
                 </button>
               </footer>
             </form>
           )
         )}
-        {/* Sem permissão de envio (ex.: financeiro) ou sem PDF: só fechar. */}
-        {!result && (!current || !order.permissions.canSendReport) && (
+        {/* Sem permissão de envio (técnico, financeiro) ou sem PDF: só fechar. */}
+        {!queued && (!current || !order.permissions.canSendReport) && (
           <footer className="pdf-dialog-actions">
             <button type="button" className="btn-secondary" onClick={onClose}>
               Fechar
