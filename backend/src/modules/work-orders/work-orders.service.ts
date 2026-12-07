@@ -170,7 +170,8 @@ function notFound() {
   return new AppError(404, "WORK_ORDER_NOT_FOUND", "Ordem de serviço não encontrada.");
 }
 
-const STATUS_LABELS: Record<string, string> = {
+// Exportado também para a busca global (detalhe do resultado).
+export const STATUS_LABELS: Record<string, string> = {
   OPEN: "Aberta",
   SCHEDULED: "Agendada",
   IN_PROGRESS: "Em andamento",

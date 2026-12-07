@@ -7343,3 +7343,149 @@ label.btn-secondary:focus-within {
   font-size: 13px;
   color: var(--text);
 }
+
+/*
+ * Busca global da barra do topo (Ctrl+K): caixa + lista suspensa agrupada.
+ * Cores: as variáveis de sempre (--panel, --line, --muted...) e o par --busca-* de
+ * tema-cores.css para o item marcado pelas setas.
+ */
+.global-search {
+  position: relative;
+  width: min(560px, 50vw);
+}
+.global-search .searchbox {
+  width: 100%;
+}
+.global-search .searchbox:focus-within {
+  border-color: var(--blue2);
+}
+/* Some com o "x" nativo do campo de busca (já existe o botão Limpar). */
+.global-search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+.search-clear {
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 4px;
+  border-radius: 6px;
+}
+.search-clear:hover {
+  color: var(--text);
+}
+.search-panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 8px);
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 6px;
+  z-index: 60;
+  box-shadow: 0 16px 40px var(--sombra-00000088);
+}
+.search-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 12px 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.search-status-inline {
+  padding: 6px 10px 2px;
+  font-size: 12px;
+}
+.search-error {
+  color: var(--texto-f87171);
+}
+.search-error button {
+  border: 0;
+  background: transparent;
+  color: var(--blue2);
+  font-size: 13px;
+  padding: 0;
+  text-decoration: underline;
+}
+.search-group + .search-group {
+  border-top: 1px solid var(--line);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+.search-group-label {
+  padding: 8px 10px 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.search-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.search-item.active {
+  background: var(--busca-ativo-bg);
+  box-shadow: inset 3px 0 0 var(--blue2);
+}
+.search-item-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--muted);
+}
+.search-item.active .search-item-icon {
+  color: var(--blue2);
+}
+.search-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.search-item-text b {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.search-item-code {
+  margin-right: 6px;
+  color: var(--blue2);
+  font-variant-numeric: tabular-nums;
+}
+.search-item-text small {
+  color: var(--texto-b7c5d8);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Celular: a caixa ocupa a faixa livre do topo e a lista abre na largura da tela. */
+@media (max-width: 760px) {
+  .global-search {
+    flex: 1;
+    min-width: 0;
+    width: auto;
+    position: static;
+  }
+  .search-panel {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    top: 64px;
+    max-height: calc(100dvh - 80px);
+  }
+}

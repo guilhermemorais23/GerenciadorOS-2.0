@@ -812,3 +812,16 @@
   --switch-on-bg: #1264ed;
   --switch-thumb: #ffffff;
 }
+
+/*
+ * Busca global (barra do topo): fundo do resultado marcado pelas setas ou pelo mouse.
+ * Contraste do texto sobre ele: escuro #e8eef8 em #18304f = 11,6:1; claro #1b222e em
+ * #e5efff = 13,9:1.
+ */
+:root {
+  --busca-ativo-bg: #18304f;
+}
+
+:root[data-theme="light"] {
+  --busca-ativo-bg: #e5efff;
+}

@@ -71,6 +71,20 @@ export function searchTerms(search: string | undefined) {
 }
 
 /**
+ * Texto "dobrado" para comparar na busca: sem acento, em minúsculas e com espaços simples.
+ * "JOÃO  da Silva" -> "joao da silva". O LIKE do SQLite só ignora maiúsculas no ASCII e
+ * nunca ignora acento, por isso a busca global compara os dois lados com esta função.
+ */
+export function foldText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
  * "Observações" são anotações internas da gestão (ex.: sobre um funcionário ou cliente).
  * Quem só consulta (Técnico, Financeiro) recebe o cadastro sem elas.
  */

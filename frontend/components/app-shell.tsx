@@ -14,7 +14,6 @@ import {
   Monitor,
   Moon,
   RefreshCw,
-  Search,
   ShieldAlert,
   Sun,
   TriangleAlert,
@@ -27,6 +26,7 @@ import { initials, ROLE_LABELS, useAuth, type Session } from "@/lib/auth";
 import { BackLink } from "@/components/ui";
 import { BrandLogo } from "@/components/brand-logo";
 import { NotificationMenu } from "@/components/notification-menu";
+import { GlobalSearch } from "@/components/global-search";
 import { useThemePreference } from "@/components/theme-sync";
 import { THEME_OPTIONS, type ThemePreference } from "@/lib/theme";
 
@@ -219,11 +219,8 @@ function ShellLayout({ session, children }: { session: Session; children: ReactN
           >
             <Menu size={20} />
           </button>
-          <div className="searchbox" title="Busca global disponível em uma próxima fase">
-            <Search size={18} />
-            <input placeholder="Buscar OS, cliente, serviço ou protocolo..." disabled />
-            <kbd>Ctrl K</kbd>
-          </div>
+          {/* Busca global (Ctrl+K): só para usuários de empresa. */}
+          <GlobalSearch enabled={session.kind === "organization"} />
           <div className="top-actions">
             <NotificationMenu enabled={session.kind === "organization"} />
             <button className="icon-btn" aria-label="Ajuda">

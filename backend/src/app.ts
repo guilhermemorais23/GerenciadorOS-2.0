@@ -28,6 +28,7 @@ import {
 import { ReportsService } from "./modules/reports/reports.service.js";
 import { quotesRoutes } from "./modules/quotes/quotes.routes.js";
 import { financeRoutes } from "./modules/finance/finance.routes.js";
+import { searchRoutes } from "./modules/search/search.routes.js";
 import { LocalDiskStorage, type FileStorage } from "./modules/storage/file-storage.js";
 import { registerAuth, registerOriginCheck } from "./plugins/auth.js";
 import { registerCors } from "./plugins/cors.js";
@@ -156,6 +157,8 @@ export async function buildApp({
   // Orçamentos (Fase F): aprovar cria a OS. Financeiro: a receber e recebidos (das OS).
   await app.register(quotesRoutes, { prefix: "/api/v1/quotes", prisma });
   await app.register(financeRoutes, { prefix: "/api/v1/finance", prisma });
+  // Busca global da barra do topo (OS, orçamentos, clientes, serviços e protocolo do PDF).
+  await app.register(searchRoutes, { prefix: "/api/v1/search", prisma });
   const platformOptions = {
     prisma,
     appUrl: config.APP_URL,
