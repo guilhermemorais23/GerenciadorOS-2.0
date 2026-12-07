@@ -71,6 +71,7 @@ const detailSelect = {
   technicianNotes: true,
   paymentMethod: true,
   paymentStatus: true,
+  warrantyEnabled: true,
   warrantyDays: true,
   // Última versão do PDF (a tela mostra "Ver PDF", "Enviar" ou "Gerar de novo").
   reports: {
@@ -428,6 +429,7 @@ export class WorkOrdersService {
         technicianNotes: true,
         paymentMethod: true,
         paymentStatus: true,
+        warrantyEnabled: true,
         warrantyDays: true,
         scheduledStart: true,
         scheduledEnd: true,
@@ -492,8 +494,10 @@ export class WorkOrdersService {
       }
     }
 
-    if (input.warrantyDays !== undefined && input.warrantyDays !== current.warrantyDays) {
-      data.warrantyDays = input.warrantyDays;
+    const warranty = warrantyChange(current, input);
+    if (warranty) {
+      data.warrantyEnabled = warranty.enabled;
+      data.warrantyDays = warranty.days;
       changedOther = true;
     }
 
@@ -1147,6 +1151,38 @@ function addMinutes(date: Date, minutes: number): Date {
 
 function sameTime(a: Date | null, b: Date | null): boolean {
   return (a?.getTime() ?? null) === (b?.getTime() ?? null);
+}
+
+/**
+ * Garantia da OS depois da edição (ou undefined se nada muda).
+ * - warrantyEnabled true: os dias são obrigatórios (os enviados ou os que a OS já tinha);
+ * - warrantyEnabled false: os dias viram null (mandar dias junto é erro, para não perder
+ *   o que a pessoa digitou sem perceber);
+ * - sem warrantyEnabled: mandar dias liga a garantia; mandar null desliga.
+ */
+function warrantyChange(
+  current: { warrantyEnabled: boolean; warrantyDays: number | null },
+  input: UpdateWorkOrderInput,
+): { enabled: boolean; days: number | null } | undefined {
+  if (input.warrantyEnabled === undefined && input.warrantyDays === undefined) return undefined;
+  const enabled =
+    input.warrantyEnabled ??
+    (input.warrantyDays !== undefined ? input.warrantyDays !== null : current.warrantyEnabled);
+  let days: number | null;
+  if (enabled) {
+    days = input.warrantyDays !== undefined ? input.warrantyDays : current.warrantyDays;
+    if (!days) throw invalid("warrantyDays", "Informe os dias de garantia (1 a 3650).");
+  } else {
+    if (input.warrantyDays) {
+      throw invalid(
+        "warrantyDays",
+        "Garantia desligada não tem dias. Ligue a garantia ou apague os dias.",
+      );
+    }
+    days = null;
+  }
+  if (enabled === current.warrantyEnabled && days === current.warrantyDays) return undefined;
+  return { enabled, days };
 }
 
 function sumItems(items: ResolvedItem[]): number {

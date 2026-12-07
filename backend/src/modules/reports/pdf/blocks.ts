@@ -71,22 +71,31 @@ export type GridStyle = {
 
 type PlacedField = Field & { col: number; span: number };
 
-/** Distribui os campos em linhas respeitando o "span" de cada um. */
+/**
+ * Distribui os campos em linhas respeitando o "span" de cada um. A última célula de cada
+ * linha estica até o fim: quando um campo é desligado (ex.: documento do cliente), o
+ * vizinho ocupa o lugar e não fica buraco na grade.
+ */
 function rowsOf(fields: Field[], cols: number): PlacedField[][] {
   const rows: PlacedField[][] = [];
   let row: PlacedField[] = [];
   let col = 0;
+  const close = () => {
+    const last = row.at(-1);
+    if (last) last.span = cols - last.col;
+    rows.push(row);
+  };
   for (const field of fields) {
     const span = Math.min(field.span ?? 1, cols);
     if (col + span > cols) {
-      rows.push(row);
+      close();
       row = [];
       col = 0;
     }
     row.push({ ...field, col, span });
     col += span;
   }
-  if (row.length) rows.push(row);
+  if (row.length) close();
   return rows;
 }
 

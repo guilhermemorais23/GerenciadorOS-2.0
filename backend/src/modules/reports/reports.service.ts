@@ -34,8 +34,12 @@ import {
   formatTime,
   formatTimeRange,
   formatWarranty,
+  applyReportOptions,
+  optionsFromColumns,
   REPORT_TEMPLATES,
+  reportOptionSelect,
   type ReportData,
+  type ReportOptions,
   type ReportTemplate,
 } from "./report-data.js";
 import { sampleReportData } from "./sample.js";
@@ -301,6 +305,7 @@ export class ReportsService {
         technicianNotes: true,
         paymentMethod: true,
         paymentStatus: true,
+        warrantyEnabled: true,
         warrantyDays: true,
         organization: {
           select: {
@@ -312,6 +317,7 @@ export class ReportsService {
             brandColor: true,
             logoKey: true,
             warrantyTerms: true,
+            ...reportOptionSelect,
           },
         },
         customer: {
@@ -348,7 +354,8 @@ export class ReportsService {
     // Uma foto por vez: assim cada PDF ocupa no máximo um lugar na fila do sharp (que tem
     // teto) e uma OS com muitas fotos não lota a fila sozinha (o que daria 503 BUSY).
     const photos: Array<{ phase: string; caption: string; data: Buffer } | null> = [];
-    for (const photo of order.photos) {
+    const showPhotos = order.organization.reportShowPhotos;
+    for (const photo of showPhotos ? order.photos : []) {
       const data = await file(photo.fileKey);
       photos.push(
         data
@@ -379,9 +386,12 @@ export class ReportsService {
     const url = verifyUrl(this.appUrl, code);
     const number = formatWorkOrderNumber(order.number);
 
-    return {
+    // Interruptores da empresa: o que está desligado nem é lido do armazenamento.
+    const show = optionsFromColumns(org);
+    return applyReportOptions({
       template,
       brandColor: org.brandColor,
+      show,
       logo: org.logoKey ? await file(org.logoKey) : null,
       company: {
         name: org.name,
@@ -410,17 +420,18 @@ export class ReportsService {
       items,
       total: formatMoney(order.totalCents),
       payment: formatPayment(order.paymentMethod, order.paymentStatus),
-      warranty: formatWarranty(order.warrantyDays, completedAt),
+      // Garantia desligada na OS: o bloco de garantia não aparece no PDF.
+      warranty: order.warrantyEnabled ? formatWarranty(order.warrantyDays, completedAt) : null,
       warrantyTerms: org.warrantyTerms,
       notes: order.technicianNotes,
       photosBefore: photos.filter((p) => p?.phase === "BEFORE").map((p) => p!),
       photosAfter: photos.filter((p) => p?.phase === "AFTER").map((p) => p!),
       customerSignature: await signatureOf("CUSTOMER"),
-      technicianSignature: await signatureOf("TECHNICIAN"),
+      technicianSignature: show.technicianSignature ? await signatureOf("TECHNICIAN") : null,
       verifyUrl: url,
       verifyLabel: code4,
       generatedAt: formatDateTime(new Date()),
-    };
+    });
   }
 
   /* ------------------------------------------------------------------ consulta */
@@ -743,8 +754,17 @@ ${delivery.message}`
 
   /* ------------------------------------------------------------------ exemplo */
 
-  /** PDF de exemplo com a logo/cor/dados da empresa (botão "Ver exemplo"). */
-  async sample(organizationId: string, template: ReportTemplate, brandColor?: string) {
+  /**
+   * PDF de exemplo com a logo/cor/dados da empresa (botão "Ver exemplo").
+   * Interruptores: os enviados na consulta valem (a tela mostra antes de salvar); os que
+   * não vierem usam o que está salvo na empresa.
+   */
+  async sample(
+    organizationId: string,
+    template: ReportTemplate,
+    brandColor?: string,
+    override: Partial<ReportOptions> = {},
+  ) {
     const org = await this.prisma.organization.findUniqueOrThrow({
       where: { id: organizationId },
       select: {
@@ -755,6 +775,7 @@ ${delivery.message}`
         address: true,
         brandColor: true,
         logoKey: true,
+        ...reportOptionSelect,
       },
     });
     let logo: Buffer | null = null;
@@ -773,6 +794,7 @@ ${delivery.message}`
         address: org.address,
       },
       verifyUrl: verifyUrl(this.appUrl, "EXEMPLO00000"),
+      show: { ...optionsFromColumns(org), ...override },
     });
     return (await renderReportPdf(data)).pdf;
   }

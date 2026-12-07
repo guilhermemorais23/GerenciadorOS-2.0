@@ -47,14 +47,55 @@ function problemFields(data: ReportData) {
   };
 }
 
-/** Colunas padrão da tabela de itens. */
-function columns(qty: number, money: number, unitTitle = "Valor unit."): Column[] {
-  return [
+/**
+ * Colunas padrão da tabela de itens. Sem preços (interruptor desligado), a tabela fica só
+ * com descrição e quantidade.
+ */
+function columns(
+  data: ReportData,
+  qty: number,
+  money: number,
+  unitTitle = "Valor unit.",
+): Column[] {
+  const base: Column[] = [
     { title: "Descrição", width: 0, value: (i) => i.description },
     { title: "Qtd", width: qty, align: "right", value: (i) => i.quantity },
+  ];
+  if (!data.show.prices) return base;
+  return [
+    ...base,
     { title: unitTitle, width: money, align: "right", value: (i) => i.unitPrice },
     { title: "Total", width: money, align: "right", value: (i) => i.total },
   ];
+}
+
+/** Campos do cliente com o documento só se o interruptor estiver ligado. */
+function documentField(data: ReportData): Field[] {
+  return data.show.customerDocument ? [{ label: "Documento", value: data.customer.document }] : [];
+}
+
+/**
+ * Caixas lado a lado com a mesma altura (Pagamento | Garantia). Só as que existem: uma
+ * sozinha ocupa a largura toda; nenhuma = nada desenhado. Devolve a altura usada.
+ */
+function sideBoxes(
+  c: Canvas,
+  boxes: { draw: (x: number, y: number, w: number) => void; height: (w: number) => number }[],
+  X: number,
+  W: number,
+  gap: number,
+  frame: (x: number, y: number, w: number, h: number) => void,
+) {
+  if (!boxes.length) return 0;
+  const w = (W - gap * (boxes.length - 1)) / boxes.length;
+  const h = Math.max(...boxes.map((b) => b.height(w)));
+  c.ensure(h);
+  boxes.forEach((box, i) => {
+    const x = X + i * (w + gap);
+    frame(x, c.y, w, h);
+    box.draw(x, c.y, w);
+  });
+  return h;
 }
 
 /** Rodapé padrão: texto à esquerda e "Página X de Y" à direita. */
@@ -139,14 +180,14 @@ function classic(c: Canvas, data: ReportData) {
   };
   const customer: Field[] = [
     { label: "Nome", value: data.customer.name, span: 2 },
-    { label: "Documento", value: data.customer.document },
+    ...documentField(data),
     { label: "Telefone", value: data.customer.phone },
     { label: "Endereço do atendimento", value: data.customer.address, span: 2 },
   ];
   const service: Field[] = [
     { label: "Técnico responsável", value: data.technicianName, span: 2 },
     { label: "Data", value: data.date },
-    { label: "Horário", value: data.timeRange },
+    ...(data.show.times ? [{ label: "Horário", value: data.timeRange }] : []),
     { label: "Tipo de serviço", value: data.serviceType, span: 2 },
   ];
   const inner = half - 32;
@@ -184,7 +225,7 @@ function classic(c: Canvas, data: ReportData) {
   c.ensure(titleH + 6 + 80);
   title("SERVIÇOS E MATERIAIS", X, c.y);
   c.y += titleH + 6;
-  itemsTable(c, data, X, W, columns(60, 110), {
+  itemsTable(c, data, X, W, columns(data, 60, 110), {
     head: p(10, { font: "B", color: GRAY.soft, spacing: 0.8 }),
     cell: p(12.5),
     padX: 10,
@@ -195,66 +236,86 @@ function classic(c: Canvas, data: ReportData) {
     },
     rowBackground: (cv, x, y, w, h) => cv.hline(x, x + w, y + h),
   });
-  c.ensure(50);
-  c.y += 10;
-  c.rect(PAGE_W - X - 280, c.y, 280, 40, { fill: col.brand, radius: 8 });
-  c.line("TOTAL", PAGE_W - X - 268, c.y + 12, 100, p(13, { font: "B", color: col.on }));
-  c.line(data.total, PAGE_W - X - 200, c.y + 10, 188, {
-    ...p(17, { font: "B", color: col.on }),
-    align: "right",
-  });
-  c.y += 40 + 20;
-
-  // ---------- pagamento e garantia
-  const value = p(13);
-  const small = p(11.5, { color: GRAY.soft, lineGap: 3 });
-  const payment = data.payment ?? "Não informado";
-  const warranty = data.warranty ?? "Não informada";
-  const terms = data.warranty && data.warrantyTerms ? data.warrantyTerms : "";
-  const pwH =
-    28 +
-    titleH +
-    8 +
-    Math.max(
-      c.measure(payment, inner, value),
-      c.measure(warranty, inner, value) + (terms ? 4 + c.measure(terms, inner, small) : 0),
-    );
-  c.ensure(pwH);
-  c.rect(X, c.y, half, pwH, { stroke: GRAY.line, radius: 10 });
-  c.rect(X + half + 14, c.y, half, pwH, { stroke: GRAY.line, radius: 10 });
-  title("PAGAMENTO", X + 16, c.y + 14, inner);
-  title("GARANTIA", X + half + 30, c.y + 14, inner);
-  c.text(payment, X + 16, c.y + 14 + titleH + 8, inner, value);
-  const wh = c.text(warranty, X + half + 30, c.y + 14 + titleH + 8, inner, value);
-  if (terms) c.text(terms, X + half + 30, c.y + 14 + titleH + 8 + wh + 4, inner, small);
-
-  // ---------- página 2: fotos, observações, assinatura e QR
-  c.newPage();
-  title("FOTOS DO SERVIÇO", X, c.y);
-  c.y += titleH + 10;
-  const photoStyle: PhotoGridStyle = {
-    cols: 2,
-    gap: 10,
-    height: 150,
-    radius: 8,
-    caption: p(11, { color: GRAY.muted }),
-    captionGap: 5,
-    border: GRAY.lineDark,
-  };
-  twoPhaseColumns(c, data, X, W, photoStyle, (label, x, y, dark) => {
-    const style = p(10, { font: "XB", color: "#ffffff", spacing: 0.8 });
-    const w = c.width(label, style) + 16;
-    c.rect(x, y, w, 20, { fill: dark ? GRAY.muted : col.brand, radius: 4 });
-    c.line(label, x + 8, y + 4, w, style);
-    return 28;
-  });
+  if (data.show.prices) {
+    c.ensure(50);
+    c.y += 10;
+    c.rect(PAGE_W - X - 280, c.y, 280, 40, { fill: col.brand, radius: 8 });
+    c.line("TOTAL", PAGE_W - X - 268, c.y + 12, 100, p(13, { font: "B", color: col.on }));
+    c.line(data.total, PAGE_W - X - 200, c.y + 10, 188, {
+      ...p(17, { font: "B", color: col.on }),
+      align: "right",
+    });
+    c.y += 40;
+  }
   c.y += 20;
 
-  const notesH = c.measure(texts.notes, W, para);
-  c.ensure(titleH + 6 + notesH);
-  title("OBSERVAÇÕES DO TÉCNICO", X, c.y);
-  c.text(texts.notes, X, c.y + titleH + 6, W, para);
-  c.y += titleH + 6 + notesH + 20;
+  // ---------- pagamento e garantia (só as caixas que existem; uma sozinha ocupa a linha)
+  const value = p(13);
+  const small = p(11.5, { color: GRAY.soft, lineGap: 3 });
+  const terms = data.warranty && data.warrantyTerms ? data.warrantyTerms : "";
+  const boxBody = 28 + titleH + 8;
+  const pwBoxes: Parameters<typeof sideBoxes>[1] = [];
+  if (data.show.payment) {
+    const payment = data.payment ?? "Não informado";
+    pwBoxes.push({
+      height: (w) => boxBody + c.measure(payment, w - 32, value),
+      draw: (x, y, w) => {
+        title("PAGAMENTO", x + 16, y + 14, w - 32);
+        c.text(payment, x + 16, y + 14 + titleH + 8, w - 32, value);
+      },
+    });
+  }
+  if (data.warranty) {
+    const warranty = data.warranty;
+    pwBoxes.push({
+      height: (w) =>
+        boxBody +
+        c.measure(warranty, w - 32, value) +
+        (terms ? 4 + c.measure(terms, w - 32, small) : 0),
+      draw: (x, y, w) => {
+        title("GARANTIA", x + 16, y + 14, w - 32);
+        const wh = c.text(warranty, x + 16, y + 14 + titleH + 8, w - 32, value);
+        if (terms) c.text(terms, x + 16, y + 14 + titleH + 8 + wh + 4, w - 32, small);
+      },
+    });
+  }
+  const pwH = sideBoxes(c, pwBoxes, X, W, 14, (x, y, w, h) =>
+    c.rect(x, y, w, h, { stroke: GRAY.line, radius: 10 }),
+  );
+  if (pwH) c.y += pwH + 20;
+
+  // ---------- página 2: fotos, observações, assinatura e QR. Sem fotos, não abre página
+  // nova: o resto continua logo abaixo (sem buraco).
+  if (data.show.photos) {
+    c.newPage();
+    title("FOTOS DO SERVIÇO", X, c.y);
+    c.y += titleH + 10;
+    const photoStyle: PhotoGridStyle = {
+      cols: 2,
+      gap: 10,
+      height: 150,
+      radius: 8,
+      caption: p(11, { color: GRAY.muted }),
+      captionGap: 5,
+      border: GRAY.lineDark,
+    };
+    twoPhaseColumns(c, data, X, W, photoStyle, (label, x, y, dark) => {
+      const style = p(10, { font: "XB", color: "#ffffff", spacing: 0.8 });
+      const w = c.width(label, style) + 16;
+      c.rect(x, y, w, 20, { fill: dark ? GRAY.muted : col.brand, radius: 4 });
+      c.line(label, x + 8, y + 4, w, style);
+      return 28;
+    });
+    c.y += 20;
+  }
+
+  if (data.show.technicianNotes) {
+    const notesH = c.measure(texts.notes, W, para);
+    c.ensure(titleH + 6 + notesH);
+    title("OBSERVAÇÕES DO TÉCNICO", X, c.y);
+    c.text(texts.notes, X, c.y + titleH + 6, W, para);
+    c.y += titleH + 6 + notesH + 20;
+  }
 
   const sigStyle: SignatureStyle = {
     imageHeight: 62,
@@ -276,7 +337,9 @@ function classic(c: Canvas, data: ReportData) {
   title("CONFIRMAÇÃO DO CLIENTE", X + 18, cy, W - 36);
   cy += titleH + 14;
   cy += c.text(CONFIRMATION_TEXT, X + 18, cy, W - 36, declaration) + 14;
-  const sigW = (W - 36 - 28) / 2;
+  // Sem a assinatura do técnico, a do cliente ocupa a largura toda.
+  const withTech = data.show.technicianSignature;
+  const sigW = withTech ? (W - 36 - 28) / 2 : W - 36;
   signature(
     c,
     data.customerSignature,
@@ -287,16 +350,18 @@ function classic(c: Canvas, data: ReportData) {
     sigW,
     sigStyle,
   );
-  signature(
-    c,
-    data.technicianSignature,
-    data.technicianName ?? DASH,
-    technicianSubtitle,
-    X + 18 + sigW + 28,
-    cy,
-    sigW,
-    sigStyle,
-  );
+  if (withTech) {
+    signature(
+      c,
+      data.technicianSignature,
+      data.technicianName ?? DASH,
+      technicianSubtitle,
+      X + 18 + sigW + 28,
+      cy,
+      sigW,
+      sigStyle,
+    );
+  }
   c.y += confH + 20;
 
   verifyBox(c, data, X, W, { fill: col.soft, stroke: col.border, radius: 10, qr: 104 });
@@ -435,7 +500,7 @@ function band(c: Canvas, data: ReportData) {
     p(11, { font: "B", color: col.on, spacing: 1.5 }),
   );
   c.line(data.code, X, 136, 420, p(44, { font: "XB", color: col.on }));
-  const when = [data.date, data.timeRange].filter(Boolean).join(" · ");
+  const when = [data.date, data.show.times ? data.timeRange : null].filter(Boolean).join(" · ");
   c.line(when, PAGE_W - X - 300, 150, 300, { ...p(12.5, { color: col.on }), align: "right" });
   c.line(`Técnico: ${data.technicianName ?? DASH}`, PAGE_W - X - 300, 170, 300, {
     ...p(12.5, { color: col.on }),
@@ -450,7 +515,10 @@ function band(c: Canvas, data: ReportData) {
     {
       label: "CLIENTE",
       value: data.customer.name,
-      sub: [data.customer.phone, data.customer.document].filter(Boolean).join(" · ") || DASH,
+      sub:
+        [data.customer.phone, data.show.customerDocument ? data.customer.document : null]
+          .filter(Boolean)
+          .join(" · ") || DASH,
       bold: true,
     },
     { label: "LOCAL", value: data.customer.address ?? DASH, sub: "", bold: false },
@@ -501,7 +569,10 @@ function band(c: Canvas, data: ReportData) {
     data,
     X,
     W,
-    [{ ...columns(60, 110)[0]!, title: "Serviços e materiais" }, ...columns(60, 110).slice(1)],
+    [
+      { ...columns(data, 60, 110)[0]!, title: "Serviços e materiais" },
+      ...columns(data, 60, 110).slice(1),
+    ],
     {
       head: p(10, { font: "B", color: col.on, spacing: 0.8 }),
       cell: p(12.5),
@@ -514,63 +585,74 @@ function band(c: Canvas, data: ReportData) {
       },
     },
   );
-  c.ensure(70);
-  c.y += 14;
-  c.text(
-    `Pagamento: ${data.payment ?? "não informado"}`,
-    X,
-    c.y + 14,
-    W - 300,
-    p(12, { color: GRAY.muted, lineGap: 3 }),
-  );
-  c.line("TOTAL", PAGE_W - X - 300, c.y, 300, { ...label, align: "right" });
-  c.line(data.total, PAGE_W - X - 300, c.y + 12, 300, {
-    ...p(32, { font: "XB", color: col.brand }),
-    align: "right",
-  });
-  c.y += 56 + 22;
+  // Pagamento à esquerda e total à direita; sem um deles, o outro fica sozinho na linha.
+  const payText = data.show.payment ? `Pagamento: ${data.payment ?? "não informado"}` : null;
+  const payStyle = p(12, { color: GRAY.muted, lineGap: 3 });
+  if (data.show.prices) {
+    c.ensure(70);
+    c.y += 14;
+    if (payText) c.text(payText, X, c.y + 14, W - 300, payStyle);
+    c.line("TOTAL", PAGE_W - X - 300, c.y, 300, { ...label, align: "right" });
+    c.line(data.total, PAGE_W - X - 300, c.y + 12, 300, {
+      ...p(32, { font: "XB", color: col.brand }),
+      align: "right",
+    });
+    c.y += 56 + 22;
+  } else if (payText) {
+    const ph = c.measure(payText, W, payStyle);
+    c.ensure(ph + 14);
+    c.y += 14;
+    c.text(payText, X, c.y, W, payStyle);
+    c.y += ph + 22;
+  } else {
+    c.y += 22;
+  }
 
-  // ---------- garantia
-  const warranty = data.warranty
-    ? `Garantia de ${data.warranty}.${data.warrantyTerms ? ` ${data.warrantyTerms}` : ""}`
-    : "Garantia: não informada.";
-  const wStyle = p(12.5, { lineGap: 3 });
-  const wh = c.measure(warranty, W - 36, wStyle) + 28;
-  c.ensure(wh);
-  c.rect(X, c.y, W, wh, { fill: col.soft, stroke: col.border, radius: 12 });
-  c.text(warranty, X + 18, c.y + 14, W - 36, wStyle);
-  c.y += wh;
+  // ---------- garantia (só se a OS tem garantia)
+  if (data.warranty) {
+    const warranty = `Garantia de ${data.warranty}.${data.warrantyTerms ? ` ${data.warrantyTerms}` : ""}`;
+    const wStyle = p(12.5, { lineGap: 3 });
+    const wh = c.measure(warranty, W - 36, wStyle) + 28;
+    c.ensure(wh);
+    c.rect(X, c.y, W, wh, { fill: col.soft, stroke: col.border, radius: 12 });
+    c.text(warranty, X + 18, c.y + 14, W - 36, wStyle);
+    c.y += wh + 22;
+  }
 
-  // ---------- página 2
-  c.newPage();
-  c.line("Fotos do serviço", X, c.y, W, heading);
-  c.y += c.lineHeight(heading) + 10;
-  twoPhaseColumns(
-    c,
-    data,
-    X,
-    W,
-    {
-      cols: 2,
-      gap: 10,
-      height: 150,
-      radius: 12,
-      caption: p(11, { color: GRAY.muted }),
-      captionGap: 5,
-    },
-    (text, x, y, dark) => {
-      c.line(text === "ANTES" ? "Antes" : "Depois", x, y, 200, {
-        ...p(13, { font: "B", color: dark ? GRAY.muted : col.brand }),
-      });
-      return 24;
-    },
-  );
-  c.y += 22;
-  const notesH = c.lineHeight(heading) + 4 + c.measure(texts.notes, W, para);
-  c.ensure(notesH);
-  c.line("Observações", X, c.y, W, heading);
-  c.text(texts.notes, X, c.y + c.lineHeight(heading) + 4, W, para);
-  c.y += notesH + 22;
+  // ---------- página 2 (só abre página nova se houver fotos)
+  if (data.show.photos) {
+    c.newPage();
+    c.line("Fotos do serviço", X, c.y, W, heading);
+    c.y += c.lineHeight(heading) + 10;
+    twoPhaseColumns(
+      c,
+      data,
+      X,
+      W,
+      {
+        cols: 2,
+        gap: 10,
+        height: 150,
+        radius: 12,
+        caption: p(11, { color: GRAY.muted }),
+        captionGap: 5,
+      },
+      (text, x, y, dark) => {
+        c.line(text === "ANTES" ? "Antes" : "Depois", x, y, 200, {
+          ...p(13, { font: "B", color: dark ? GRAY.muted : col.brand }),
+        });
+        return 24;
+      },
+    );
+    c.y += 22;
+  }
+  if (data.show.technicianNotes) {
+    const notesH = c.lineHeight(heading) + 4 + c.measure(texts.notes, W, para);
+    c.ensure(notesH);
+    c.line("Observações", X, c.y, W, heading);
+    c.text(texts.notes, X, c.y + c.lineHeight(heading) + 4, W, para);
+    c.y += notesH + 22;
+  }
 
   const sigStyle: SignatureStyle = {
     imageHeight: 62,
@@ -583,7 +665,9 @@ function band(c: Canvas, data: ReportData) {
   c.line("Confirmação", X, c.y, W, heading);
   c.y += c.lineHeight(heading) + 4;
   c.y += c.text(CONFIRMATION_TEXT, X, c.y, W, p(12, { color: GRAY.muted, lineGap: 3 })) + 10;
-  const sw2 = (W - 12) / 2;
+  // Sem a assinatura do técnico, o cartão do cliente ocupa a largura toda.
+  const withTech = data.show.technicianSignature;
+  const sw2 = withTech ? (W - 12) / 2 : W;
   [
     {
       x: X,
@@ -592,13 +676,17 @@ function band(c: Canvas, data: ReportData) {
       name: data.customer.name,
       sub: customerSubtitle,
     },
-    {
-      x: X + sw2 + 12,
-      title: "TÉCNICO",
-      sig: data.technicianSignature,
-      name: data.technicianName ?? DASH,
-      sub: technicianSubtitle,
-    },
+    ...(withTech
+      ? [
+          {
+            x: X + sw2 + 12,
+            title: "TÉCNICO",
+            sig: data.technicianSignature,
+            name: data.technicianName ?? DASH,
+            sub: technicianSubtitle,
+          },
+        ]
+      : []),
   ].forEach((card) => {
     c.rect(card.x, c.y, sw2, cardSigH, { fill: GRAY.card, radius: 12 });
     c.line(card.title, card.x + 16, c.y + 14, sw2 - 32, label);
@@ -680,7 +768,7 @@ function minimal(c: Canvas, data: ReportData) {
   c.line(data.code, X, c.y, W, p(46, { color: GRAY.text }));
   c.y += c.lineHeight(p(46)) + 4;
   c.line(
-    [data.completedLongDate, data.timeRange].filter(Boolean).join(", "),
+    [data.completedLongDate, data.show.times ? data.timeRange : null].filter(Boolean).join(", "),
     X,
     c.y,
     W,
@@ -689,7 +777,11 @@ function minimal(c: Canvas, data: ReportData) {
   c.y += 52;
 
   const texts = problemFields(data);
-  const customerLine = [data.customer.name, data.customer.document, data.customer.phone]
+  const customerLine = [
+    data.customer.name,
+    data.show.customerDocument ? data.customer.document : null,
+    data.customer.phone,
+  ]
     .filter(Boolean)
     .join(" · ");
   textRow("Cliente", customerLine, data.customer.address ?? undefined);
@@ -697,9 +789,11 @@ function minimal(c: Canvas, data: ReportData) {
   textRow("Relato", texts.problem);
   textRow("Serviço", texts.work);
 
-  // Itens: descrição (com quantidade x valor embaixo) e total à direita.
+  // Itens: descrição (com quantidade x valor embaixo) e total à direita. Sem preços: a
+  // descrição ocupa a linha toda e embaixo vai só a quantidade.
+  const prices = data.show.prices;
   const amountW = 120;
-  const descW = cw - amountW - 12;
+  const descW = prices ? cw - amountW - 12 : cw;
   const detail = p(11, { color: GRAY.soft });
   const itemH = (item: ReportData["items"][number]) =>
     c.measure(item.description, descW, p(13)) + (item.quantity ? c.lineHeight(detail) + 2 : 0) + 10;
@@ -724,59 +818,78 @@ function minimal(c: Canvas, data: ReportData) {
       let iy = y;
       for (const item of chunk) {
         const dh = c.text(item.description, cx, iy, descW, p(13));
-        if (item.quantity)
-          c.line(`${item.quantity} × ${item.unitPrice}`, cx, iy + dh + 2, descW, detail);
-        c.line(item.total, cx + descW + 12, iy, amountW, { ...p(13), align: "right" });
+        if (item.quantity) {
+          const qty = prices ? `${item.quantity} × ${item.unitPrice}` : `Qtd: ${item.quantity}`;
+          c.line(qty, cx, iy + dh + 2, descW, detail);
+        }
+        if (prices) c.line(item.total, cx + descW + 12, iy, amountW, { ...p(13), align: "right" });
         iy += itemH(item);
       }
     });
     first = false;
   }
+  const payment = data.show.payment ? data.payment : null;
   c.hline(X, PAGE_W - X, c.y);
-  c.ensure(70);
-  c.y += 22;
-  c.line(`TOTAL${data.payment ? ` · ${data.payment.toUpperCase()}` : ""}`, X, c.y + 14, 380, label);
-  const totalStyle = p(30, { color: GRAY.text });
-  const tw = c.width(data.total, totalStyle);
-  c.line(data.total, PAGE_W - X - tw - 2, c.y, tw + 2, totalStyle);
-  c.y += 58;
-  const warranty = data.warranty
-    ? `Garantia de ${data.warranty}.${data.warrantyTerms ? ` ${data.warrantyTerms}` : ""}`
-    : "Garantia: não informada.";
-  const wh = c.measure(warranty, W, p(12, { lineGap: 4 }));
-  c.ensure(wh);
-  c.text(warranty, X, c.y, W, p(12, { color: GRAY.soft, lineGap: 4 }));
-  c.y += wh;
+  if (prices) {
+    c.ensure(70);
+    c.y += 22;
+    c.line(`TOTAL${payment ? ` · ${payment.toUpperCase()}` : ""}`, X, c.y + 14, 380, label);
+    const totalStyle = p(30, { color: GRAY.text });
+    const tw = c.width(data.total, totalStyle);
+    c.line(data.total, PAGE_W - X - tw - 2, c.y, tw + 2, totalStyle);
+    c.y += 58;
+  } else if (data.show.payment) {
+    // Sem preços: o pagamento vira uma linha "PAGAMENTO | Pix — pago".
+    textRow("Pagamento", payment ?? "Não informado");
+  } else if (data.warranty) {
+    // Só espaço para o texto da garantia; sem ela, a próxima linha usa o mesmo traço.
+    c.y += 22;
+  }
+  if (data.warranty) {
+    const warranty = `Garantia de ${data.warranty}.${data.warrantyTerms ? ` ${data.warrantyTerms}` : ""}`;
+    const wh = c.measure(warranty, W, p(12, { lineGap: 4 }));
+    c.ensure(wh);
+    c.text(warranty, X, c.y, W, p(12, { color: GRAY.soft, lineGap: 4 }));
+    c.y += wh + 28;
+  }
 
-  // ---------- página 2
-  c.newPage();
-  c.line(`${data.code} · fotos, assinatura e verificação`, X, c.y, W, p(20, { color: GRAY.text }));
-  c.y += 48;
-  const photos: PhotoGridStyle = {
-    cols: 2,
-    gap: 10,
-    height: 140,
-    radius: 2,
-    caption: p(11, { color: GRAY.soft }),
-    captionGap: 5,
-  };
-  for (const [name, list] of [
-    ["Antes", data.photosBefore],
-    ["Depois", data.photosAfter],
-  ] as const) {
-    if (!list.length) {
-      textRow(`Fotos · ${name}`, "Sem fotos.");
-      continue;
-    }
-    // Duas fotos por linha; cada linha de fotos pode ir para a página seguinte.
-    for (let i = 0; i < list.length; i += 2) {
-      const chunk = list.slice(i, i + 2);
-      row(i === 0 ? `Fotos · ${name}` : "", photoGridHeight(c, chunk.length, photos), (y) =>
-        photoGrid(c, chunk, cx, y, cw, photos),
-      );
+  // ---------- página 2 (fotos). Sem fotos, o resto continua na mesma página.
+  if (data.show.photos) {
+    c.newPage();
+    c.line(
+      `${data.code} · fotos, assinatura e verificação`,
+      X,
+      c.y,
+      W,
+      p(20, { color: GRAY.text }),
+    );
+    c.y += 48;
+    const photos: PhotoGridStyle = {
+      cols: 2,
+      gap: 10,
+      height: 140,
+      radius: 2,
+      caption: p(11, { color: GRAY.soft }),
+      captionGap: 5,
+    };
+    for (const [name, list] of [
+      ["Antes", data.photosBefore],
+      ["Depois", data.photosAfter],
+    ] as const) {
+      if (!list.length) {
+        textRow(`Fotos · ${name}`, "Sem fotos.");
+        continue;
+      }
+      // Duas fotos por linha; cada linha de fotos pode ir para a página seguinte.
+      for (let i = 0; i < list.length; i += 2) {
+        const chunk = list.slice(i, i + 2);
+        row(i === 0 ? `Fotos · ${name}` : "", photoGridHeight(c, chunk.length, photos), (y) =>
+          photoGrid(c, chunk, cx, y, cw, photos),
+        );
+      }
     }
   }
-  textRow("Observações", texts.notes);
+  if (data.show.technicianNotes) textRow("Observações", texts.notes);
 
   const sigStyle: SignatureStyle = {
     imageHeight: 56,
@@ -788,7 +901,9 @@ function minimal(c: Canvas, data: ReportData) {
   const sigH = c.measure(CONFIRMATION_TEXT, cw, confirm) + 12 + signatureHeight(c, sigStyle);
   row("Assinaturas", sigH, (y) => {
     const dh = c.text(CONFIRMATION_TEXT, cx, y, cw, confirm) + 12;
-    const half = (cw - 24) / 2;
+    // Sem a assinatura do técnico, a do cliente ocupa a largura toda.
+    const withTech = data.show.technicianSignature;
+    const half = withTech ? (cw - 24) / 2 : cw;
     signature(
       c,
       data.customerSignature,
@@ -799,16 +914,18 @@ function minimal(c: Canvas, data: ReportData) {
       half,
       sigStyle,
     );
-    signature(
-      c,
-      data.technicianSignature,
-      data.technicianName ?? DASH,
-      technicianSubtitle,
-      cx + half + 24,
-      y + dh,
-      half,
-      sigStyle,
-    );
+    if (withTech) {
+      signature(
+        c,
+        data.technicianSignature,
+        data.technicianName ?? DASH,
+        technicianSubtitle,
+        cx + half + 24,
+        y + dh,
+        half,
+        sigStyle,
+      );
+    }
   });
   const qr = 96;
   const vt = cw - qr - 20;
@@ -903,10 +1020,14 @@ function compact(c: Canvas, data: ReportData) {
       span: 2,
     },
     { label: "Data", value: data.date },
-    {
-      label: "Horário",
-      value: data.timeStart && data.timeEnd ? `${data.timeStart} às ${data.timeEnd}` : null,
-    },
+    ...(data.show.times
+      ? [
+          {
+            label: "Horário",
+            value: data.timeStart && data.timeEnd ? `${data.timeStart} às ${data.timeEnd}` : null,
+          },
+        ]
+      : []),
     { label: "Endereço", value: data.customer.address, span: 2 },
     { label: "Técnico", value: data.technicianName },
     { label: "Tipo", value: data.serviceType },
@@ -930,7 +1051,10 @@ function compact(c: Canvas, data: ReportData) {
     data,
     X,
     W,
-    [{ ...columns(50, 100, "Unit.")[0]!, title: "Item" }, ...columns(50, 100, "Unit.").slice(1)],
+    [
+      { ...columns(data, 50, 100, "Unit.")[0]!, title: "Item" },
+      ...columns(data, 50, 100, "Unit.").slice(1),
+    ],
     {
       head: p(9.5, { font: "B", color: GRAY.soft, spacing: 0.76 }),
       cell: p(12),
@@ -940,22 +1064,32 @@ function compact(c: Canvas, data: ReportData) {
       rowBackground: (cv, x, y, w, h) => cv.hline(x, x + w, y + h),
     },
   );
+  // Linha de resumo: pagamento e garantia (só os que existem) e o total à direita.
   const summary = [
-    data.payment,
-    data.warranty ? `Garantia ${data.warranty}` : "Garantia não informada",
+    data.show.payment ? (data.payment ?? "Pagamento não informado") : null,
+    data.warranty ? `Garantia ${data.warranty}` : null,
   ]
     .filter(Boolean)
     .join(" · ");
   const totalText = `Total ${data.total}`;
   const tStyle = p(16, { font: "B", color: col.on });
-  const tw = c.width(totalText, tStyle) + 24;
-  const sh = Math.max(32, c.measure(summary, W - tw - 16, p(12)));
-  c.ensure(sh + 16);
-  c.y += 8;
-  c.text(summary, X, c.y + 6, W - tw - 16, p(12, { color: GRAY.muted, lineGap: 2 }));
-  c.rect(PAGE_W - X - tw, c.y, tw, 32, { fill: col.brand, radius: 6 });
-  c.line(totalText, PAGE_W - X - tw + 12, c.y + 7, tw, tStyle);
-  c.y += sh + 16;
+  const tw = data.show.prices ? c.width(totalText, tStyle) + 24 : 0;
+  const summaryW = data.show.prices ? W - tw - 16 : W;
+  if (summary || data.show.prices) {
+    const sh = Math.max(data.show.prices ? 32 : 0, c.measure(summary, summaryW, p(12)));
+    c.ensure(sh + 16);
+    c.y += 8;
+    if (summary) {
+      c.text(summary, X, c.y + 6, summaryW, p(12, { color: GRAY.muted, lineGap: 2 }));
+    }
+    if (data.show.prices) {
+      c.rect(PAGE_W - X - tw, c.y, tw, 32, { fill: col.brand, radius: 6 });
+      c.line(totalText, PAGE_W - X - tw + 12, c.y + 7, tw, tStyle);
+    }
+    c.y += sh + 16;
+  } else {
+    c.y += 16;
+  }
   if (data.warranty && data.warrantyTerms) {
     const wh = c.measure(data.warrantyTerms, W, p(11));
     c.ensure(wh + 10);
@@ -978,28 +1112,34 @@ function compact(c: Canvas, data: ReportData) {
     border: GRAY.lineDark,
     prefix: (ph) => `${(ph as { phase?: string }).phase ?? ""} · `,
   };
-  c.ensure(h2H + (photos.length ? photoGridHeight(c, Math.min(4, photos.length), photoStyle) : 16));
-  c.line("FOTOS — ANTES E DEPOIS", X, c.y, W, h2);
-  c.y += h2H;
-  if (!photos.length) {
-    c.line("Nenhuma foto registrada nesta OS.", X, c.y, W, p(12, { color: GRAY.soft }));
-    c.y += 24;
+  if (data.show.photos) {
+    c.ensure(
+      h2H + (photos.length ? photoGridHeight(c, Math.min(4, photos.length), photoStyle) : 16),
+    );
+    c.line("FOTOS — ANTES E DEPOIS", X, c.y, W, h2);
+    c.y += h2H;
+    if (!photos.length) {
+      c.line("Nenhuma foto registrada nesta OS.", X, c.y, W, p(12, { color: GRAY.soft }));
+      c.y += 24;
+    }
+    for (let i = 0; i < photos.length; i += 4) {
+      const chunk = photos.slice(i, i + 4);
+      const h = photoGridHeight(c, chunk.length, photoStyle);
+      c.ensure(h);
+      photoGrid(c, chunk, X, c.y, W, photoStyle);
+      c.y += h + 10;
+    }
+    c.y += 6;
   }
-  for (let i = 0; i < photos.length; i += 4) {
-    const chunk = photos.slice(i, i + 4);
-    const h = photoGridHeight(c, chunk.length, photoStyle);
-    c.ensure(h);
-    photoGrid(c, chunk, X, c.y, W, photoStyle);
-    c.y += h + 10;
-  }
-  c.y += 6;
 
   // ---------- observações
-  const nh = c.measure(texts.notes, W, para);
-  c.ensure(h2H + nh);
-  c.line("OBSERVAÇÕES", X, c.y, W, h2);
-  c.text(texts.notes, X, c.y + h2H, W, para);
-  c.y += h2H + nh + 16;
+  if (data.show.technicianNotes) {
+    const nh = c.measure(texts.notes, W, para);
+    c.ensure(h2H + nh);
+    c.line("OBSERVAÇÕES", X, c.y, W, h2);
+    c.text(texts.notes, X, c.y + h2H, W, para);
+    c.y += h2H + nh + 16;
+  }
 
   // ---------- assinaturas + QR lado a lado
   const qrW = 260;
@@ -1013,7 +1153,9 @@ function compact(c: Canvas, data: ReportData) {
   const boxH = 24 + signatureHeight(c, sigStyle);
   c.ensure(boxH);
   c.rect(X, c.y, sigAreaW, boxH, { stroke: GRAY.line, radius: 8 });
-  const sw = (sigAreaW - 28 - 14) / 2;
+  // Sem a assinatura do técnico, a do cliente ocupa a caixa toda.
+  const withTech = data.show.technicianSignature;
+  const sw = withTech ? (sigAreaW - 28 - 14) / 2 : sigAreaW - 28;
   signature(
     c,
     data.customerSignature,
@@ -1024,16 +1166,18 @@ function compact(c: Canvas, data: ReportData) {
     sw,
     sigStyle,
   );
-  signature(
-    c,
-    data.technicianSignature,
-    data.technicianName ?? DASH,
-    technicianSubtitle,
-    X + 14 + sw + 14,
-    c.y + 12,
-    sw,
-    sigStyle,
-  );
+  if (withTech) {
+    signature(
+      c,
+      data.technicianSignature,
+      data.technicianName ?? DASH,
+      technicianSubtitle,
+      X + 14 + sw + 14,
+      c.y + 12,
+      sw,
+      sigStyle,
+    );
+  }
   const qx = PAGE_W - X - qrW;
   c.rect(qx, c.y, qrW, boxH, { fill: col.soft, stroke: col.border, radius: 8 });
   const qs = Math.min(84, boxH - 24);
@@ -1074,7 +1218,11 @@ function form(c: Canvas, data: ReportData) {
     padY: 6,
     border,
   });
-  const bar = (text: string) => {
+  // Seções numeradas na ordem em que aparecem: bloco desligado não deixa número pulado.
+  let section = 0;
+  const bar = (name: string) => {
+    section += 1;
+    const text = `${section}. ${name}`;
     const style = p(11, { font: "XB", color: col.on, spacing: 1.1 });
     const h = c.lineHeight(style) + 12;
     c.ensure(h + 40);
@@ -1126,12 +1274,12 @@ function form(c: Canvas, data: ReportData) {
   c.y += companyH + 12;
 
   // ---------- 1. cliente
-  bar("1. DADOS DO CLIENTE");
+  bar("DADOS DO CLIENTE");
   borderedGrid(
     c,
     [
       { label: "Nome", value: data.customer.name, span: 2 },
-      { label: "Documento", value: data.customer.document },
+      ...documentField(data),
       { label: "Telefone", value: data.customer.phone },
       { label: "Endereço", value: data.customer.address, span: 4 },
     ],
@@ -1143,16 +1291,20 @@ function form(c: Canvas, data: ReportData) {
 
   // ---------- 2. atendimento
   const texts = problemFields(data);
-  bar("2. ATENDIMENTO");
+  bar("ATENDIMENTO");
   borderedGrid(
     c,
     [
       { label: "Técnico", value: data.technicianName, span: 2 },
       { label: "Data", value: data.date },
-      {
-        label: "Entrada / saída",
-        value: data.timeStart && data.timeEnd ? `${data.timeStart} / ${data.timeEnd}` : null,
-      },
+      ...(data.show.times
+        ? [
+            {
+              label: "Entrada / saída",
+              value: data.timeStart && data.timeEnd ? `${data.timeStart} / ${data.timeEnd}` : null,
+            },
+          ]
+        : []),
       { label: "Tipo de serviço", value: data.serviceType, span: 4 },
       { label: "Defeito relatado", value: texts.problem, span: 4 },
       { label: "Serviço executado", value: texts.work, span: 4 },
@@ -1164,14 +1316,14 @@ function form(c: Canvas, data: ReportData) {
   c.y += 12;
 
   // ---------- 3. itens
-  bar("3. SERVIÇOS E MATERIAIS");
+  bar("SERVIÇOS E MATERIAIS");
   const cols: Column[] = [
     {
       title: "Nº",
       width: 40,
       value: (_i, n) => (data.items.length ? String(n + 1).padStart(2, "0") : ""),
     },
-    ...columns(56, 100, "Unit."),
+    ...columns(data, 56, 100, "Unit."),
   ];
   itemsTable(c, data, X, W, cols, {
     head: p(9.5, { font: "B", color: GRAY.soft, spacing: 0.57 }),
@@ -1182,29 +1334,35 @@ function form(c: Canvas, data: ReportData) {
     headBackground: (cv, x, y, w, h) => cv.rect(x, y, w, h, { fill: GRAY.card, stroke: border }),
     rowBackground: (cv, x, y, w, h) => cv.rect(x, y, w, h, { stroke: border }),
   });
-  const totalH = 30;
-  c.ensure(totalH);
-  c.rect(X, c.y, W, totalH, { fill: col.soft, stroke: border });
-  c.line("TOTAL", X, c.y + 8, W - 116, { ...p(12, { font: "B" }), align: "right" });
-  c.line(data.total, PAGE_W - X - 108, c.y + 7, 100, { ...p(14, { font: "B" }), align: "right" });
-  c.y += totalH + 12;
-
-  borderedGrid(
-    c,
-    [
-      { label: "Forma de pagamento", value: data.payment },
-      {
-        label: "Garantia",
-        value: data.warranty
-          ? `${data.warranty}${data.warrantyTerms ? `. ${data.warrantyTerms}` : ""}`
-          : null,
-      },
-    ],
-    X,
-    W,
-    cellGrid(2),
-  );
+  if (data.show.prices) {
+    const totalH = 30;
+    c.ensure(totalH);
+    c.rect(X, c.y, W, totalH, { fill: col.soft, stroke: border });
+    c.line("TOTAL", X, c.y + 8, W - 116, { ...p(12, { font: "B" }), align: "right" });
+    c.line(data.total, PAGE_W - X - 108, c.y + 7, 100, {
+      ...p(14, { font: "B" }),
+      align: "right",
+    });
+    c.y += totalH;
+  }
   c.y += 12;
+
+  // Pagamento e garantia: só as células que existem (uma sozinha ocupa a linha toda).
+  const terms: Field[] = [
+    ...(data.show.payment ? [{ label: "Forma de pagamento", value: data.payment }] : []),
+    ...(data.warranty
+      ? [
+          {
+            label: "Garantia",
+            value: `${data.warranty}${data.warrantyTerms ? `. ${data.warrantyTerms}` : ""}`,
+          },
+        ]
+      : []),
+  ];
+  if (terms.length) {
+    borderedGrid(c, terms, X, W, cellGrid(2));
+    c.y += 12;
+  }
 
   // ---------- assinaturas
   const sigStyle: SignatureStyle = {
@@ -1215,9 +1373,11 @@ function form(c: Canvas, data: ReportData) {
   };
   const sh = Math.max(96, signatureHeight(c, sigStyle) + 16);
   c.ensure(sh);
-  const sw = W / 2;
+  // Sem a assinatura do técnico, a do cliente ocupa a célula inteira (sem célula vazia).
+  const withTech = data.show.technicianSignature;
+  const sw = withTech ? W / 2 : W;
   c.rect(X, c.y, sw, sh, { stroke: border });
-  c.rect(X + sw, c.y, sw, sh, { stroke: border });
+  if (withTech) c.rect(X + sw, c.y, sw, sh, { stroke: border });
   const sy = c.y + sh - signatureHeight(c, sigStyle) - 8;
   signature(
     c,
@@ -1229,54 +1389,63 @@ function form(c: Canvas, data: ReportData) {
     sw - 16,
     sigStyle,
   );
-  signature(
-    c,
-    data.technicianSignature,
-    `Técnico: ${data.technicianName ?? DASH}`,
-    technicianSubtitle,
-    X + sw + 8,
-    sy,
-    sw - 16,
-    sigStyle,
-  );
+  if (withTech) {
+    signature(
+      c,
+      data.technicianSignature,
+      `Técnico: ${data.technicianName ?? DASH}`,
+      technicianSubtitle,
+      X + sw + 8,
+      sy,
+      sw - 16,
+      sigStyle,
+    );
+  }
   c.y += sh;
 
-  // ---------- página 2: fotos, observações, autenticidade
-  c.newPage();
-  const photoStyle: PhotoGridStyle = {
-    cols: 2,
-    gap: 0,
-    height: 150,
-    radius: 0,
-    caption: p(11, { color: GRAY.muted }),
-    captionGap: 4,
-  };
-  for (const [n, name, list] of [
-    ["4", "ANTES", data.photosBefore],
-    ["5", "DEPOIS", data.photosAfter],
-  ] as const) {
-    bar(`${n}. FOTOS — ${name}`);
-    if (!list.length) {
-      borderedGrid(c, [{ label: "Fotos", value: "Sem fotos registradas." }], X, W, cellGrid(1));
+  // ---------- página 2: fotos, observações, autenticidade. Sem fotos, continua na mesma
+  // página (sem página nova quase vazia).
+  if (data.show.photos) {
+    c.newPage();
+    const photoStyle: PhotoGridStyle = {
+      cols: 2,
+      gap: 0,
+      height: 150,
+      radius: 0,
+      caption: p(11, { color: GRAY.muted }),
+      captionGap: 4,
+    };
+    for (const [name, list] of [
+      ["ANTES", data.photosBefore],
+      ["DEPOIS", data.photosAfter],
+    ] as const) {
+      bar(`FOTOS — ${name}`);
+      if (!list.length) {
+        borderedGrid(c, [{ label: "Fotos", value: "Sem fotos registradas." }], X, W, cellGrid(1));
+      }
+      for (let i = 0; i < list.length; i += 2) {
+        const chunk = list.slice(i, i + 2);
+        const cellH = photoGridHeight(c, 1, photoStyle) + 16;
+        c.ensure(cellH);
+        chunk.forEach((photo, k) => {
+          const x = X + k * (W / 2);
+          c.rect(x, c.y, W / 2, cellH, { stroke: border });
+          photoGrid(c, [photo], x + 8, c.y + 8, W / 2 - 16, { ...photoStyle, cols: 1 });
+        });
+        if (chunk.length === 1) c.rect(X + W / 2, c.y, W / 2, cellH, { stroke: border });
+        c.y += cellH;
+      }
+      c.y += 12;
     }
-    for (let i = 0; i < list.length; i += 2) {
-      const chunk = list.slice(i, i + 2);
-      const cellH = photoGridHeight(c, 1, photoStyle) + 16;
-      c.ensure(cellH);
-      chunk.forEach((photo, k) => {
-        const x = X + k * (W / 2);
-        c.rect(x, c.y, W / 2, cellH, { stroke: border });
-        photoGrid(c, [photo], x + 8, c.y + 8, W / 2 - 16, { ...photoStyle, cols: 1 });
-      });
-      if (chunk.length === 1) c.rect(X + W / 2, c.y, W / 2, cellH, { stroke: border });
-      c.y += cellH;
-    }
+  } else {
     c.y += 12;
   }
-  bar("6. OBSERVAÇÕES");
-  borderedGrid(c, [{ label: "Observações do técnico", value: texts.notes }], X, W, cellGrid(1));
-  c.y += 12;
-  bar("7. AUTENTICIDADE");
+  if (data.show.technicianNotes) {
+    bar("OBSERVAÇÕES");
+    borderedGrid(c, [{ label: "Observações do técnico", value: texts.notes }], X, W, cellGrid(1));
+    c.y += 12;
+  }
+  bar("AUTENTICIDADE");
   verifyBox(c, data, X, W, { stroke: border, radius: 0, qr: 96, pad: 12 });
 
   c.footers((cv, page, total) =>

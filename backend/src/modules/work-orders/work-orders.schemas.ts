@@ -145,12 +145,16 @@ export const updateWorkOrderSchema = z
     paymentStatus: z
       .union([z.enum(PAYMENT_STATUSES, { error: "Situação do pagamento inválida." }), z.null()])
       .optional(),
+    // Garantia (só a gestão): ligada exige os dias (1 a 3650); desligada apaga os dias.
+    // Sem warrantyEnabled, mandar dias liga a garantia e mandar null desliga (compatível
+    // com a tela antiga). A regra completa fica no service (warrantyChange).
+    warrantyEnabled: z.boolean({ error: "Use verdadeiro ou falso." }).optional(),
     warrantyDays: z
       .union([
         z
           .number()
           .int("Informe dias inteiros.")
-          .min(0, "Garantia inválida.")
+          .min(1, "A garantia precisa de pelo menos 1 dia.")
           .max(WORK_ORDER_LIMITS.maxWarrantyDays, "Garantia de no máximo 10 anos."),
         z.null(),
       ])

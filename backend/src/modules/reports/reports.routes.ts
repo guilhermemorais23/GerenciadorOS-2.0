@@ -13,6 +13,8 @@ import {
 import {
   ReportSettingsService,
   hexColor,
+  optionsFromApi,
+  sampleOptionsQuerySchema,
   updateReportSettingsSchema,
 } from "../settings/report-settings.service.js";
 import type { FileStorage } from "../storage/file-storage.js";
@@ -287,19 +289,27 @@ export async function reportSettingsRoutes(app: FastifyInstance, opts: ReportsRo
     sendFile(reply, await settings.logo(orgOf(request)), "image/png"),
   );
 
-  // "Ver exemplo": PDF com dados fictícios no modelo/cor escolhidos (antes de salvar).
+  // "Ver exemplo": PDF com dados fictícios no modelo/cor/interruptores escolhidos (antes de
+  // salvar). Interruptor que não vier na consulta usa o que está salvo.
   app.get(
     "/sample",
     { ...canManage, config: { rateLimit: { max: 20, timeWindow: "1 minute" } } },
     async (request, reply) => {
       const query = parse(
-        z.object({
-          template: z.enum(REPORT_TEMPLATES).default("CLASSIC"),
-          color: hexColor.optional(),
-        }),
+        z
+          .object({
+            template: z.enum(REPORT_TEMPLATES).default("CLASSIC"),
+            color: hexColor.optional(),
+          })
+          .extend(sampleOptionsQuerySchema.shape),
         request.query,
       );
-      const pdf = await opts.reports.sample(orgOf(request), query.template, query.color);
+      const pdf = await opts.reports.sample(
+        orgOf(request),
+        query.template,
+        query.color,
+        optionsFromApi(query),
+      );
       return sendFile(reply, pdf, "application/pdf", {
         filename: `Exemplo-${query.template}.pdf`,
         download: false,

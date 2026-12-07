@@ -397,3 +397,64 @@ describe("reabrir OS concluída", () => {
     expect(still?.status).toBe("COMPLETED");
   });
 });
+
+// ------------------------------------------------------------------ garantia (etapa 3)
+describe("garantia da OS (sim/não)", () => {
+  it("começa desligada; ligada exige 1 a 3650 dias; desligada apaga os dias", async () => {
+    const c = await company();
+    const os = await createOrder(c);
+    expect(os).toMatchObject({ warrantyEnabled: false, warrantyDays: null });
+    const patch = (body: Record<string, unknown>) =>
+      call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, body);
+
+    for (const body of [
+      { warrantyEnabled: true },
+      { warrantyEnabled: true, warrantyDays: null },
+      { warrantyEnabled: true, warrantyDays: 0 },
+      { warrantyEnabled: true, warrantyDays: 3651 },
+    ]) {
+      const res = await patch(body);
+      expect(res.statusCode, JSON.stringify(body)).toBe(400);
+      expect(res.json().error.details[0].path).toBe("warrantyDays");
+    }
+    const on = await patch({ warrantyEnabled: true, warrantyDays: 90 });
+    expect(on.statusCode).toBe(200);
+    expect(on.json()).toMatchObject({ warrantyEnabled: true, warrantyDays: 90 });
+    // Trocar só os dias mantém ligada.
+    expect((await patch({ warrantyDays: 30 })).json()).toMatchObject({
+      warrantyEnabled: true,
+      warrantyDays: 30,
+    });
+    // Desligar com dias junto é erro (não perde o que foi digitado sem querer).
+    expect((await patch({ warrantyEnabled: false, warrantyDays: 30 })).statusCode).toBe(400);
+    const off = await patch({ warrantyEnabled: false });
+    expect(off.json()).toMatchObject({ warrantyEnabled: false, warrantyDays: null });
+    // Religar sem dias: os dias antigos foram apagados, então pede de novo.
+    expect((await patch({ warrantyEnabled: true })).statusCode).toBe(400);
+  });
+
+  it("compatível com a tela antiga: mandar só os dias liga; mandar null desliga", async () => {
+    const c = await company();
+    const os = await createOrder(c);
+    const on = await call(c.cookies.owner, "PATCH", `/work-orders/${os.id}`, { warrantyDays: 90 });
+    expect(on.json()).toMatchObject({ warrantyEnabled: true, warrantyDays: 90 });
+    const off = await call(c.cookies.owner, "PATCH", `/work-orders/${os.id}`, {
+      warrantyDays: null,
+    });
+    expect(off.json()).toMatchObject({ warrantyEnabled: false, warrantyDays: null });
+  });
+
+  it("só a gestão mexe na garantia: técnico e financeiro 403", async () => {
+    const c = await company();
+    const os = await createOrder(c, { technicianId: c.tech.id });
+    for (const cookie of [c.cookies.tech, c.cookies.finance]) {
+      const res = await call(cookie, "PATCH", `/work-orders/${os.id}`, {
+        warrantyEnabled: true,
+        warrantyDays: 90,
+      });
+      expect(res.statusCode).toBe(403);
+    }
+    const stored = await prisma.workOrder.findUniqueOrThrow({ where: { id: os.id } });
+    expect(stored).toMatchObject({ warrantyEnabled: false, warrantyDays: null });
+  });
+});

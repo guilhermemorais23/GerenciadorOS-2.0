@@ -33,9 +33,89 @@ export const REPORT_TIME_ZONE = "America/Sao_Paulo";
 
 export type ReportImage = { data: Buffer; caption: string };
 
+/**
+ * Interruptores sim/não do PDF (Configurações › Relatório PDF), por empresa. Desligado, o
+ * bloco some do PDF — nem rótulo, nem "não informado" — e os outros se reorganizam.
+ * A garantia não está aqui: é por OS (warrantyEnabled).
+ * Não há interruptor de equipamento: a OS ainda não guarda dados de equipamento.
+ */
+export const REPORT_OPTIONS = [
+  "prices", // valores e totais (sem ele, a tabela de itens fica só com descrição e quantidade)
+  "payment", // forma e situação do pagamento
+  "technicianSignature", // assinatura do técnico
+  "photos", // fotos de antes e depois
+  "technicianNotes", // observações do técnico
+  "customerDocument", // CPF/CNPJ do cliente
+  "times", // horário de início e fim do atendimento
+] as const;
+export type ReportOption = (typeof REPORT_OPTIONS)[number];
+export type ReportOptions = Record<ReportOption, boolean>;
+
+/** Tudo ligado (padrão das empresas). */
+export const ALL_REPORT_OPTIONS: ReportOptions = {
+  prices: true,
+  payment: true,
+  technicianSignature: true,
+  photos: true,
+  technicianNotes: true,
+  customerDocument: true,
+  times: true,
+};
+
+/** Colunas da empresa (Organization.reportShow*) -> opções do PDF. */
+export const REPORT_OPTION_COLUMNS = {
+  prices: "reportShowPrices",
+  payment: "reportShowPayment",
+  technicianSignature: "reportShowTechnicianSignature",
+  photos: "reportShowPhotos",
+  technicianNotes: "reportShowTechnicianNotes",
+  customerDocument: "reportShowCustomerDocument",
+  times: "reportShowTimes",
+} as const satisfies Record<ReportOption, string>;
+
+type OptionColumns = { [K in ReportOption as (typeof REPORT_OPTION_COLUMNS)[K]]: boolean };
+
+/** Lê as opções a partir das colunas da empresa. */
+export function optionsFromColumns(row: OptionColumns): ReportOptions {
+  return Object.fromEntries(
+    REPORT_OPTIONS.map((option) => [option, row[REPORT_OPTION_COLUMNS[option]]]),
+  ) as ReportOptions;
+}
+
+/** select do Prisma com as colunas dos interruptores. */
+export const reportOptionSelect = Object.fromEntries(
+  Object.values(REPORT_OPTION_COLUMNS).map((column) => [column, true]),
+) as { [K in (typeof REPORT_OPTION_COLUMNS)[ReportOption]]: true };
+
+/**
+ * Aplica os interruptores nos DADOS: o que está desligado nem chega ao desenho (defesa
+ * extra além dos modelos, que também conferem "show" para não desenhar o bloco).
+ */
+export function applyReportOptions(data: ReportData): ReportData {
+  const show = data.show;
+  return {
+    ...data,
+    customer: { ...data.customer, document: show.customerDocument ? data.customer.document : null },
+    timeRange: show.times ? data.timeRange : null,
+    timeStart: show.times ? data.timeStart : null,
+    timeEnd: show.times ? data.timeEnd : null,
+    items: show.prices
+      ? data.items
+      : data.items.map((item) => ({ ...item, unitPrice: "", total: "" })),
+    total: show.prices ? data.total : "",
+    payment: show.payment ? data.payment : null,
+    notes: show.technicianNotes ? data.notes : null,
+    photosBefore: show.photos ? data.photosBefore : [],
+    photosAfter: show.photos ? data.photosAfter : [],
+    technicianSignature: show.technicianSignature ? data.technicianSignature : null,
+  };
+}
+
 export type ReportData = {
   template: ReportTemplate;
   brandColor: string;
+  /** O que sai no PDF (interruptores da empresa). */
+  show: ReportOptions;
   logo: Buffer | null;
   company: {
     name: string;
@@ -59,7 +139,7 @@ export type ReportData = {
   items: { description: string; quantity: string; unitPrice: string; total: string }[];
   total: string;
   payment: string | null; // "Pix — pago"
-  warranty: string | null; // "90 dias, até 05/03/2027"
+  warranty: string | null; // "90 dias, até 05/03/2027"; null = OS sem garantia (bloco some)
   warrantyTerms: string | null;
   notes: string | null;
   photosBefore: ReportImage[];

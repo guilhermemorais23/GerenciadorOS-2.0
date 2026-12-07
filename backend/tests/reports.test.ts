@@ -3,8 +3,9 @@
 // verificação pública (válido/substituído/inexistente, sem dados pessoais), pedido de envio
 // (OS concluída e PDF pronto) e Configurações › Relatório PDF.
 import { createHash } from "node:crypto";
+import PDFDocument from "pdfkit";
 import sharp from "sharp";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import type { PrismaClient } from "../src/database.js";
 import { MemoryMailer } from "../src/modules/alerts/mailer.js";
@@ -735,6 +736,110 @@ describe("Configurações › Relatório PDF", () => {
     }
     const removed = await call(c.cookies.owner, "DELETE", "/settings/report/logo");
     expect(removed.json().hasLogo).toBe(false);
+  });
+});
+
+describe("Configurações › Relatório PDF: interruptores sim/não", () => {
+  const OPTIONS = [
+    "showPrices",
+    "showPayment",
+    "showTechnicianSignature",
+    "showPhotos",
+    "showTechnicianNotes",
+    "showCustomerDocument",
+    "showTimes",
+  ];
+
+  it("começam ligados; o dono liga e desliga; valor que não é sim/não é recusado", async () => {
+    const c = await company();
+    const got = (await call(c.cookies.owner, "GET", "/settings/report")).json();
+    for (const option of OPTIONS) expect(got[option], option).toBe(true);
+    expect(got).not.toHaveProperty("showEquipment");
+    const off = await call(c.cookies.owner, "PATCH", "/settings/report", {
+      showPrices: false,
+      showTimes: false,
+    });
+    expect(off.statusCode).toBe(200);
+    expect(off.json()).toMatchObject({ showPrices: false, showTimes: false, showPayment: true });
+    const stored = await prisma.organization.findUniqueOrThrow({ where: { id: c.org.id } });
+    expect(stored).toMatchObject({ reportShowPrices: false, reportShowTimes: false });
+    expect(
+      (await call(c.cookies.owner, "PATCH", "/settings/report", { showPrices: "não" })).statusCode,
+    ).toBe(400);
+    expect(
+      (await call(c.cookies.manager, "PATCH", "/settings/report", { showPrices: true })).statusCode,
+    ).toBe(403);
+  });
+
+  it("'Ver exemplo' usa os salvos e aceita os da consulta (antes de salvar)", async () => {
+    const c = await company();
+    await call(c.cookies.owner, "PATCH", "/settings/report", { showPayment: false });
+    const texts = async (query: string) => {
+      const written: string[] = [];
+      const original = PDFDocument.prototype.text;
+      const spy = vi.spyOn(PDFDocument.prototype, "text").mockImplementation(function (
+        this: PDFKit.PDFDocument,
+        ...args: unknown[]
+      ) {
+        if (typeof args[0] === "string") written.push(args[0]);
+        return (original as (...a: unknown[]) => PDFKit.PDFDocument).apply(this, args);
+      });
+      try {
+        const res = await call(c.cookies.owner, "GET", `/settings/report/sample?${query}`);
+        expect(res.statusCode).toBe(200);
+      } finally {
+        spy.mockRestore();
+      }
+      return written.join("\n");
+    };
+    // Salvo: pagamento desligado.
+    expect(await texts("template=CLASSIC")).not.toContain("Pix");
+    // A consulta manda ligar o pagamento e desligar as fotos.
+    const preview = await texts("template=CLASSIC&showPayment=true&showPhotos=0");
+    expect(preview).toContain("Pix");
+    expect(preview).not.toContain("Evaporadora suja");
+    expect(
+      (await call(c.cookies.owner, "GET", "/settings/report/sample?showPhotos=talvez")).statusCode,
+    ).toBe(400);
+  });
+
+  it("o PDF da OS respeita os interruptores da empresa", async () => {
+    const c = await company();
+    await call(c.cookies.owner, "PATCH", "/settings/report", {
+      showPrices: false,
+      showPayment: false,
+      showTechnicianNotes: false,
+      showCustomerDocument: false,
+    });
+    const os = await createOrder(c);
+    await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
+      technicianNotes: "Observação secreta do técnico",
+    });
+    await call(c.cookies.owner, "PATCH", `/work-orders/${os.id}`, {
+      paymentMethod: "PIX",
+      paymentStatus: "PAID",
+    });
+    await start(c, os.id);
+    const written: string[] = [];
+    const original = PDFDocument.prototype.text;
+    const spy = vi.spyOn(PDFDocument.prototype, "text").mockImplementation(function (
+      this: PDFKit.PDFDocument,
+      ...args: unknown[]
+    ) {
+      if (typeof args[0] === "string") written.push(args[0]);
+      return (original as (...a: unknown[]) => PDFKit.PDFDocument).apply(this, args);
+    });
+    try {
+      const done = await complete(c, os.id);
+      expect(done.latestReport).toMatchObject({ status: "READY" });
+    } finally {
+      spy.mockRestore();
+    }
+    const all = written.join("\n");
+    expect(all).toContain("Ar-condicionado pingando");
+    for (const hidden of ["Observação secreta", "Pix", "R$", "CPF", "Total"]) {
+      expect(all, hidden).not.toContain(hidden);
+    }
   });
 });
 

@@ -1,8 +1,14 @@
 // Dados de EXEMPLO para o botão "Ver exemplo" das Configurações › Relatório PDF.
 // Usa a logo, a cor e os dados da própria empresa; cliente, itens e fotos são fictícios.
 import sharp from "sharp";
-import type { ReportData, ReportImage, ReportTemplate } from "./report-data.js";
-import { formatDateTime, formatLongDate, formatMoney } from "./report-data.js";
+import type { ReportData, ReportImage, ReportOptions, ReportTemplate } from "./report-data.js";
+import {
+  ALL_REPORT_OPTIONS,
+  applyReportOptions,
+  formatDateTime,
+  formatLongDate,
+  formatMoney,
+} from "./report-data.js";
 
 /** Foto ilustrativa desenhada (sem foto real de ninguém). */
 async function fakePhoto(label: string, hue: number): Promise<Buffer> {
@@ -31,6 +37,8 @@ export async function sampleReportData(input: {
   logo: Buffer | null;
   company: ReportData["company"];
   verifyUrl: string;
+  /** Interruptores do PDF (padrão: tudo ligado). */
+  show?: ReportOptions;
 }): Promise<ReportData> {
   const now = new Date();
   const photos = async (list: [string, number][]): Promise<ReportImage[]> =>
@@ -45,9 +53,10 @@ export async function sampleReportData(input: {
     ["Recarga de gás R-410A (material)", "1", 22000, 22000],
   ] as const;
   const total = items.reduce((sum, i) => sum + i[3], 0);
-  return {
+  return applyReportOptions({
     template: input.template,
     brandColor: input.brandColor,
+    show: input.show ?? ALL_REPORT_OPTIONS,
     logo: input.logo,
     company: input.company,
     code: "OS-00042",
@@ -106,5 +115,5 @@ export async function sampleReportData(input: {
     verifyUrl: input.verifyUrl,
     verifyLabel: input.verifyUrl,
     generatedAt: formatDateTime(now),
-  };
+  });
 }

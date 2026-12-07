@@ -1,9 +1,18 @@
 import { z } from "zod";
+import type { Prisma } from "../../generated/prisma/client.js";
 import type { PrismaClient } from "../../database.js";
 import { AppError } from "../../errors/app-error.js";
 import { onlyDigits } from "../../shared/documents.js";
 import { optionalText } from "../../shared/registry.js";
-import { REPORT_TEMPLATES } from "../reports/report-data.js";
+import {
+  optionsFromColumns,
+  REPORT_OPTION_COLUMNS,
+  REPORT_OPTIONS,
+  REPORT_TEMPLATES,
+  reportOptionSelect,
+  type ReportOption,
+  type ReportOptions,
+} from "../reports/report-data.js";
 import { assertOwnedKey, buildFileKey, type FileStorage } from "../storage/file-storage.js";
 import { processLogo } from "../storage/images.js";
 
@@ -13,6 +22,55 @@ export const hexColor = z
   .trim()
   .toLowerCase()
   .regex(/^#[0-9a-f]{6}$/, "Use uma cor no formato #1264ed.");
+
+/**
+ * Nome do interruptor na API: "prices" -> "showPrices". O mesmo nome vale no GET, no PATCH
+ * e na consulta do "Ver exemplo".
+ */
+export function optionField(option: ReportOption) {
+  return `show${option[0]!.toUpperCase()}${option.slice(1)}` as `show${Capitalize<ReportOption>}`;
+}
+type OptionFields = { [K in ReportOption as `show${Capitalize<K>}`]: boolean };
+
+/** Interruptores na API (flat): { showPrices: true, showPayment: false, ... }. */
+export function optionsToApi(options: ReportOptions): OptionFields {
+  return Object.fromEntries(
+    REPORT_OPTIONS.map((option) => [optionField(option), options[option]]),
+  ) as OptionFields;
+}
+
+/** Um campo de schema por interruptor (showPrices, showPayment...). */
+function perOption<T extends z.ZodType>(make: () => T) {
+  return Object.fromEntries(REPORT_OPTIONS.map((option) => [optionField(option), make()])) as {
+    [K in keyof OptionFields]: T;
+  };
+}
+
+/** Interruptores opcionais (todos booleanos) para o PATCH. */
+const optionsSchema = perOption(() => z.boolean({ error: "Use verdadeiro ou falso." }).optional());
+
+/**
+ * Interruptores na consulta do "Ver exemplo" ("true"/"false" ou "1"/"0"). Os que não vierem
+ * usam o que está salvo na empresa.
+ */
+export const sampleOptionsQuerySchema = z.object(
+  perOption(() =>
+    z
+      .enum(["true", "false", "1", "0"], { error: "Use true ou false." })
+      .transform((v) => v === "true" || v === "1")
+      .optional(),
+  ),
+);
+
+/** Interruptores da API (showPrices...) -> opções do PDF (prices...), só os que vieram. */
+export function optionsFromApi(input: Partial<OptionFields>): Partial<ReportOptions> {
+  const out: Partial<ReportOptions> = {};
+  for (const option of REPORT_OPTIONS) {
+    const value = input[optionField(option)];
+    if (value !== undefined) out[option] = value;
+  }
+  return out;
+}
 
 /** Configurações › Relatório PDF (e os dados da empresa que saem no cabeçalho). */
 export const updateReportSettingsSchema = z
@@ -35,6 +93,8 @@ export const updateReportSettingsSchema = z
       .optional(),
     address: optionalText(200),
     warrantyTerms: optionalText(300),
+    // O que sai no PDF (sim/não). Valem para os PRÓXIMOS PDFs gerados.
+    ...optionsSchema,
   })
   .refine((v) => Object.keys(v).length > 0, "Nada para alterar.");
 export type UpdateReportSettingsInput = z.infer<typeof updateReportSettingsSchema>;
@@ -49,6 +109,7 @@ const fields = {
   brandColor: true,
   logoKey: true,
   warrantyTerms: true,
+  ...reportOptionSelect,
 } as const;
 
 /** Lê e grava as configurações do PDF da empresa da sessão. */
@@ -58,23 +119,19 @@ export class ReportSettingsService {
     private readonly storage: FileStorage,
   ) {}
 
-  private toApi(row: {
-    name: string;
-    document: string | null;
-    phone: string | null;
-    email: string | null;
-    address: string | null;
-    reportTemplate: string;
-    brandColor: string;
-    logoKey: string | null;
-    warrantyTerms: string | null;
-  }) {
-    const { logoKey, reportTemplate, ...rest } = row;
+  private toApi(row: Prisma.OrganizationGetPayload<{ select: typeof fields }>) {
     return {
-      ...rest,
-      template: reportTemplate,
-      hasLogo: logoKey !== null,
+      name: row.name,
+      document: row.document,
+      phone: row.phone,
+      email: row.email,
+      address: row.address,
+      brandColor: row.brandColor,
+      warrantyTerms: row.warrantyTerms,
+      template: row.reportTemplate,
+      hasLogo: row.logoKey !== null,
       templates: REPORT_TEMPLATES,
+      ...optionsToApi(optionsFromColumns(row)),
     };
   }
 
@@ -87,10 +144,27 @@ export class ReportSettingsService {
   }
 
   async update(organizationId: string, input: UpdateReportSettingsInput) {
-    const { template, ...rest } = input;
+    const { template, brandColor, document, phone, email, address, warrantyTerms } = input;
+    // Interruptores: showPrices -> coluna reportShowPrices (só os que vieram).
+    const options = optionsFromApi(input);
+    const optionColumns = Object.fromEntries(
+      (Object.entries(options) as [ReportOption, boolean][]).map(([option, value]) => [
+        REPORT_OPTION_COLUMNS[option],
+        value,
+      ]),
+    );
     const row = await this.prisma.organization.update({
       where: { id: organizationId },
-      data: { ...rest, ...(template ? { reportTemplate: template } : {}) },
+      data: {
+        brandColor,
+        document,
+        phone,
+        email,
+        address,
+        warrantyTerms,
+        ...optionColumns,
+        ...(template ? { reportTemplate: template } : {}),
+      },
       select: fields,
     });
     return this.toApi(row);

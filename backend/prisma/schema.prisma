@@ -49,6 +49,16 @@ model Organization {
   // Texto padrão do que a garantia não cobre (aparece junto do prazo da OS).
   warrantyTerms  String?
 
+  // O que sai no PDF (interruptores sim/não; todos ligados por padrão). Bloco desligado
+  // some do PDF e os outros se reorganizam (ver src/modules/reports/pdf/templates.ts).
+  reportShowPrices              Boolean @default(true) // valores e totais dos itens
+  reportShowPayment             Boolean @default(true) // forma e situação do pagamento
+  reportShowTechnicianSignature Boolean @default(true) // assinatura do técnico
+  reportShowPhotos              Boolean @default(true) // fotos de antes e depois
+  reportShowTechnicianNotes     Boolean @default(true) // observações do técnico
+  reportShowCustomerDocument    Boolean @default(true) // CPF/CNPJ do cliente
+  reportShowTimes               Boolean @default(true) // horário de início e fim do atendimento
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -254,6 +264,8 @@ model WorkOrder {
   technicianNotes String? // observações do técnico
   paymentMethod   String? // PIX | CASH | CREDIT_CARD | DEBIT_CARD | TRANSFER | BOLETO | OTHER
   paymentStatus   String? // PAID | PENDING
+  // Garantia: ligada = dias obrigatórios (1 a 3650); desligada = sem dias e sem bloco no PDF.
+  warrantyEnabled Boolean @default(false)
   warrantyDays    Int? // prazo de garantia do serviço, em dias
 
   createdAt DateTime @default(now())
