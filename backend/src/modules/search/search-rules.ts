@@ -49,12 +49,14 @@ export function parseQuoteNumber(text: string): number | null {
 
 /**
  * Dígitos para buscar documento e telefone, só quando o termo parece um número
- * ("123.456.789-01", "(11) 9888"): assim "OS-12" não sai procurando telefones com "12".
+ * ("123.456.789-01", "(11) 9888") e com pelo menos 4 dígitos: assim "OS-12" ou "12"
+ * (número de OS) não trazem todo cliente com "12" no CPF ou no telefone.
  */
+export const MIN_DOCUMENT_DIGITS = 4;
 export function documentDigits(text: string): string | null {
   if (!/^[\d\s.\-/()+]+$/.test(text)) return null;
   const digits = onlyDigits(text);
-  return digits.length >= MIN_QUERY_LENGTH ? digits : null;
+  return digits.length >= MIN_DOCUMENT_DIGITS ? digits : null;
 }
 
 /** true se algum dos textos contém o termo (sem acento e sem diferença de maiúscula). */

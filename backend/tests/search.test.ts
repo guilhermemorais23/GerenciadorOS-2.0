@@ -323,6 +323,9 @@ describe("regras puras da busca", () => {
     expect(documentDigits("(11) 9888")).toBe("119888");
     expect(documentDigits("OS-12")).toBeNull();
     expect(documentDigits("joao")).toBeNull();
+    // Poucos dígitos = provável número de OS/orçamento, não documento.
+    expect(documentDigits("12")).toBeNull();
+    expect(documentDigits("1122")).toBe("1122");
   });
 
   it("dobra acento, maiúscula e espaços", () => {
