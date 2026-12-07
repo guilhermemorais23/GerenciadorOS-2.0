@@ -25,6 +25,9 @@ const FEATURE_PERMISSIONS: Record<string, readonly Permission[]> = {
     "services:write",
     "work-orders:read",
     "work-orders:write",
+    // Orçamentos existem nos dois planos (no Básico o dono orça e faz).
+    "quotes:read",
+    "quotes:write",
     "equipment:read",
     "equipment:write",
     "contracts:read",

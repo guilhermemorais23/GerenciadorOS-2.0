@@ -33,7 +33,7 @@ import {
   eventTone,
   formatDateTime,
   formatQuantity,
-  formatSchedule,
+  formatDay,
   orderPath,
   ordersApi,
   pendingPriceCount,
@@ -45,7 +45,7 @@ import {
   type WorkOrderDetail,
   type WorkOrderStatus,
 } from "@/lib/ordens";
-import { reportPaths, type WorkOrderSignature } from "@/lib/relatorio";
+import { PAYMENT_METHOD_LABELS, reportPaths, type WorkOrderSignature } from "@/lib/relatorio";
 import { useApiQuery } from "@/lib/use-api";
 import { CompletionReport } from "../_components/completion-report";
 import { OrderPhotos } from "../_components/order-photos";
@@ -511,8 +511,8 @@ export default function OrderDetailsPage() {
       )}
       {order.overdue && (
         <div className="cad-notice warning" role="status">
-          <AlertTriangle size={15} aria-hidden /> O horário previsto de término (
-          {formatDateTime(order.scheduledEnd)}) já passou e a OS ainda não foi concluída.
+          <AlertTriangle size={15} aria-hidden /> A data marcada ({formatDay(order.scheduledDay)})
+          já passou e a OS ainda não foi concluída.
         </div>
       )}
 
@@ -547,9 +547,37 @@ export default function OrderDetailsPage() {
                 <b>{order.title}</b>
               </div>
               <div>
-                <small>Agendamento</small>
-                <b>{formatSchedule(order.scheduledStart, order.scheduledEnd)}</b>
+                <small>Data do atendimento</small>
+                <b>{formatDay(order.scheduledDay)}</b>
               </div>
+              {/* OS criada pela aprovação de um orçamento: link para ele (Fase F). */}
+              {order.quote && (
+                <div>
+                  <small>Orçamento de origem</small>
+                  <b>
+                    {can("quotes:read") ? (
+                      <Link href={`/orcamentos/${encodeURIComponent(order.quote.id)}`}>
+                        {order.quote.code}
+                      </Link>
+                    ) : (
+                      order.quote.code
+                    )}
+                  </b>
+                </div>
+              )}
+              {/* Pagamento: só para quem vê o financeiro (o técnico não vê valores a receber). */}
+              {can("finance:read") && order.status !== "CANCELED" && (
+                <div>
+                  <small>Pagamento</small>
+                  <b className={order.paymentStatus === "PAID" ? "stat-green" : undefined}>
+                    {order.paymentStatus === "PAID"
+                      ? `Pago${order.paymentMethod ? ` · ${PAYMENT_METHOD_LABELS[order.paymentMethod]}` : ""}${
+                          order.paidAt ? ` em ${formatDateTime(order.paidAt)}` : ""
+                        }`
+                      : "A receber"}
+                  </b>
+                </div>
+              )}
               <div>
                 <small>Local</small>
                 <b>{order.address || order.customer.address || "Não informado"}</b>
@@ -668,7 +696,7 @@ export default function OrderDetailsPage() {
               <div className="detail-empty">Sem técnico atribuído.</div>
             )}
             <div className="detail-contact">
-              <CalendarClock size={15} /> {formatSchedule(order.scheduledStart, order.scheduledEnd)}
+              <CalendarClock size={15} /> {formatDay(order.scheduledDay)}
             </div>
           </Panel>
 

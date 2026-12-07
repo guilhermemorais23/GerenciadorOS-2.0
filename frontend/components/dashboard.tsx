@@ -319,15 +319,15 @@ export default function Dashboard() {
           tone="red"
           icon={<AlertTriangle size={16} />}
           title="OS atrasadas"
-          text="Horário previsto de término já passou"
+          text="A data marcada já passou e a OS não foi concluída"
           value={s?.overdue}
           href="/os"
         />
         <AlertItem
           tone="amber"
           icon={<Clock3 size={16} />}
-          title="Agendamentos próximos"
-          text="Atendimentos que começam nas próximas 2 horas"
+          title="Atendimentos de hoje"
+          text="OS marcadas para hoje que ainda não começaram"
           value={s?.upcoming}
           href="/agenda"
         />

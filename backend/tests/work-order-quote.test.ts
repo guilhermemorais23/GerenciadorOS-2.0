@@ -1,7 +1,9 @@
-// Orçamento antes da execução (Fase E, etapa 4):
-// - OS nova nasce com orçamento em rascunho (DRAFT): só a gestão mexe em itens e preços, e a
-//   OS não é agendada, iniciada nem concluída (409 QUOTE_NOT_APPROVED). Atribuir técnico e
-//   cancelar continuam valendo;
+// Orçamento antes da execução (Fase E, etapa 4) — e como ficou na Fase F:
+// - Fase F: a "Nova OS" direta nasce APROVADA pela gestão (o caminho principal para orçar é o
+//   cadastro de Orçamentos, ver quotes.test.ts). As OS gravadas em rascunho (DRAFT) na Fase E
+//   continuam funcionando como antes; aqui elas são simuladas (draftOrder);
+// - OS em rascunho (DRAFT): só a gestão mexe em itens e preços, e a OS não é agendada,
+//   iniciada nem concluída (409 QUOTE_NOT_APPROVED). Atribuir técnico e cancelar continuam;
 // - POST /work-orders/:id/quote/approve: só a gestão, exige 1 item e nenhum preço a definir,
 //   grava data, quem aprovou e o evento QUOTE_APPROVED; aprovar de novo dá 409;
 // - aprovado: técnico recebe 403 QUOTE_LOCKED nos itens; a gestão altera com motivo
@@ -10,7 +12,7 @@
 // - o PDF mostra "Orçamento aprovado em dd/mm/aaaa";
 // - corridas: edição de rascunho com aprovação no meio e aprovação com edição no meio dão
 //   409 WORK_ORDER_CHANGED; o total do evento é o relido dentro da transação;
-// - criar já aprovado (approveQuote: true) só pela gestão (403 para os outros papéis).
+// - criar (já aprovado) só pela gestão (403 para os outros papéis).
 import PDFDocument from "pdfkit";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
@@ -76,17 +78,40 @@ async function company(plan: "BASIC" | "TEAM" = "TEAM") {
 }
 type Company = Awaited<ReturnType<typeof company>>;
 
-/** OS em rascunho com o serviço como item (e o técnico, no plano Equipe). */
+/**
+ * OS em rascunho com o serviço como item (e o técnico, no plano Equipe).
+ * Desde a Fase F a "Nova OS" direta já nasce aprovada; o rascunho DENTRO da OS só existe nas
+ * OS criadas na Fase E. Para testar que elas continuam funcionando, a OS é criada pela API e
+ * volta para o estado gravado pela Fase E (DRAFT, sem aprovação no histórico).
+ * Com { approveQuote: true } fica como a API criou (aprovada).
+ */
 async function draftOrder(c: Company, body: Record<string, unknown> = {}) {
+  const { approveQuote, items, ...rest } = body;
+  // Rascunho vazio (Fase E permitia): cria com 1 item e apaga o item depois.
+  const empty = Array.isArray(items) && items.length === 0;
   const res = await call(c.cookies.owner, "POST", "/work-orders", {
     customerId: c.customer.id,
     title: "Ar-condicionado pingando",
     ...(c.plan === "TEAM" ? { technicianId: c.tech.id } : {}),
-    items: [{ kind: "SERVICE", serviceId: c.service.id, quantity: 1 }],
-    ...body,
+    items: items && !empty ? items : [{ kind: "SERVICE", serviceId: c.service.id, quantity: 1 }],
+    ...rest,
   });
   if (res.statusCode !== 201) throw new Error(`criar OS: ${res.statusCode} ${res.body}`);
-  return res.json();
+  const os = res.json();
+  if (approveQuote) return os;
+  if (empty) await prisma.workOrderItem.deleteMany({ where: { workOrderId: os.id } });
+  await prisma.workOrder.update({
+    where: { id: os.id },
+    data: {
+      quoteStatus: "DRAFT",
+      quoteApprovedAt: null,
+      quoteApprovedById: null,
+      ...(empty ? { totalCents: 0 } : {}),
+    },
+  });
+  await prisma.workOrderEvent.deleteMany({ where: { workOrderId: os.id, type: "QUOTE_APPROVED" } });
+  // Lê de novo: as permissões da tela mudam com o rascunho.
+  return (await call(c.cookies.owner, "GET", `/work-orders/${os.id}`)).json();
 }
 
 const approve = (cookie: string, id: string) =>
@@ -198,7 +223,7 @@ describe("orçamento: fluxo completo", () => {
 
     // Agora agenda e o técnico executa.
     const scheduled = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, {
-      scheduledStart: "2027-02-03T12:00:00.000Z",
+      scheduledDate: "2027-02-03",
     });
     expect(scheduled.json().status).toBe("SCHEDULED");
     expect((await setStatus(c.cookies.tech, os.id, "IN_PROGRESS")).statusCode).toBe(200);
@@ -223,7 +248,7 @@ describe("orçamento: fluxo completo", () => {
     expect(reopened.json().quoteApprovedBy).toBe("Gestor Bruno");
   });
 
-  it("criar já aprovado grava a aprovação e o evento; sem item dá 409 QUOTE_EMPTY", async () => {
+  it("Nova OS nasce aprovada: grava a aprovação e o evento; sem item dá 409 QUOTE_EMPTY", async () => {
     const c = await company();
     const os = await draftOrder(c, { approveQuote: true });
     expect(os).toMatchObject({ quoteStatus: "APPROVED", quoteApprovedBy: "Dona Ana" });
@@ -233,7 +258,6 @@ describe("orçamento: fluxo completo", () => {
       customerId: c.customer.id,
       title: "Sem itens",
       items: [],
-      approveQuote: true,
     });
     expect(empty.statusCode).toBe(409);
     expect(empty.json().error.code).toBe("QUOTE_EMPTY");
@@ -271,17 +295,9 @@ describe("orçamento: fluxo completo", () => {
 describe("orçamento em rascunho", () => {
   it("bloqueia agendar, iniciar e concluir (409 QUOTE_NOT_APPROVED)", async () => {
     const c = await company();
-    const create = await call(c.cookies.owner, "POST", "/work-orders", {
-      customerId: c.customer.id,
-      title: "Já agendada",
-      scheduledStart: "2027-02-03T12:00:00.000Z",
-    });
-    expect(create.statusCode).toBe(409);
-    expect(create.json().error.code).toBe("QUOTE_NOT_APPROVED");
-
     const os = await draftOrder(c);
     const schedule = await call(c.cookies.owner, "PATCH", `/work-orders/${os.id}`, {
-      scheduledStart: "2027-02-03T12:00:00.000Z",
+      scheduledDate: "2027-02-03",
     });
     expect(schedule.statusCode).toBe(409);
     expect(schedule.json().error.code).toBe("QUOTE_NOT_APPROVED");
@@ -296,7 +312,7 @@ describe("orçamento em rascunho", () => {
       expect(res.json().error.code, status).toBe("QUOTE_NOT_APPROVED");
     }
     const still = await prisma.workOrder.findUniqueOrThrow({ where: { id: os.id } });
-    expect(still).toMatchObject({ status: "OPEN", scheduledStart: null, quoteStatus: "DRAFT" });
+    expect(still).toMatchObject({ status: "OPEN", scheduledDate: null, quoteStatus: "DRAFT" });
   });
 
   it("atribuir técnico e cancelar continuam permitidos", async () => {
@@ -637,7 +653,6 @@ describe("criar já aprovado: só a gestão", () => {
       customerId: c.customer.id,
       title: "Criada já aprovada",
       items: [{ kind: "SERVICE", serviceId: c.service.id, quantity: 1 }],
-      approveQuote: true,
     });
     const before = await prisma.workOrder.count({ where: { organizationId: c.org.id } });
     for (const role of ["FINANCE", "TECHNICIAN"]) {

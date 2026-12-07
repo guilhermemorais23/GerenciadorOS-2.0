@@ -7,6 +7,7 @@ import {
   CircleDollarSign,
   ClipboardList,
   FileSignature,
+  FileText,
   LayoutDashboard,
   MapPin,
   Settings,
@@ -46,6 +47,8 @@ export const navGroups: NavGroup[] = [
         href: "/os",
         permission: "work-orders:read",
       },
+      // Orçamento vem antes da Agenda: é por onde o serviço começa (Fase F).
+      { label: "Orçamentos", icon: FileText, href: "/orcamentos", permission: "quotes:read" },
       { label: "Agenda", icon: CalendarDays, href: "/agenda", permission: "work-orders:read" },
       { label: "Atendimentos", icon: Activity },
     ],
@@ -105,7 +108,7 @@ export const navGroups: NavGroup[] = [
 
 const modules = navGroups.flatMap((g) => g.items).filter((i) => i.href && i.href !== "/");
 
-/** Permissão exigida pela rota atual (ex.: /financeiro/novo -> finance:read). */
+/** Permissão exigida pela rota atual (ex.: /orcamentos/novo -> quotes:read). */
 export function requiredPermission(pathname: string): Permission | undefined {
   return modules.find((m) => pathname === m.href || pathname.startsWith(m.href + "/"))?.permission;
 }

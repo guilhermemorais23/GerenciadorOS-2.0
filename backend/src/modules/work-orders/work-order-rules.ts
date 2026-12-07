@@ -2,6 +2,7 @@
 // totais. Ficam separadas do service para serem testadas direto e para o frontend
 // poder espelhar a mesma tabela (frontend/lib/ordens.ts).
 import type { WorkOrderStatus } from "../../shared/constants.js";
+import { DEFAULT_UTC_OFFSET_MINUTES, localDayKey } from "../../shared/day.js";
 
 /**
  * Caminho normal: OPEN (aberta) -> SCHEDULED (agendada) -> IN_PROGRESS (em andamento)
@@ -170,22 +171,38 @@ export function canReopen(role: string, status: string): boolean {
 /** Status para onde a OS reaberta volta: "Em andamento" (trabalho em curso). */
 export const REOPEN_TARGET: WorkOrderStatus = "IN_PROGRESS";
 
-/**
- * OS atrasada: ainda em aberto e o horário marcado para terminar já passou.
- * Sem agendamento não há prazo, então nunca é "atrasada".
- */
-export function isOverdue(
-  order: { status: string; scheduledEnd: Date | null },
-  now: Date = new Date(),
-): boolean {
-  return (
-    (ACTIVE_STATUSES as readonly string[]).includes(order.status) &&
-    order.scheduledEnd !== null &&
-    order.scheduledEnd.getTime() < now.getTime()
-  );
+/** A OS tem data marcada? (dia da Fase F ou o agendamento com hora das OS antigas) */
+export function hasScheduledDay(order: {
+  scheduledDate: string | null;
+  scheduledStart: Date | null;
+}): boolean {
+  return order.scheduledDate !== null || order.scheduledStart !== null;
 }
 
-/** Dois intervalos [início, fim) se sobrepõem? Encostar (um termina 10h, outro começa 10h) não conta. */
-export function overlaps(aStart: Date, aEnd: Date, bStart: Date, bEnd: Date): boolean {
-  return aStart.getTime() < bEnd.getTime() && bStart.getTime() < aEnd.getTime();
+/**
+ * Dia marcado da OS ("AAAA-MM-DD"): o dia gravado ou, nas OS antigas, o dia local do início.
+ * null = sem data.
+ */
+export function scheduledDayOf(
+  order: { scheduledDate: string | null; scheduledStart: Date | null },
+  utcOffsetMinutes = DEFAULT_UTC_OFFSET_MINUTES,
+): string | null {
+  if (order.scheduledDate) return order.scheduledDate;
+  return order.scheduledStart ? localDayKey(order.scheduledStart, utcOffsetMinutes) : null;
+}
+
+/**
+ * OS atrasada: ainda em aberto e o prazo já passou.
+ * - Data sem hora (Fase F): atrasada a partir do dia SEGUINTE ao marcado (o dia todo vale).
+ * - OS antiga com hora: atrasada quando o horário de término passou.
+ * Sem data marcada não há prazo, então nunca é "atrasada".
+ */
+export function isOverdue(
+  order: { status: string; scheduledDate: string | null; scheduledEnd: Date | null },
+  now: Date = new Date(),
+  utcOffsetMinutes = DEFAULT_UTC_OFFSET_MINUTES,
+): boolean {
+  if (!(ACTIVE_STATUSES as readonly string[]).includes(order.status)) return false;
+  if (order.scheduledDate) return order.scheduledDate < localDayKey(now, utcOffsetMinutes);
+  return order.scheduledEnd !== null && order.scheduledEnd.getTime() < now.getTime();
 }

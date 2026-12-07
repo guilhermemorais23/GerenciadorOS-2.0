@@ -1,18 +1,23 @@
 "use client";
 
+/**
+ * /agenda — atendimentos marcados por dia, semana ou mês, com filtro por técnico.
+ * Fase F: a OS não tem mais horário, só a data. Cada dia mostra a lista das OS marcadas para
+ * ele (OS antiga com hora aparece no dia do início). Clicando na OS, a gestão muda a data e
+ * o técnico (o técnico só acompanha a própria agenda).
+ */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import {
-  AlertTriangle,
   CalendarCheck2,
   ChevronLeft,
   ChevronRight,
-  Clock,
   Loader2,
   Plus,
   RefreshCw,
   UserRound,
+  UserX,
   X,
 } from "lucide-react";
 import { PageHeader, Panel, SecondaryButton, StatusBadge } from "@/components/ui";
@@ -20,39 +25,27 @@ import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { techniciansApi, type Paginated, type Technician } from "@/lib/cadastros";
 import {
-  AGENDA_FIRST_HOUR,
-  AGENDA_HOUR_PX,
-  AGENDA_LAST_HOUR,
   addDays,
-  agendaBlock,
   agendaColor,
   agendaPath,
   canOpenOrders,
-  dateToLocalInput,
+  dateToLocalDay,
   displayStatus,
-  formatHours,
-  formatSchedule,
+  formatDay,
   formatWeekRange,
-  layoutLanes,
-  localInputToDate,
+  isValidDayKey,
   orderFieldErrors,
   ordersApi,
+  rowsByDay,
   sameDay,
   startOfDay,
   startOfWeek,
-  touchesDay,
   type AgendaRow,
-  type ScheduleConflict,
 } from "@/lib/ordens";
 import { useApiQuery } from "@/lib/use-api";
 
 type View = "Dia" | "Semana" | "Mês";
 const WEEKDAYS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
-const HOURS = Array.from(
-  { length: AGENDA_LAST_HOUR - AGENDA_FIRST_HOUR },
-  (_, i) => `${String(AGENDA_FIRST_HOUR + i).padStart(2, "0")}:00`,
-);
-const GRID_HEIGHT = HOURS.length * AGENDA_HOUR_PX;
 
 /** Período buscado na API conforme a visão: a semana inteira ou as 6 semanas do mês. */
 function visibleRange(view: View, anchor: Date) {
@@ -65,12 +58,11 @@ function visibleRange(view: View, anchor: Date) {
   return { from, to: addDays(from, 7) };
 }
 
-/** /agenda — atendimentos marcados por dia, semana ou mês, com filtro por técnico. */
 export default function AgendaPage() {
   const router = useRouter();
   const { can, state } = useAuth();
   const session = state.status === "authenticated" ? state.session : null;
-  // Reagendar e abrir OS são da gestão (o técnico só acompanha a própria agenda).
+  // Mudar a data e abrir OS são da gestão (o técnico só acompanha a própria agenda).
   const canManage = canOpenOrders(session?.user.role, session?.permissions ?? []);
   const canSeeTeam = can("technicians:read");
 
@@ -80,6 +72,7 @@ export default function AgendaPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const { from, to } = visibleRange(view, anchor);
+  // `to` é o dia seguinte ao último visível (a API não inclui o dia de `to`).
   const agenda = useApiQuery<{ data: AgendaRow[] }>(
     agendaPath(from, to, technicianId || undefined),
   );
@@ -87,6 +80,7 @@ export default function AgendaPage() {
     canSeeTeam ? techniciansApi.listPath({ page: 1, pageSize: 100 }) : null,
   );
   const rows = useMemo(() => agenda.data?.data ?? [], [agenda.data]);
+  const byDay = useMemo(() => rowsByDay(rows), [rows]);
   const selected = rows.find((r) => r.id === selectedId) ?? null;
 
   const weekStart = startOfWeek(anchor);
@@ -94,13 +88,8 @@ export default function AgendaPage() {
   const visibleDays = view === "Dia" ? [anchor] : weekDays;
 
   // Resumo do período visível.
-  const minutes = rows.reduce(
-    (sum, r) =>
-      sum + (new Date(r.scheduledEnd!).getTime() - new Date(r.scheduledStart!).getTime()) / 60_000,
-    0,
-  );
+  const withoutTech = rows.filter((r) => !r.technician).length;
   const techCount = new Set(rows.map((r) => r.technician?.id).filter(Boolean)).size;
-  const conflictCount = rows.filter((r) => r.conflictIds.length > 0).length;
 
   const move = (direction: -1 | 1) => {
     if (view === "Dia") setAnchor((d) => addDays(d, direction));
@@ -112,11 +101,7 @@ export default function AgendaPage() {
     view === "Mês"
       ? anchor.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })
       : view === "Dia"
-        ? anchor.toLocaleDateString("pt-BR", {
-            weekday: "long",
-            day: "2-digit",
-            month: "long",
-          })
+        ? anchor.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" })
         : formatWeekRange(weekStart);
 
   return (
@@ -124,11 +109,11 @@ export default function AgendaPage() {
       <PageHeader
         eyebrow="PLANEJAMENTO"
         title="Agenda"
-        description="Visualize os atendimentos marcados e organize a rotina da equipe."
+        description="Veja as OS marcadas em cada dia e organize a rotina da equipe."
         actions={
           canManage && (
-            <Link className="btn-primary" href="/os/nova">
-              <Plus size={16} /> Agendar atendimento
+            <Link className="btn-primary" href="/orcamentos/novo">
+              <Plus size={16} /> Novo orçamento
             </Link>
           )
         }
@@ -140,16 +125,16 @@ export default function AgendaPage() {
           <strong>{agenda.data ? rows.length : "–"}</strong>
         </div>
         <div>
-          <Clock />
-          <small>Horas programadas</small>
-          <strong>{agenda.data ? formatHours(minutes) : "–"}</strong>
+          <UserX />
+          <small>Sem técnico definido</small>
+          <strong className={withoutTech > 0 ? "stat-red" : undefined}>
+            {agenda.data ? withoutTech : "–"}
+          </strong>
         </div>
         <div>
-          {conflictCount > 0 ? <AlertTriangle /> : <UserRound />}
-          <small>{conflictCount > 0 ? "OS com conflito de horário" : "Técnicos na agenda"}</small>
-          <strong className={conflictCount > 0 ? "stat-red" : undefined}>
-            {agenda.data ? (conflictCount > 0 ? conflictCount : techCount) : "–"}
-          </strong>
+          <UserRound />
+          <small>Técnicos na agenda</small>
+          <strong>{agenda.data ? techCount : "–"}</strong>
         </div>
       </div>
       <Panel title="Agenda de atendimentos" subtitle="OS com data marcada (sem as canceladas)">
@@ -207,8 +192,7 @@ export default function AgendaPage() {
           )}
           <span className="agenda-legend">
             <i className="blue" /> Agendada <i className="amber" /> Em andamento{" "}
-            <i className="purple" /> Aguardando <i className="green" /> Concluída{" "}
-            <i className="conflict" /> Conflito
+            <i className="purple" /> Aguardando <i className="green" /> Concluída
           </span>
         </div>
 
@@ -229,7 +213,7 @@ export default function AgendaPage() {
           <MonthGrid
             anchor={anchor}
             from={from}
-            rows={rows}
+            byDay={byDay}
             onPick={(date) => {
               setAnchor(date);
               setView("Dia");
@@ -237,36 +221,27 @@ export default function AgendaPage() {
           />
         ) : (
           <div
-            className={`agenda-calendar-scroll ${agenda.loading ? "cad-loading-overlay" : ""}`}
+            className={`agenda-week ${view === "Dia" ? "agenda-week-single" : ""} ${
+              agenda.loading ? "cad-loading-overlay" : ""
+            }`}
             aria-busy={agenda.loading}
           >
-            <div className={`agenda-calendar ${view === "Dia" ? "agenda-single" : ""}`}>
-              <div className="agenda-time-column">
-                <div className="agenda-time-head">Hora</div>
-                {HOURS.map((t) => (
-                  <div key={t} className="agenda-time">
-                    {t}
-                  </div>
-                ))}
-              </div>
-              {visibleDays.map((day) => (
-                <DayColumn
-                  key={day.toISOString()}
-                  day={day}
-                  rows={rows.filter((r) =>
-                    touchesDay(new Date(r.scheduledStart!), new Date(r.scheduledEnd!), day),
-                  )}
-                  selectedId={selectedId}
-                  onSelect={setSelectedId}
-                />
-              ))}
-            </div>
+            {visibleDays.map((day) => (
+              <DayList
+                key={day.toISOString()}
+                day={day}
+                rows={byDay.get(dateToLocalDay(day)) ?? []}
+                selectedId={selectedId}
+                onSelect={setSelectedId}
+              />
+            ))}
           </div>
         )}
         {agenda.data && rows.length === 0 && (
           <div className="agenda-empty-note">
             Nenhum atendimento marcado neste período.
-            {canManage && " Abra uma OS com data e horário para ela aparecer aqui."}
+            {canManage &&
+              " Marque a data na OS (ou ao aprovar o orçamento) para ela aparecer aqui."}
           </div>
         )}
       </Panel>
@@ -275,7 +250,6 @@ export default function AgendaPage() {
         <EventPanel
           key={selected.id}
           row={selected}
-          conflicts={rows.filter((r) => selected.conflictIds.includes(r.id))}
           canManage={canManage}
           canAssign={can("work-orders:assign")}
           technicians={technicians.data?.data ?? []}
@@ -288,8 +262,8 @@ export default function AgendaPage() {
   );
 }
 
-/** Coluna de um dia com os blocos posicionados pela hora (encavalados ficam lado a lado). */
-function DayColumn({
+/** Um dia: cabeçalho e a lista das OS marcadas para ele (na ordem do número da OS). */
+function DayList({
   day,
   rows,
   selectedId,
@@ -300,65 +274,37 @@ function DayColumn({
   selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
-  const lanes = layoutLanes(
-    rows.map((r) => ({
-      id: r.id,
-      start: new Date(r.scheduledStart!),
-      end: new Date(r.scheduledEnd!),
-    })),
-  );
   const today = sameDay(day, new Date());
   return (
-    <div className="agenda-day-column">
+    <section className="agenda-day-list" aria-label={formatDay(dateToLocalDay(day))}>
       <div className={`agenda-day-head ${today ? "today" : ""}`}>
         <small>{WEEKDAYS[(day.getDay() + 6) % 7]}</small>
         <b>{day.getDate()}</b>
+        {rows.length > 0 && <span className="agenda-day-count">{rows.length}</span>}
       </div>
-      <div className="agenda-day-grid" style={{ height: GRID_HEIGHT }}>
-        {HOURS.map((h) => (
-          <div className="agenda-hour-line" key={h} />
+      <div className="agenda-day-items">
+        {rows.length === 0 && <p className="agenda-day-empty">Livre</p>}
+        {rows.map((r) => (
+          <button
+            key={r.id}
+            type="button"
+            className={`agenda-event agenda-card ${agendaColor(r.status)} ${
+              selectedId === r.id ? "selected" : ""
+            }`}
+            title={`${r.code} · ${r.customer.name}`}
+            onClick={() => onSelect(r.id)}
+          >
+            <b>{r.code}</b>
+            <span>{r.customer.name}</span>
+            <small>{r.service?.name ?? r.title}</small>
+            <small>
+              <UserRound size={10} aria-hidden />{" "}
+              {r.technician ? r.technician.name.split(" ")[0] : "Sem técnico"}
+            </small>
+          </button>
         ))}
-        {rows.map((r) => {
-          const start = new Date(r.scheduledStart!);
-          const end = new Date(r.scheduledEnd!);
-          const block = agendaBlock(start, end, day);
-          if (!block) return null;
-          const lane = lanes.get(r.id) ?? { lane: 0, lanes: 1 };
-          const width = 94 / lane.lanes;
-          const conflict = r.conflictIds.length > 0;
-          return (
-            <button
-              key={r.id}
-              type="button"
-              className={`agenda-event ${agendaColor(r.status)} ${conflict ? "conflict" : ""} ${
-                selectedId === r.id ? "selected" : ""
-              }`}
-              style={{
-                top: block.top,
-                height: block.height,
-                left: `${3 + lane.lane * width}%`,
-                width: `${width}%`,
-              }}
-              title={`${r.code} · ${r.customer.name}${conflict ? " · conflito de horário" : ""}`}
-              onClick={() => onSelect(r.id)}
-            >
-              <b>
-                {conflict && <AlertTriangle size={10} aria-label="Conflito" />}
-                {start.getHours().toString().padStart(2, "0")}:
-                {start.getMinutes().toString().padStart(2, "0")} · {r.code}
-              </b>
-              <span>{r.customer.name}</span>
-              <small>{r.service?.name ?? r.title}</small>
-              {r.technician && (
-                <small>
-                  <UserRound size={10} /> {r.technician.name.split(" ")[0]}
-                </small>
-              )}
-            </button>
-          );
-        })}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -366,12 +312,12 @@ function DayColumn({
 function MonthGrid({
   anchor,
   from,
-  rows,
+  byDay,
   onPick,
 }: {
   anchor: Date;
   from: Date;
-  rows: AgendaRow[];
+  byDay: Map<string, AgendaRow[]>;
   onPick: (date: Date) => void;
 }) {
   return (
@@ -384,10 +330,7 @@ function MonthGrid({
       {Array.from({ length: 42 }, (_, i) => {
         const date = addDays(from, i);
         const outside = date.getMonth() !== anchor.getMonth();
-        const dayRows = rows.filter((r) =>
-          touchesDay(new Date(r.scheduledStart!), new Date(r.scheduledEnd!), date),
-        );
-        const conflicts = dayRows.some((r) => r.conflictIds.length > 0);
+        const count = byDay.get(dateToLocalDay(date))?.length ?? 0;
         return (
           <button
             key={date.toISOString()}
@@ -397,10 +340,9 @@ function MonthGrid({
             onClick={() => onPick(date)}
           >
             <b>{date.getDate()}</b>
-            {dayRows.length > 0 && (
-              <small className={conflicts ? "stat-red" : undefined}>
-                {dayRows.length} atendimento{dayRows.length !== 1 ? "s" : ""}
-                {conflicts ? " · conflito" : ""}
+            {count > 0 && (
+              <small>
+                {count} atendimento{count !== 1 ? "s" : ""}
               </small>
             )}
           </button>
@@ -411,12 +353,11 @@ function MonthGrid({
 }
 
 /**
- * Painel do atendimento clicado: dados, conflitos e reagendamento (data, hora e técnico).
+ * Painel do atendimento clicado: dados e troca de data e técnico.
  * O servidor confere permissões; aqui só mostramos o que o perfil pode fazer.
  */
 function EventPanel({
   row,
-  conflicts,
   canManage,
   canAssign,
   technicians,
@@ -425,7 +366,6 @@ function EventPanel({
   onSaved,
 }: {
   row: AgendaRow;
-  conflicts: AgendaRow[];
   canManage: boolean;
   canAssign: boolean;
   technicians: Technician[];
@@ -433,12 +373,10 @@ function EventPanel({
   onOpen: () => void;
   onSaved: () => void;
 }) {
-  const [start, setStart] = useState(dateToLocalInput(row.scheduledStart));
-  const [end, setEnd] = useState(dateToLocalInput(row.scheduledEnd));
+  const [date, setDate] = useState(row.scheduledDay ?? "");
   const [technicianId, setTechnicianId] = useState(row.technician?.id ?? "");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ kind: "danger" | "info"; text: string } | null>(null);
-  const [warnings, setWarnings] = useState<ScheduleConflict[]>([]);
   const editable = canManage && !["COMPLETED", "CANCELED"].includes(row.status);
   const status = displayStatus(row);
 
@@ -450,37 +388,25 @@ function EventPanel({
   }, [onClose]);
 
   async function save() {
-    const s = localInputToDate(start);
-    const e = localInputToDate(end);
-    if (!s || !e || e <= s) {
-      setMessage({
-        kind: "danger",
-        text: "Informe início e término (o término depois do início).",
-      });
+    if (date && !isValidDayKey(date)) {
+      setMessage({ kind: "danger", text: "Data inválida." });
       return;
     }
     setSaving(true);
     setMessage(null);
     try {
-      const saved = await ordersApi.update(row.id, {
-        scheduledStart: s.toISOString(),
-        scheduledEnd: e.toISOString(),
+      await ordersApi.update(row.id, {
+        // Mesma data = nada muda no servidor (OS antiga com hora continua igual).
+        ...(date !== (row.scheduledDay ?? "") ? { scheduledDate: date || null } : {}),
         ...(canAssign ? { technicianId: technicianId || null } : {}),
       });
-      const found = saved.scheduleConflicts ?? [];
-      setWarnings(found);
-      setMessage({
-        kind: "info",
-        text: found.length
-          ? "Reagendado, mas o técnico já tem outro atendimento nesse horário."
-          : "Reagendado.",
-      });
+      setMessage({ kind: "info", text: date ? "Atendimento atualizado." : "Data removida." });
       onSaved();
     } catch (err) {
       const fields = Object.values(orderFieldErrors(err));
       setMessage({
         kind: "danger",
-        text: fields[0] ?? (err instanceof ApiError ? err.message : "Não foi possível reagendar."),
+        text: fields[0] ?? (err instanceof ApiError ? err.message : "Não foi possível salvar."),
       });
     } finally {
       setSaving(false);
@@ -499,34 +425,20 @@ function EventPanel({
       </div>
       <p className="agenda-event-meta">
         <StatusBadge label={status.label} tone={status.tone} /> {row.title} ·{" "}
-        {formatSchedule(row.scheduledStart, row.scheduledEnd)}
+        {formatDay(row.scheduledDay)}
         {row.technician ? ` · ${row.technician.name}` : " · sem técnico"}
       </p>
-      {conflicts.length > 0 && (
-        <div className="cad-notice warning" role="status">
-          <AlertTriangle size={15} aria-hidden /> Mesmo técnico e mesmo horário de{" "}
-          {conflicts.map((c) => c.code).join(", ")}.
-        </div>
-      )}
       {editable && (
         <div className="agenda-reschedule">
           <label>
-            Início
+            Data do atendimento
             <input
-              type="datetime-local"
+              type="date"
               className="form-input"
-              value={start}
-              onChange={(e) => setStart(e.target.value)}
-            />
-          </label>
-          <label>
-            Término
-            <input
-              type="datetime-local"
-              className="form-input"
-              value={end}
-              min={start || undefined}
-              onChange={(e) => setEnd(e.target.value)}
+              value={date}
+              min="2000-01-01"
+              max="2100-12-31"
+              onChange={(e) => setDate(e.target.value)}
             />
           </label>
           {canAssign && (
@@ -557,7 +469,6 @@ function EventPanel({
           role={message.kind === "danger" ? "alert" : "status"}
         >
           {message.text}
-          {warnings.length > 0 && ` (${warnings.map((w) => w.code).join(", ")})`}
         </div>
       )}
       <div className="cad-confirm">
@@ -566,7 +477,7 @@ function EventPanel({
         </button>
         {editable && (
           <button type="button" className="btn-primary" disabled={saving} onClick={save}>
-            {saving ? "Salvando…" : "Salvar reagendamento"}
+            {saving ? "Salvando…" : "Salvar"}
           </button>
         )}
       </div>

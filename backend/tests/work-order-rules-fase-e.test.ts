@@ -58,23 +58,35 @@ async function company(plan: "BASIC" | "TEAM" = "TEAM") {
 }
 type Company = Awaited<ReturnType<typeof company>>;
 
-async function createOrder(c: Company, body: Record<string, unknown> = {}) {
+/** Cria pela API (desde a Fase F a OS direta nasce aprovada e precisa de 1 item). */
+async function apiOrder(c: Company, body: Record<string, unknown> = {}) {
   const res = await call(c.cookies.owner, "POST", "/work-orders", {
     customerId: c.customer.id,
     title: "Ar-condicionado pingando",
+    items: [{ kind: "SERVICE", serviceId: c.service.id, quantity: 1 }],
     ...body,
   });
   if (res.statusCode !== 201) throw new Error(`criar OS falhou: ${res.statusCode} ${res.body}`);
   return res.json();
 }
 
-/** OS com orçamento aprovado na criação (sem aprovação ela não inicia nem conclui). */
-async function approvedOrder(c: Company, body: Record<string, unknown> = {}) {
-  return createOrder(c, {
-    items: [{ kind: "SERVICE", serviceId: c.service.id, quantity: 1 }],
-    approveQuote: true,
-    ...body,
+/**
+ * OS em rascunho como as gravadas na Fase E (as regras desta fase valem para elas): criada
+ * pela API e devolvida ao estado DRAFT, sem aprovação no histórico.
+ */
+async function createOrder(c: Company, body: Record<string, unknown> = {}) {
+  const os = await apiOrder(c, body);
+  await prisma.workOrder.update({
+    where: { id: os.id },
+    data: { quoteStatus: "DRAFT", quoteApprovedAt: null, quoteApprovedById: null },
   });
+  await prisma.workOrderEvent.deleteMany({ where: { workOrderId: os.id, type: "QUOTE_APPROVED" } });
+  return (await call(c.cookies.owner, "GET", `/work-orders/${os.id}`)).json();
+}
+
+/** OS com orçamento aprovado (como toda OS criada direto desde a Fase F). */
+async function approvedOrder(c: Company, body: Record<string, unknown> = {}) {
+  return apiOrder(c, body);
 }
 
 async function complete(c: Company, id: string, cookie = c.cookies.owner) {

@@ -6,7 +6,6 @@ import { parse } from "../../shared/validation.js";
 import {
   agendaQuerySchema,
   changeStatusSchema,
-  conflictsQuerySchema,
   createWorkOrderSchema,
   listWorkOrdersQuerySchema,
   reopenSchema,
@@ -45,10 +44,6 @@ export async function workOrdersRoutes(
 
   app.get("/agenda", canRead, async (request) =>
     service.agenda(actorOf(request), parse(agendaQuerySchema, request.query)),
-  );
-
-  app.get("/conflicts", canWrite, async (request) =>
-    service.conflicts(actorOf(request), parse(conflictsQuerySchema, request.query)),
   );
 
   app.get("/:id", canRead, async (request) => {

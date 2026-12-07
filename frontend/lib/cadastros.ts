@@ -364,3 +364,34 @@ export function validateService(
     },
   };
 }
+
+/* ----------------------------------------------------------------------------------------
+ * Cliente rápido (Orçamento e Nova OS)
+ * -------------------------------------------------------------------------------------- */
+
+/** Endereço completo do cadastro do cliente: "Rua das Flores, 10 - Recife". */
+export function customerAddress(customer: Pick<Customer, "address" | "city">): string {
+  const address = customer.address?.trim() ?? "";
+  const city = customer.city?.trim() ?? "";
+  if (address && city && !address.toLowerCase().includes(city.toLowerCase())) {
+    return `${address} - ${city}`;
+  }
+  return address || city;
+}
+
+/**
+ * Endereço do atendimento depois de escolher o cliente. Preenche com o do cadastro quando o
+ * campo está vazio ou ainda tem o endereço sugerido do cliente anterior (a pessoa só trocou
+ * de cliente). Se ela digitou outro endereço, mantém o que ela digitou.
+ * `suggestion` = o endereço que a tela preencheu sozinha da última vez (para comparar).
+ */
+export function addressAfterCustomerPick(
+  current: string,
+  suggestion: string,
+  customer: Pick<Customer, "address" | "city"> | null,
+): { address: string; suggestion: string } {
+  const next = customer ? customerAddress(customer) : "";
+  const untouched = !current.trim() || current.trim() === suggestion.trim();
+  if (!untouched) return { address: current, suggestion };
+  return { address: next, suggestion: next };
+}
