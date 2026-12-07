@@ -26,6 +26,8 @@ import {
   type DeliveryQueueOptions,
 } from "./modules/reports/delivery-queue.js";
 import { ReportsService } from "./modules/reports/reports.service.js";
+import { quotesRoutes } from "./modules/quotes/quotes.routes.js";
+import { financeRoutes } from "./modules/finance/finance.routes.js";
 import { LocalDiskStorage, type FileStorage } from "./modules/storage/file-storage.js";
 import { registerAuth, registerOriginCheck } from "./plugins/auth.js";
 import { registerCors } from "./plugins/cors.js";
@@ -151,6 +153,9 @@ export async function buildApp({
   await app.register(reportSettingsRoutes, { prefix: "/api/v1/settings/report", ...reportOptions });
   await app.register(publicReportRoutes, { prefix: "/api/v1/public", ...reportOptions });
   await app.register(notificationsRoutes, { prefix: "/api/v1/notifications", prisma });
+  // Orçamentos (Fase F): aprovar cria a OS. Financeiro: a receber e recebidos (das OS).
+  await app.register(quotesRoutes, { prefix: "/api/v1/quotes", prisma });
+  await app.register(financeRoutes, { prefix: "/api/v1/finance", prisma });
   const platformOptions = {
     prisma,
     appUrl: config.APP_URL,

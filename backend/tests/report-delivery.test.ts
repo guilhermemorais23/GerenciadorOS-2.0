@@ -95,8 +95,8 @@ async function completedOrder(c: Company) {
     items: [{ kind: "SERVICE", serviceId: c.service.id, quantity: 1 }],
   });
   if (res.statusCode !== 201) throw new Error(`criar OS: ${res.statusCode} ${res.body}`);
+  // A "Nova OS" direta já nasce com o orçamento aprovado pela gestão (Fase F).
   const os = res.json() as { id: string; code: string };
-  await approveQuote(c, os.id);
   for (const status of ["IN_PROGRESS", "COMPLETED"]) {
     const r = await call(c.cookies.owner, "POST", `/work-orders/${os.id}/status`, { status });
     if (r.statusCode !== 200) throw new Error(`${status}: ${r.statusCode} ${r.body}`);
@@ -105,14 +105,6 @@ async function completedOrder(c: Company) {
     where: { workOrderId: os.id, status: "READY" },
   });
   return { ...os, reportId: report.id, sha256: report.sha256 };
-}
-
-/** Aprova o orçamento: sem isso a OS não inicia nem conclui. */
-async function approveQuote(c: Company, id: string) {
-  const res = await call(c.cookies.owner, "POST", `/work-orders/${id}/quote/approve`);
-  if (res.statusCode !== 200) {
-    throw new Error(`aprovar orçamento: ${res.statusCode} ${res.body}`);
-  }
 }
 
 /**
@@ -586,6 +578,7 @@ describe("limites de envio", () => {
     const open = await call(c.cookies.owner, "POST", "/work-orders", {
       customerId: c.customer.id,
       title: "Sem concluir",
+      items: [{ kind: "SERVICE", serviceId: c.service.id, quantity: 1 }],
     });
     const notDone = await send(c.cookies.owner, open.json().id);
     expect(notDone.statusCode).toBe(409);

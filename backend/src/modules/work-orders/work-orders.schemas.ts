@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { WORK_ORDER_PRIORITIES, WORK_ORDER_STATUSES } from "../../shared/constants.js";
 import { paginationQuerySchema } from "../../shared/pagination.js";
+import { dayKeySchema } from "../../shared/day.js";
 import { optionalText } from "../../shared/registry.js";
 import { PAYMENT_METHODS, PAYMENT_STATUSES } from "../reports/report-data.js";
 import { toQuantityMilli } from "./work-order-rules.js";
@@ -18,7 +19,6 @@ export const WORK_ORDER_LIMITS = {
   itemsChangeReason: 500,
   maxWarrantyDays: 3650,
   maxUnitPriceCents: 100_000_000, // R$ 1.000.000,00 por unidade
-  maxScheduleMinutes: 7 * 24 * 60, // um agendamento dura no máximo 7 dias
   maxAgendaDays: 42, // a agenda busca no máximo 6 semanas (visão de mês)
 } as const;
 
@@ -33,7 +33,15 @@ const optionalRef = z.union([refId, z.null()]).optional();
 const isoDate = z.iso
   .datetime({ offset: true, error: "Data e hora inválidas." })
   .transform((value) => new Date(value));
-const optionalIsoDate = z.union([isoDate, z.null()]).optional();
+
+/**
+ * Data do atendimento (Fase F): só o dia, sem hora ("2026-12-10"); null apaga a data.
+ * O horário saiu da OS para agilizar o cadastro.
+ */
+export const optionalScheduledDate = z.union([dayKeySchema, z.null()]).optional();
+
+/** Fuso do navegador em minutos (Brasília = -180), para separar os dias. */
+const utcOffsetMinutes = z.coerce.number().int().min(-840).max(840).default(-180);
 
 const title = z
   .string({ error: "Informe o resumo do problema." })
@@ -79,41 +87,9 @@ const workOrderFields = {
   address: optionalText(WORK_ORDER_LIMITS.address),
   serviceId: optionalRef,
   technicianId: optionalRef,
-  scheduledStart: optionalIsoDate,
-  scheduledEnd: optionalIsoDate,
+  scheduledDate: optionalScheduledDate,
   items,
 };
-
-/** Fim do agendamento sem início não faz sentido; fim precisa ser depois do início. */
-function checkSchedule(
-  value: { scheduledStart?: Date | null; scheduledEnd?: Date | null },
-  ctx: z.RefinementCtx,
-) {
-  const { scheduledStart: start, scheduledEnd: end } = value;
-  if (end && !start) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["scheduledStart"],
-      message: "Informe o início do agendamento.",
-    });
-  }
-  if (start && end) {
-    const minutes = (end.getTime() - start.getTime()) / 60_000;
-    if (minutes <= 0) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["scheduledEnd"],
-        message: "O fim precisa ser depois do início.",
-      });
-    } else if (minutes > WORK_ORDER_LIMITS.maxScheduleMinutes) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["scheduledEnd"],
-        message: "Um agendamento pode durar no máximo 7 dias.",
-      });
-    }
-  }
-}
 
 /** Motivo de mudar os itens de um orçamento já aprovado (fica no histórico). */
 const itemsChangeReason = z
@@ -125,16 +101,17 @@ const itemsChangeReason = z
     `Use no máximo ${WORK_ORDER_LIMITS.itemsChangeReason} caracteres.`,
   );
 
-export const createWorkOrderSchema = z
-  .object({
-    ...workOrderFields,
-    priority: workOrderFields.priority.default("MEDIUM"),
-    items: items.default([]),
-    // A gestão pode criar já com o orçamento aprovado (serviço de preço conhecido). Sem
-    // isso, a OS nasce com o orçamento em rascunho e não pode ser agendada.
-    approveQuote: z.boolean({ error: "Use verdadeiro ou falso." }).default(false),
-  })
-  .superRefine(checkSchedule);
+/**
+ * "Nova OS" direta (urgência): a OS nasce com o orçamento APROVADO pela gestão que a abriu
+ * (sem rascunho dentro da OS). O caminho principal para orçar antes é o cadastro de
+ * Orçamentos, que cria a OS ao ser aprovado. Campos desconhecidos (ex.: o antigo
+ * approveQuote) são ignorados.
+ */
+export const createWorkOrderSchema = z.object({
+  ...workOrderFields,
+  priority: workOrderFields.priority.default("MEDIUM"),
+  items: items.default([]),
+});
 export type CreateWorkOrderInput = z.infer<typeof createWorkOrderSchema>;
 
 export const updateWorkOrderSchema = z
@@ -146,8 +123,7 @@ export const updateWorkOrderSchema = z
     address: workOrderFields.address,
     serviceId: optionalRef,
     technicianId: optionalRef,
-    scheduledStart: optionalIsoDate,
-    scheduledEnd: optionalIsoDate,
+    scheduledDate: optionalScheduledDate,
     // Lista COMPLETA de itens: o que não vier é removido. Só a gestão.
     items: items.optional(),
     // Obrigatório quando os itens de um orçamento APROVADO mudam (aditivo).
@@ -176,7 +152,6 @@ export const updateWorkOrderSchema = z
       ])
       .optional(),
   })
-  .superRefine(checkSchedule)
   .refine((value) => Object.keys(value).length > 0, "Nada para alterar.");
 export type UpdateWorkOrderInput = z.infer<typeof updateWorkOrderSchema>;
 
@@ -196,7 +171,7 @@ export const reopenSchema = z.object({
     ),
 });
 
-/** Lista: busca + filtros. O período vale para a data marcada (ou a de abertura, sem agenda). */
+/** Lista: busca + filtros. O período vale para o dia marcado (ou a abertura, sem data). */
 export const listWorkOrdersQuerySchema = paginationQuerySchema
   .extend({
     status: z.enum(WORK_ORDER_STATUSES).optional(),
@@ -207,6 +182,7 @@ export const listWorkOrdersQuerySchema = paginationQuerySchema
     technicianId: refId.optional(),
     from: isoDate.optional(),
     to: isoDate.optional(),
+    utcOffsetMinutes,
   })
   .refine((q) => !q.from || !q.to || q.from < q.to, {
     path: ["to"],
@@ -220,7 +196,7 @@ export const summaryQuerySchema = z
     from: isoDate,
     to: isoDate,
     // Diferença do horário local para UTC em minutos (Brasília = -180).
-    utcOffsetMinutes: z.coerce.number().int().min(-840).max(840).default(-180),
+    utcOffsetMinutes,
   })
   .refine((q) => q.from < q.to, { path: ["to"], message: "Período inválido." })
   .refine((q) => q.to.getTime() - q.from.getTime() <= 366 * 86_400_000, {
@@ -229,24 +205,12 @@ export const summaryQuerySchema = z
   });
 export type SummaryQuery = z.infer<typeof summaryQuerySchema>;
 
+/** Agenda: período (meia-noite local do primeiro dia até a do dia seguinte ao último). */
 export const agendaQuerySchema = z
-  .object({ from: isoDate, to: isoDate, technicianId: refId.optional() })
+  .object({ from: isoDate, to: isoDate, technicianId: refId.optional(), utcOffsetMinutes })
   .refine((q) => q.from < q.to, { path: ["to"], message: "Período inválido." })
   .refine(
     (q) => q.to.getTime() - q.from.getTime() <= WORK_ORDER_LIMITS.maxAgendaDays * 86_400_000,
     { path: ["to"], message: "Período máximo de 6 semanas." },
   );
 export type AgendaQuery = z.infer<typeof agendaQuerySchema>;
-
-export const conflictsQuerySchema = z
-  .object({
-    technicianId: refId,
-    start: isoDate,
-    end: isoDate,
-    excludeId: refId.optional(),
-  })
-  .refine((q) => q.start < q.end, {
-    path: ["end"],
-    message: "O fim precisa ser depois do início.",
-  });
-export type ConflictsQuery = z.infer<typeof conflictsQuerySchema>;

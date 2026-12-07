@@ -33,6 +33,8 @@ model Organization {
   // Último número de OS emitido nesta empresa. Incrementado dentro de uma transação
   // (ver src/modules/work-orders/work-order-number.ts) — cada empresa tem sua sequência.
   workOrderSeq Int @default(0)
+  // Último número de orçamento emitido nesta empresa (ORC-00001), mesma ideia do workOrderSeq.
+  quoteSeq     Int @default(0)
 
   // Dados que saem no cabeçalho do PDF da OS (todos opcionais).
   document String? // CNPJ ou CPF, somente dígitos
@@ -74,6 +76,7 @@ model Organization {
   signatures    WorkOrderSignature[]
   reports       WorkOrderReport[]
   deliveries    ReportDelivery[]
+  quotes        Quote[]
 }
 
 model User {
@@ -102,6 +105,7 @@ model User {
   workOrderEvents    WorkOrderEvent[]
   reportDeliveries   ReportDelivery[]
   approvedQuotes     WorkOrder[]      @relation("QuoteApprover")
+  quoteEvents        QuoteEvent[]
 
   @@index([organizationId])
 }
@@ -177,6 +181,7 @@ model Customer {
   updatedAt  DateTime  @updatedAt
 
   workOrders WorkOrder[]
+  quotes     Quote[]
 
   @@unique([organizationId, document])
   @@index([organizationId, name])
@@ -226,6 +231,7 @@ model Service {
 
   workOrders     WorkOrder[]
   workOrderItems WorkOrderItem[]
+  quoteItems     QuoteItem[]
 
   @@unique([organizationId, name])
 }
@@ -251,7 +257,11 @@ model WorkOrder {
   status      String // OPEN | SCHEDULED | IN_PROGRESS | WAITING | COMPLETED | CANCELED
   address     String?
 
-  // Agendamento: os dois juntos ou nenhum (fim sempre depois do início).
+  // Data do atendimento (Fase F): só o DIA, sem hora, em texto "AAAA-MM-DD" (não muda com
+  // o fuso). Opcional. Com data, a OS fica "Agendada".
+  scheduledDate  String?
+  // Agendamento com hora (antes da Fase F). Só OS antigas têm; as novas gravam scheduledDate.
+  // Mantidos para mostrar a data das OS antigas (a agenda usa o dia do início).
   scheduledStart DateTime?
   scheduledEnd   DateTime?
   completedAt    DateTime?
@@ -265,6 +275,8 @@ model WorkOrder {
   technicianNotes   String? // observações do técnico
   paymentMethod     String? // PIX | CASH | CREDIT_CARD | DEBIT_CARD | TRANSFER | BOLETO | OTHER
   paymentStatus     String? // PAID | PENDING
+  // Quando a OS foi marcada como paga (Financeiro › Recebidos). Nulo = não paga.
+  paidAt            DateTime?
   // Orçamento antes da execução (ver work-order-rules.ts):
   // DRAFT = rascunho (só a gestão mexe nos itens; não agenda, não inicia, não conclui);
   // APPROVED = aprovado (técnico não mexe nos itens; a gestão altera com motivo no histórico);
@@ -273,6 +285,10 @@ model WorkOrder {
   quoteApprovedAt   DateTime?
   quoteApprovedById String?
   quoteApprovedBy   User?     @relation("QuoteApprover", fields: [quoteApprovedById], references: [id], onDelete: SetNull)
+  // Orçamento (cadastro próprio, Fase F) que gerou esta OS ao ser aprovado. Único: um
+  // orçamento gera UMA OS só (o banco barra a segunda, mesmo com clique duplo).
+  quoteId           String?   @unique
+  quote             Quote?    @relation(fields: [quoteId], references: [id], onDelete: Restrict)
 
   // Garantia: ligada = dias obrigatórios (1 a 3650); desligada = sem dias e sem bloco no PDF.
   warrantyEnabled Boolean @default(false)
@@ -293,6 +309,8 @@ model WorkOrder {
   @@index([organizationId, status])
   @@index([organizationId, technicianId, scheduledStart])
   @@index([organizationId, scheduledStart])
+  @@index([organizationId, scheduledDate])
+  @@index([organizationId, paymentStatus])
   @@index([organizationId, completedAt])
   @@index([organizationId, createdAt])
   @@index([customerId])
@@ -355,6 +373,87 @@ model WorkOrderEvent {
   createdAt DateTime @default(now())
 
   @@index([workOrderId, createdAt])
+  @@index([organizationId])
+}
+
+// Orçamento (Fase F): cadastro próprio, antes da OS. Rascunho -> Aprovado (cria a OS com os
+// itens copiados) ou Recusado. Aprovado e recusado são finais (não voltam a rascunho).
+model Quote {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  // Número exibido (ORC-00001), sequencial por empresa (Organization.quoteSeq).
+  number Int
+
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  address    String?
+  notes      String?
+
+  status     String // DRAFT | APPROVED | REJECTED
+  // Soma dos itens em centavos, calculada SEMPRE no servidor.
+  totalCents Int    @default(0)
+
+  approvedAt      DateTime?
+  rejectedAt      DateTime?
+  rejectionReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items     QuoteItem[]
+  events    QuoteEvent[]
+  // OS criada na aprovação (nula em rascunho e recusado).
+  workOrder WorkOrder?
+
+  @@unique([organizationId, number])
+  @@index([organizationId, status])
+  @@index([organizationId, createdAt])
+  @@index([customerId])
+}
+
+// Item do orçamento: mesma regra do item da OS (quantidade em milésimos, preço em centavos,
+// descrição e preço copiados do cadastro do serviço e editáveis só no orçamento).
+model QuoteItem {
+  id             String   @id @default(cuid())
+  organizationId String
+  quoteId        String
+  quote          Quote    @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  serviceId      String?
+  service        Service? @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+
+  kind           String // SERVICE | MATERIAL
+  description    String
+  quantityMilli  Int
+  unitPriceCents Int
+  totalCents     Int
+  position       Int
+
+  createdAt DateTime @default(now())
+
+  @@index([quoteId, position])
+  @@index([organizationId])
+  @@index([serviceId])
+}
+
+// Histórico do orçamento: quem criou, editou, aprovou ou recusou, quando e o que mudou.
+// Só cresce (nunca editado). userName copiado no momento, como no histórico da OS.
+model QuoteEvent {
+  id             String  @id @default(cuid())
+  organizationId String
+  quoteId        String
+  quote          Quote   @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userName       String
+
+  type      String // CREATED | UPDATED | APPROVED | REJECTED
+  // O que mudou (ex.: "Itens: R$ 100,00 -> R$ 150,00 · Endereço") ou o motivo da recusa.
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@index([quoteId, createdAt])
   @@index([organizationId])
 }
 

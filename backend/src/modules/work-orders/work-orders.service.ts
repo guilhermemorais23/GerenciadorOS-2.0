@@ -2,6 +2,7 @@ import type { Prisma } from "../../generated/prisma/client.js";
 import type { PrismaClient } from "../../database.js";
 import { AppError } from "../../errors/app-error.js";
 import type { WorkOrderStatus } from "../../shared/constants.js";
+import { localDayKey } from "../../shared/day.js";
 import { paginate } from "../../shared/pagination.js";
 import { searchTerms } from "../../shared/registry.js";
 import { notifyWorkOrderAssigned } from "../notifications/notifications.service.js";
@@ -13,6 +14,7 @@ import {
 } from "./work-order-access.js";
 import { onWorkOrderCompleted } from "./work-order-completion.js";
 import { formatWorkOrderNumber, nextWorkOrderNumber } from "./work-order-number.js";
+import { formatQuoteNumber } from "../quotes/quote-rules.js";
 import { formatMoney } from "../reports/report-data.js";
 import {
   ACTIVE_STATUSES,
@@ -26,16 +28,16 @@ import {
   itemsChangeNeedsReason,
   QUOTE_GATED_TARGETS,
   fromQuantityMilli,
+  hasScheduledDay,
   isFinalStatus,
   isOverdue,
   itemTotal,
-  overlaps,
   REOPEN_TARGET,
+  scheduledDayOf,
   toQuantityMilli,
 } from "./work-order-rules.js";
 import type {
   AgendaQuery,
-  ConflictsQuery,
   CreateWorkOrderInput,
   ListWorkOrdersQuery,
   SummaryQuery,
@@ -46,9 +48,6 @@ import type {
 /** Máximo de OS lidas para montar a série diária do painel. */
 const SUMMARY_MAX_ROWS = 20_000;
 
-/** Duração padrão de um agendamento quando o serviço não tem tempo estimado. */
-const DEFAULT_DURATION_MINUTES = 60;
-
 /** Campos que a lista devolve (sem itens e histórico, que só aparecem no detalhe). */
 const listSelect = {
   id: true,
@@ -57,6 +56,8 @@ const listSelect = {
   priority: true,
   status: true,
   address: true,
+  // Dia do atendimento (Fase F). As OS antigas têm só scheduledStart/End (com hora).
+  scheduledDate: true,
   scheduledStart: true,
   scheduledEnd: true,
   completedAt: true,
@@ -64,8 +65,12 @@ const listSelect = {
   totalCents: true,
   // Orçamento: NONE (OS antiga) | DRAFT (rascunho) | APPROVED (aprovado).
   quoteStatus: true,
+  // Pagamento (o Financeiro e a lista mostram "pago" / "a receber").
+  paymentStatus: true,
   createdAt: true,
   updatedAt: true,
+  // Orçamento que gerou a OS (null na OS aberta direto ou antiga).
+  quote: { select: { id: true, number: true } },
   customer: { select: { id: true, name: true, archivedAt: true } },
   technician: { select: { id: true, name: true, archivedAt: true } },
   service: { select: { id: true, name: true, archivedAt: true } },
@@ -80,7 +85,7 @@ const detailSelect = {
   workPerformed: true,
   technicianNotes: true,
   paymentMethod: true,
-  paymentStatus: true,
+  paidAt: true,
   warrantyEnabled: true,
   warrantyDays: true,
   // Última versão do PDF (a tela mostra "Ver PDF", "Enviar" ou "Gerar de novo").
@@ -146,6 +151,9 @@ function toListItem<R extends ListRow>(row: R, now: Date) {
   return {
     ...row,
     code: formatWorkOrderNumber(row.number),
+    // Dia marcado já resolvido (o da Fase F ou o dia do início nas OS antigas).
+    scheduledDay: scheduledDayOf(row),
+    quote: row.quote ? { id: row.quote.id, code: formatQuoteNumber(row.quote.number) } : null,
     overdue: isOverdue(row, now),
     customer: ref(row.customer)!,
     technician: ref(row.technician),
@@ -297,7 +305,15 @@ export class WorkOrdersService {
     }
     if (query.status) and.push({ status: query.status });
     if (query.overdue) {
-      and.push({ status: { in: [...ACTIVE_STATUSES] }, scheduledEnd: { lt: now } });
+      // Mesma regra do isOverdue: dia marcado já passou (Fase F) ou, nas OS antigas, o
+      // horário de término.
+      and.push({
+        status: { in: [...ACTIVE_STATUSES] },
+        OR: [
+          { scheduledDate: { lt: localDayKey(now, query.utcOffsetMinutes) } },
+          { scheduledDate: null, scheduledEnd: { lt: now } },
+        ],
+      });
     }
     if (query.priority) and.push({ priority: query.priority });
     if (query.customerId) and.push({ customerId: query.customerId });
@@ -307,9 +323,18 @@ export class WorkOrdersService {
         ...(query.from ? { gte: query.from } : {}),
         ...(query.to ? { lt: query.to } : {}),
       };
-      // Período: a data marcada da OS; sem agendamento, a data de abertura.
+      // Mesmo período em dias ("AAAA-MM-DD") para a data sem hora da Fase F.
+      const dayRange = {
+        ...(query.from ? { gte: localDayKey(query.from, query.utcOffsetMinutes) } : {}),
+        ...(query.to ? { lt: localDayKey(query.to, query.utcOffsetMinutes) } : {}),
+      };
+      // Período: o dia marcado da OS (ou o início, nas antigas); sem data, a de abertura.
       and.push({
-        OR: [{ scheduledStart: range }, { scheduledStart: null, createdAt: range }],
+        OR: [
+          { scheduledDate: dayRange },
+          { scheduledDate: null, scheduledStart: range },
+          { scheduledDate: null, scheduledStart: null, createdAt: range },
+        ],
       });
     }
     const where = { AND: and };
@@ -380,7 +405,7 @@ export class WorkOrdersService {
         transitions: canWrite
           ? allowedTransitions(row.status, {
               isTechnician,
-              hasSchedule: row.scheduledStart !== null,
+              hasSchedule: hasScheduledDay(row),
               quoteDraft: isQuoteDraft(row.quoteStatus),
             })
           : [],
@@ -398,14 +423,14 @@ export class WorkOrdersService {
         "Técnicos não abrem OS. Peça ao gestor para abrir e atribuir a você.",
       );
     }
-    // Criar já com o orçamento aprovado é aprovar: só a gestão (mesma regra da rota de
-    // aprovação). Defesa em profundidade: hoje só a gestão chega aqui, mas a regra não
-    // depende das permissões da rota continuarem assim.
-    if (input.approveQuote && !canEditItems(actor.role)) {
+    // A OS direta nasce com o orçamento aprovado por quem abriu: aprovar é da gestão.
+    // Defesa em profundidade: hoje só a gestão chega aqui (o técnico foi barrado acima e o
+    // financeiro não tem work-orders:write), mas a regra não depende disso.
+    if (!canEditItems(actor.role)) {
       throw new AppError(
         403,
         "FORBIDDEN",
-        "Só o dono, o administrador ou o gestor aprovam o orçamento.",
+        "Só o dono, o administrador ou o gestor abrem OS.",
       );
     }
     const orgId = actor.organizationId;
@@ -425,17 +450,12 @@ export class WorkOrdersService {
         ? [{ kind: "SERVICE", serviceId: service.id, quantity: 1 }]
         : input.items;
     const items = await this.resolveItems(actor, rawItems, []);
-    // Criar já aprovado: as mesmas exigências da aprovação (itens e nenhum preço a definir).
-    if (input.approveQuote) assertQuoteApprovable(items);
-    const quoteStatus = input.approveQuote ? "APPROVED" : "DRAFT";
-    if (input.scheduledStart && quoteStatus === "DRAFT") throw quoteNotApproved("agendar a OS");
+    // OS direta = orçamento aprovado na hora: as mesmas exigências da aprovação (pelo menos
+    // 1 item e nenhum preço a definir).
+    assertQuoteApprovable(items);
 
-    const start = input.scheduledStart ?? null;
-    const end = start
-      ? (input.scheduledEnd ??
-        addMinutes(start, service?.estimatedMinutes ?? DEFAULT_DURATION_MINUTES))
-      : null;
-    const status: WorkOrderStatus = start ? "SCHEDULED" : "OPEN";
+    const scheduledDate = input.scheduledDate ?? null;
+    const status: WorkOrderStatus = scheduledDate ? "SCHEDULED" : "OPEN";
     const totalCents = sumItems(items);
 
     const created = await this.prisma.$transaction(async (tx) => {
@@ -452,21 +472,17 @@ export class WorkOrdersService {
           priority: input.priority,
           address: input.address ?? null,
           status,
-          scheduledStart: start,
-          scheduledEnd: end,
+          scheduledDate,
           totalCents,
-          quoteStatus,
-          ...(quoteStatus === "APPROVED"
-            ? { quoteApprovedAt: new Date(), quoteApprovedById: actor.userId }
-            : {}),
+          quoteStatus: "APPROVED",
+          quoteApprovedAt: new Date(),
+          quoteApprovedById: actor.userId,
         },
         select: { id: true },
       });
       await this.writeItems(tx, orgId, order.id, items);
       await this.event(tx, actor, order.id, "CREATED", null, status);
-      if (quoteStatus === "APPROVED") {
-        await this.event(tx, actor, order.id, "QUOTE_APPROVED", null, formatMoney(totalCents));
-      }
+      await this.event(tx, actor, order.id, "QUOTE_APPROVED", null, formatMoney(totalCents));
       if (technician) {
         await this.event(tx, actor, order.id, "ASSIGNED", null, technician.name);
         await notifyWorkOrderAssigned(tx, {
@@ -478,7 +494,7 @@ export class WorkOrdersService {
       return order;
     });
 
-    return this.withConflicts(actor, created.id);
+    return this.get(actor, created.id);
   }
 
   /* ------------------------------------------------------------------ edição */
@@ -503,8 +519,8 @@ export class WorkOrdersService {
         paymentStatus: true,
         warrantyEnabled: true,
         warrantyDays: true,
+        scheduledDate: true,
         scheduledStart: true,
-        scheduledEnd: true,
         totalCents: true,
         quoteStatus: true,
         technician: { select: { name: true } },
@@ -571,6 +587,10 @@ export class WorkOrdersService {
         changedOther = true;
       }
     }
+    // Pago agora: guarda quando (Financeiro › Recebidos). Deixou de ser pago: apaga a data.
+    if (data.paymentStatus !== undefined) {
+      data.paidAt = data.paymentStatus === "PAID" ? new Date() : null;
+    }
 
     const warranty = warrantyChange(current, input);
     if (warranty) {
@@ -579,9 +599,10 @@ export class WorkOrdersService {
       changedOther = true;
     }
 
-    let service: { id: string; estimatedMinutes: number | null } | null = null;
     if (input.serviceId !== undefined && input.serviceId !== current.serviceId) {
-      service = input.serviceId ? await this.ensureActiveService(orgId, input.serviceId) : null;
+      const service = input.serviceId
+        ? await this.ensureActiveService(orgId, input.serviceId)
+        : null;
       data.serviceId = service?.id ?? null;
       changedOther = true;
     }
@@ -598,26 +619,25 @@ export class WorkOrdersService {
       data.technicianId = assigned?.id ?? null;
     }
 
-    // Agendamento. Marcar data numa OS aberta a torna "Agendada"; tirar a data de uma
-    // agendada a devolve para "Aberta".
-    let schedule: { start: Date | null; end: Date | null } | undefined;
-    if (input.scheduledStart !== undefined || input.scheduledEnd !== undefined) {
-      schedule = this.nextSchedule(current, input, service);
-      const sameStart = sameTime(schedule.start, current.scheduledStart);
-      const sameEnd = sameTime(schedule.end, current.scheduledEnd);
-      if (sameStart && sameEnd) schedule = undefined;
-      else {
-        data.scheduledStart = schedule.start;
-        data.scheduledEnd = schedule.end;
-      }
+    // Data do atendimento (só o dia). Marcar data numa OS aberta a torna "Agendada"; tirar a
+    // data de uma agendada a devolve para "Aberta". OS antiga (com hora): mandar o MESMO dia
+    // dela não muda nada (a tela de edição manda o formulário inteiro); outro dia troca o
+    // agendamento antigo pela data nova, sem hora.
+    const currentDay = scheduledDayOf(current);
+    let schedule: { from: string | null; to: string | null } | undefined;
+    if (input.scheduledDate !== undefined && input.scheduledDate !== currentDay) {
+      schedule = { from: currentDay, to: input.scheduledDate };
+      data.scheduledDate = input.scheduledDate;
+      data.scheduledStart = null;
+      data.scheduledEnd = null;
     }
-    // Orçamento em rascunho: não marca data (tirar a data continua permitido).
-    if (schedule?.start && isQuoteDraft(current.quoteStatus)) {
+    // Orçamento em rascunho (OS antiga): não marca data (tirar a data continua permitido).
+    if (schedule?.to && isQuoteDraft(current.quoteStatus)) {
       throw quoteNotApproved("agendar a OS");
     }
     let nextStatus: WorkOrderStatus | undefined;
-    if (schedule?.start && current.status === "OPEN") nextStatus = "SCHEDULED";
-    if (schedule && !schedule.start && current.status === "SCHEDULED") nextStatus = "OPEN";
+    if (schedule?.to && current.status === "OPEN") nextStatus = "SCHEDULED";
+    if (schedule && !schedule.to && current.status === "SCHEDULED") nextStatus = "OPEN";
     if (nextStatus) data.status = nextStatus;
 
     let items: ResolvedItem[] | undefined;
@@ -647,7 +667,7 @@ export class WorkOrdersService {
 
     // Nada mudou (ex.: a tela mandou o formulário inteiro igual ao gravado): não grava nem
     // registra histórico. Sem isso o updateMany vazio contaria 0 e daria WORK_ORDER_CHANGED.
-    if (Object.keys(data).length === 0) return this.withConflicts(actor, id);
+    if (Object.keys(data).length === 0) return this.get(actor, id);
 
     await this.prisma.$transaction(async (tx) => {
       // Atualiza só se ainda está no mesmo status: se alguém concluiu a OS no meio do
@@ -694,14 +714,8 @@ export class WorkOrdersService {
         }
       }
       if (schedule) {
-        await this.event(
-          tx,
-          actor,
-          id,
-          "RESCHEDULED",
-          current.scheduledStart?.toISOString() ?? null,
-          schedule.start?.toISOString() ?? null,
-        );
+        // Dias "AAAA-MM-DD" (a tela mostra "10/12/2026").
+        await this.event(tx, actor, id, "RESCHEDULED", schedule.from, schedule.to);
       }
       if (nextStatus) {
         await this.event(tx, actor, id, "STATUS_CHANGED", current.status, nextStatus);
@@ -721,31 +735,7 @@ export class WorkOrdersService {
       if (changedOther || items) await this.event(tx, actor, id, "UPDATED", null, null);
     });
 
-    return this.withConflicts(actor, id);
-  }
-
-  /** Calcula o novo agendamento a partir do atual e do que foi enviado. */
-  private nextSchedule(
-    current: { scheduledStart: Date | null; scheduledEnd: Date | null },
-    input: UpdateWorkOrderInput,
-    service: { estimatedMinutes: number | null } | null,
-  ): { start: Date | null; end: Date | null } {
-    if (input.scheduledStart === null) return { start: null, end: null };
-    const start = input.scheduledStart ?? current.scheduledStart;
-    if (!start) throw invalid("scheduledStart", "Informe o início do agendamento.");
-    let end = input.scheduledEnd ?? null;
-    if (!end) {
-      // Mudou só o início: mantém a mesma duração (ou usa a do serviço / 1 hora).
-      const previous =
-        current.scheduledStart && current.scheduledEnd
-          ? (current.scheduledEnd.getTime() - current.scheduledStart.getTime()) / 60_000
-          : null;
-      end = addMinutes(start, previous ?? service?.estimatedMinutes ?? DEFAULT_DURATION_MINUTES);
-    }
-    if (end.getTime() <= start.getTime()) {
-      throw invalid("scheduledEnd", "O fim precisa ser depois do início.");
-    }
-    return { start, end };
+    return this.get(actor, id);
   }
 
   /* ------------------------------------------------------------------ status */
@@ -754,7 +744,13 @@ export class WorkOrdersService {
     const orgId = actor.organizationId;
     const current = await this.prisma.workOrder.findFirst({
       where: { AND: [this.scope(actor), { id }] },
-      select: { id: true, status: true, scheduledStart: true, quoteStatus: true },
+      select: {
+        id: true,
+        status: true,
+        scheduledDate: true,
+        scheduledStart: true,
+        quoteStatus: true,
+      },
     });
     if (!current) throw notFound();
     // Orçamento em rascunho: agendar, iniciar, pausar e concluir esperam a aprovação
@@ -774,14 +770,14 @@ export class WorkOrdersService {
     }
     const options = {
       isTechnician: this.isTechnician(actor),
-      hasSchedule: current.scheduledStart !== null,
+      hasSchedule: hasScheduledDay(current),
     };
     if (!canTransition(current.status, status, options)) {
       const from = STATUS_LABELS[current.status] ?? current.status;
       const to = STATUS_LABELS[status] ?? status;
       const reason =
         status === "SCHEDULED" && !options.hasSchedule && current.status !== status
-          ? " Marque a data e o horário primeiro."
+          ? " Marque a data do atendimento primeiro."
           : "";
       throw new AppError(
         409,
@@ -811,6 +807,7 @@ export class WorkOrdersService {
     if (status === "CANCELED") data.canceledAt = now;
     // Desagendar: volta a ser "Aberta", sem data marcada.
     if (status === "OPEN") {
+      data.scheduledDate = null;
       data.scheduledStart = null;
       data.scheduledEnd = null;
     }
@@ -984,56 +981,39 @@ export class WorkOrdersService {
 
   /* ------------------------------------------------------------------ agenda */
 
-  /** OS com horário dentro do período (sem as canceladas), com conflitos marcados. */
+  /**
+   * OS com data marcada no período (sem as canceladas), em ordem de dia. Sem horário: a tela
+   * mostra a lista de cada dia. OS antigas (com hora) entram pelo dia do início.
+   */
   async agenda(actor: Actor, query: AgendaQuery) {
+    const fromDay = localDayKey(query.from, query.utcOffsetMinutes);
+    const toDay = localDayKey(query.to, query.utcOffsetMinutes);
     const rows = await this.prisma.workOrder.findMany({
       where: {
         AND: [
           this.scope(actor),
           {
             status: { not: "CANCELED" },
-            scheduledStart: { lt: query.to },
-            scheduledEnd: { gt: query.from },
             ...(query.technicianId ? { technicianId: query.technicianId } : {}),
+            OR: [
+              { scheduledDate: { gte: fromDay, lt: toDay } },
+              { scheduledDate: null, scheduledStart: { gte: query.from, lt: query.to } },
+            ],
           },
         ],
       },
       select: listSelect,
-      orderBy: [{ scheduledStart: "asc" }, { number: "asc" }],
+      orderBy: [{ scheduledDate: "asc" }, { scheduledStart: "asc" }, { number: "asc" }],
       take: 500,
     });
     const now = new Date();
     return {
       data: rows.map((row) => ({
         ...toListItem(row, now),
-        conflictIds: conflictsWithin(row, rows),
+        // Dia da OS no fuso de quem pediu (OS antiga com hora cai no dia local do início).
+        scheduledDay: scheduledDayOf(row, query.utcOffsetMinutes),
       })),
     };
-  }
-
-  /**
-   * OS do mesmo técnico que se sobrepõem ao horário informado (aviso antes de salvar).
-   * Só OS em aberto contam: concluídas e canceladas não ocupam mais a agenda.
-   */
-  async conflicts(actor: Actor, query: ConflictsQuery) {
-    const rows = await this.prisma.workOrder.findMany({
-      where: {
-        AND: [
-          this.scope(actor),
-          {
-            technicianId: query.technicianId,
-            status: { in: [...ACTIVE_STATUSES] },
-            scheduledStart: { lt: query.end },
-            scheduledEnd: { gt: query.start },
-            ...(query.excludeId ? { id: { not: query.excludeId } } : {}),
-          },
-        ],
-      },
-      select: { id: true, number: true, title: true, scheduledStart: true, scheduledEnd: true },
-      orderBy: { scheduledStart: "asc" },
-      take: 20,
-    });
-    return { data: rows.map((row) => ({ ...row, code: formatWorkOrderNumber(row.number) })) };
   }
 
   /* ------------------------------------------------------------------ painel */
@@ -1042,6 +1022,8 @@ export class WorkOrdersService {
     const scope = this.scope(actor);
     const now = new Date();
     const period = { gte: query.from, lt: query.to };
+    const today = localDay(now, query.utcOffsetMinutes);
+    const todayKey = localDayKey(now, query.utcOffsetMinutes);
     const [byStatus, overdue, completedInPeriod, createdInPeriod, upcoming, unassigned] =
       await this.prisma.$transaction([
         this.prisma.workOrder.groupBy({
@@ -1050,9 +1032,19 @@ export class WorkOrdersService {
           _count: { _all: true },
           orderBy: { status: "asc" },
         }),
+        // Atrasadas: mesma regra do isOverdue (dia passado; nas antigas, término passado).
         this.prisma.workOrder.count({
           where: {
-            AND: [scope, { status: { in: [...ACTIVE_STATUSES] }, scheduledEnd: { lt: now } }],
+            AND: [
+              scope,
+              {
+                status: { in: [...ACTIVE_STATUSES] },
+                OR: [
+                  { scheduledDate: { lt: todayKey } },
+                  { scheduledDate: null, scheduledEnd: { lt: now } },
+                ],
+              },
+            ],
           },
         }),
         this.prisma.workOrder.findMany({
@@ -1067,13 +1059,17 @@ export class WorkOrdersService {
           select: { createdAt: true },
           take: SUMMARY_MAX_ROWS,
         }),
+        // "Para hoje": OS ainda não iniciadas (ou paradas) com o atendimento marcado hoje.
         this.prisma.workOrder.count({
           where: {
             AND: [
               scope,
               {
                 status: { in: ["OPEN", "SCHEDULED", "WAITING"] },
-                scheduledStart: { gte: now, lt: addMinutes(now, 120) },
+                OR: [
+                  { scheduledDate: todayKey },
+                  { scheduledDate: null, scheduledStart: { gte: today.start, lt: today.end } },
+                ],
               },
             ],
           },
@@ -1120,6 +1116,7 @@ export class WorkOrdersService {
     });
     if (technicians.length === 0) return [];
     const { start, end } = localDay(new Date(), query.utcOffsetMinutes);
+    const todayKey = localDayKey(new Date(), query.utcOffsetMinutes);
     const ids = technicians.map((t) => t.id);
     const [inProgress, today] = await this.prisma.$transaction([
       this.prisma.workOrder.groupBy({
@@ -1134,7 +1131,10 @@ export class WorkOrdersService {
           organizationId: orgId,
           technicianId: { in: ids },
           status: { in: [...ACTIVE_STATUSES] },
-          scheduledStart: { gte: start, lt: end },
+          OR: [
+            { scheduledDate: todayKey },
+            { scheduledDate: null, scheduledStart: { gte: start, lt: end } },
+          ],
         },
         _count: { _all: true },
         orderBy: { technicianId: "asc" },
@@ -1152,23 +1152,6 @@ export class WorkOrdersService {
   }
 
   /* ------------------------------------------------------------------ apoio */
-
-  /** Detalhe + conflitos de agenda do técnico (aviso; não impede salvar). */
-  private async withConflicts(actor: Actor, id: string) {
-    const order = await this.get(actor, id);
-    const scheduleConflicts =
-      order.technician && order.scheduledStart && order.scheduledEnd
-        ? (
-            await this.conflicts(actor, {
-              technicianId: order.technician.id,
-              start: order.scheduledStart,
-              end: order.scheduledEnd,
-              excludeId: id,
-            })
-          ).data
-        : [];
-    return { ...order, scheduleConflicts };
-  }
 
   private async ensureActiveCustomer(organizationId: string, id: string) {
     const row = await this.prisma.customer.findFirst({
@@ -1341,14 +1324,6 @@ function assertQuoteApprovable(items: readonly { pricePending: boolean }[]) {
   }
 }
 
-function addMinutes(date: Date, minutes: number): Date {
-  return new Date(date.getTime() + minutes * 60_000);
-}
-
-function sameTime(a: Date | null, b: Date | null): boolean {
-  return (a?.getTime() ?? null) === (b?.getTime() ?? null);
-}
-
 /**
  * Garantia da OS depois da edição (ou undefined se nada muda).
  * - warrantyEnabled true: os dias são obrigatórios (os enviados ou os que a OS já tinha);
@@ -1385,23 +1360,6 @@ function sumItems(items: ResolvedItem[]): number {
   return items.reduce((sum, item) => sum + itemTotal(item.quantityMilli, item.unitPriceCents), 0);
 }
 
-/** Ids das OS do mesmo técnico, em aberto, cujo horário cruza com o desta. */
-function conflictsWithin(row: ListRow, rows: ListRow[]): string[] {
-  if (!row.technician || !row.scheduledStart || !row.scheduledEnd) return [];
-  if (!(ACTIVE_STATUSES as readonly string[]).includes(row.status)) return [];
-  return rows
-    .filter(
-      (other) =>
-        other.id !== row.id &&
-        other.technician?.id === row.technician!.id &&
-        (ACTIVE_STATUSES as readonly string[]).includes(other.status) &&
-        other.scheduledStart &&
-        other.scheduledEnd &&
-        overlaps(row.scheduledStart!, row.scheduledEnd!, other.scheduledStart, other.scheduledEnd),
-    )
-    .map((other) => other.id);
-}
-
 /** Início e fim (UTC) do dia local que contém `date`, dado o fuso do navegador. */
 function localDay(date: Date, utcOffsetMinutes: number) {
   const local = new Date(date.getTime() + utcOffsetMinutes * 60_000);
@@ -1410,25 +1368,20 @@ function localDay(date: Date, utcOffsetMinutes: number) {
   return { start, end: new Date(start.getTime() + 86_400_000) };
 }
 
-/** Chave "AAAA-MM-DD" do dia local de uma data. */
-function localKey(date: Date, utcOffsetMinutes: number): string {
-  return new Date(date.getTime() + utcOffsetMinutes * 60_000).toISOString().slice(0, 10);
-}
-
 /** Série diária do período: OS abertas e concluídas por dia (gráfico do painel). */
 function dailySeries(query: SummaryQuery, created: Date[], completed: Date[]) {
   const days = new Map<string, { date: string; created: number; completed: number }>();
   const first = localDay(query.from, query.utcOffsetMinutes).start;
   for (let t = first.getTime(); t < query.to.getTime(); t += 86_400_000) {
-    const key = localKey(new Date(t), query.utcOffsetMinutes);
+    const key = localDayKey(new Date(t), query.utcOffsetMinutes);
     days.set(key, { date: key, created: 0, completed: 0 });
   }
   for (const date of created) {
-    const day = days.get(localKey(date, query.utcOffsetMinutes));
+    const day = days.get(localDayKey(date, query.utcOffsetMinutes));
     if (day) day.created += 1;
   }
   for (const date of completed) {
-    const day = days.get(localKey(date, query.utcOffsetMinutes));
+    const day = days.get(localDayKey(date, query.utcOffsetMinutes));
     if (day) day.completed += 1;
   }
   return [...days.values()];

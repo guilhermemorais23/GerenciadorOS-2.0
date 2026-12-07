@@ -1,8 +1,8 @@
-// Testes das Ordens de Serviço e da Agenda (Fase D).
+// Testes das Ordens de Serviço e da Agenda (Fase D; data sem hora na Fase F).
 // Cobrem: CRUD, numeração sequencial (inclusive simultânea), transições de status válidas e
 // inválidas, cópia de preço e total calculado no servidor, isolamento entre empresas,
 // técnico só nas OS dele, Financeiro só consulta, plano Básico sem atribuição, cadastros
-// arquivados fora dos seletores, conflito de agenda, notificações, histórico e painel.
+// arquivados fora dos seletores, agenda por dia (sem hora), notificações, histórico e painel.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import type { PrismaClient } from "../src/database.js";
@@ -11,7 +11,7 @@ import {
   canTransition,
   isOverdue,
   orderTotal,
-  overlaps,
+  scheduledDayOf,
   STATUS_TRANSITIONS,
 } from "../src/modules/work-orders/work-order-rules.js";
 import { WORK_ORDER_STATUSES } from "../src/shared/constants.js";
@@ -97,26 +97,24 @@ async function company(plan: "BASIC" | "TEAM" = "TEAM") {
 
 type Company = Awaited<ReturnType<typeof company>>;
 
+/**
+ * Cria pela API. A "Nova OS" direta nasce com o orçamento aprovado e precisa de pelo menos
+ * 1 item (Fase F): sem itens no corpo, entra o serviço do cadastro como item.
+ */
 async function createOrder(c: Company, body: Record<string, unknown> = {}) {
   const res = await call(c.cookies.owner, "POST", "/work-orders", {
     customerId: c.customer.id,
     title: "Ar-condicionado pingando",
+    items: [{ kind: "SERVICE", serviceId: c.service.id, quantity: 1 }],
     ...body,
   });
   if (res.statusCode !== 201) throw new Error(`criar OS falhou: ${res.statusCode} ${res.body}`);
   return res.json();
 }
 
-/**
- * OS com orçamento aprovado na criação (etapa 4): sem aprovação a OS não é agendada, iniciada
- * nem concluída. Sem itens no corpo, entra o serviço do cadastro como item.
- */
+/** OS com orçamento aprovado (desde a Fase F, toda OS criada direto já nasce assim). */
 async function approvedOrder(c: Company, body: Record<string, unknown> = {}) {
-  return createOrder(c, {
-    items: [{ kind: "SERVICE", serviceId: c.service.id, quantity: 1 }],
-    approveQuote: true,
-    ...body,
-  });
+  return createOrder(c, body);
 }
 
 const at = (iso: string) => new Date(iso).toISOString();
@@ -146,24 +144,35 @@ describe("regras de status (tabela)", () => {
     expect(canTransition("OPEN", "CANCELED", tecnico)).toBe(false);
   });
 
-  it("total, atraso e sobreposição de horários", () => {
+  it("total, atraso (dia sem hora e OS antiga com hora) e dia marcado", () => {
     expect(
       orderTotal([
         { quantityMilli: 2000, unitPriceCents: 1050 },
         { quantityMilli: 1000, unitPriceCents: 99 },
       ]),
     ).toBe(2199);
-    const now = new Date("2026-12-06T12:00:00Z");
+    const now = new Date("2026-12-06T12:00:00Z"); // 09:00 em Brasília
+    const legacy = (end: Date | null) => ({ scheduledDate: null, scheduledEnd: end });
     expect(
-      isOverdue({ status: "SCHEDULED", scheduledEnd: new Date("2026-12-06T11:00:00Z") }, now),
+      isOverdue({ status: "SCHEDULED", ...legacy(new Date("2026-12-06T11:00:00Z")) }, now),
     ).toBe(true);
     expect(
-      isOverdue({ status: "COMPLETED", scheduledEnd: new Date("2026-12-06T11:00:00Z") }, now),
+      isOverdue({ status: "COMPLETED", ...legacy(new Date("2026-12-06T11:00:00Z")) }, now),
     ).toBe(false);
-    expect(isOverdue({ status: "OPEN", scheduledEnd: null }, now)).toBe(false);
-    const d = (h: number) => new Date(Date.UTC(2026, 11, 6, h));
-    expect(overlaps(d(9), d(11), d(10), d(12))).toBe(true);
-    expect(overlaps(d(9), d(10), d(10), d(11))).toBe(false); // encostar não é conflito
+    expect(isOverdue({ status: "OPEN", ...legacy(null) }, now)).toBe(false);
+    // Data sem hora: o dia todo vale; atrasa só no dia seguinte (no fuso de Brasília).
+    const day = (scheduledDate: string) => ({ scheduledDate, scheduledEnd: null });
+    expect(isOverdue({ status: "SCHEDULED", ...day("2026-12-06") }, now)).toBe(false);
+    expect(isOverdue({ status: "SCHEDULED", ...day("2026-12-05") }, now)).toBe(true);
+    expect(isOverdue({ status: "COMPLETED", ...day("2026-12-05") }, now)).toBe(false);
+    // 01:30 UTC do dia 7 ainda é dia 6 em Brasília.
+    expect(isOverdue({ status: "OPEN", ...day("2026-12-06") }, new Date("2026-12-07T01:30:00Z"))).toBe(false);
+    // Dia marcado: o gravado ou, na OS antiga, o dia local do início.
+    expect(scheduledDayOf({ scheduledDate: "2027-01-02", scheduledStart: null })).toBe("2027-01-02");
+    expect(
+      scheduledDayOf({ scheduledDate: null, scheduledStart: new Date("2027-01-03T01:00:00Z") }),
+    ).toBe("2027-01-02");
+    expect(scheduledDayOf({ scheduledDate: null, scheduledStart: null })).toBeNull();
   });
 });
 
@@ -176,6 +185,7 @@ describe("CRUD da OS", () => {
       title: "  Ar-condicionado pingando ",
       priority: "HIGH",
       address: "Rua A, 10",
+      items: [{ kind: "SERVICE", serviceId: c.service.id, quantity: 1 }],
     });
     expect(res.statusCode).toBe(201);
     const os = res.json();
@@ -185,13 +195,18 @@ describe("CRUD da OS", () => {
       title: "Ar-condicionado pingando",
       status: "OPEN",
       priority: "HIGH",
-      totalCents: 0,
+      totalCents: 25000,
+      // Nova OS direta: orçamento aprovado por quem abriu, sem data e sem orçamento ligado.
+      quoteStatus: "APPROVED",
+      quote: null,
+      scheduledDate: null,
+      scheduledDay: null,
       customer: { id: c.customer.id, name: "Padaria Central", archived: false },
       technician: null,
-      scheduleConflicts: [],
     });
-    expect(os.events).toHaveLength(1);
+    expect(os.events).toHaveLength(2);
     expect(os.events[0]).toMatchObject({ type: "CREATED", toValue: "OPEN", userName: "Dona Ana" });
+    expect(os.events[1]).toMatchObject({ type: "QUOTE_APPROVED", userName: "Dona Ana" });
   });
 
   it("valida campos obrigatórios", async () => {
@@ -221,6 +236,7 @@ describe("CRUD da OS", () => {
     const get = await call(c.cookies.manager, "GET", `/work-orders/${a.id}`);
     expect(get.json().events.map((e: { type: string }) => e.type)).toEqual([
       "CREATED",
+      "QUOTE_APPROVED",
       "ASSIGNED",
       "UPDATED",
     ]);
@@ -252,10 +268,9 @@ describe("CRUD da OS", () => {
 
   it("filtra por período (data marcada; sem agenda, data de abertura) e por atrasadas", async () => {
     const c = await company();
-    const past = await approvedOrder(c, {
-      scheduledStart: "2026-01-10T13:00:00.000Z",
-      scheduledEnd: "2026-01-10T14:00:00.000Z",
-    });
+    // Data sem hora (Fase F): só o dia.
+    const past = await approvedOrder(c, { scheduledDate: "2026-01-10" });
+    expect(past).toMatchObject({ status: "SCHEDULED", scheduledDate: "2026-01-10" });
     await createOrder(c); // sem agenda: aberta agora
     const jan = (
       await call(
@@ -280,6 +295,7 @@ describe("numeração sequencial", () => {
         call(c.cookies.owner, "POST", "/work-orders", {
           customerId: c.customer.id,
           title: `Chamado ${i}`,
+          items: [{ kind: "SERVICE", serviceId: c.service.id, quantity: 1 }],
         }),
       ),
     );
@@ -349,13 +365,14 @@ describe("mudança de status", () => {
 
   it("cancelar grava a data; desagendar volta para Aberta sem data", async () => {
     const c = await company();
-    const os = await approvedOrder(c, { scheduledStart: "2027-03-01T12:00:00.000Z" });
+    const os = await approvedOrder(c, { scheduledDate: "2027-03-01" });
     expect(os.status).toBe("SCHEDULED");
     const unschedule = await call(c.cookies.owner, "POST", `/work-orders/${os.id}/status`, {
       status: "OPEN",
     });
     expect(unschedule.json()).toMatchObject({
       status: "OPEN",
+      scheduledDate: null,
       scheduledStart: null,
       scheduledEnd: null,
     });
@@ -412,17 +429,24 @@ describe("itens, preço e total", () => {
     expect(os.totalCents).toBe(63770);
   });
 
-  it("serviço principal sem itens vira o primeiro item; agenda usa o tempo estimado", async () => {
+  it("serviço principal sem itens vira o primeiro item; data sem hora agenda a OS", async () => {
     const c = await company();
     const os = await createOrder(c, {
       serviceId: c.service.id,
-      approveQuote: true,
-      scheduledStart: "2027-01-05T12:00:00.000Z",
+      items: [],
+      scheduledDate: "2027-01-05",
     });
     expect(os.service).toMatchObject({ id: c.service.id, name: "Manutenção preventiva" });
     expect(os.items).toHaveLength(1);
     expect(os.totalCents).toBe(25000);
-    expect(os.scheduledEnd).toBe(at("2027-01-05T13:30:00.000Z")); // 90 min do serviço
+    // Só o dia: nada de horário de início/fim.
+    expect(os).toMatchObject({
+      status: "SCHEDULED",
+      scheduledDate: "2027-01-05",
+      scheduledDay: "2027-01-05",
+      scheduledStart: null,
+      scheduledEnd: null,
+    });
   });
 
   it("valor editado vale; mudar o preço do cadastro depois não mexe na OS", async () => {
@@ -454,6 +478,8 @@ describe("itens, preço e total", () => {
         { ...serviceItem, quantity: 3 },
         { kind: "MATERIAL", description: "Dreno", quantity: 2, unitPriceCents: 1500 },
       ],
+      // A OS nasce aprovada: mudar os itens pede o motivo (aditivo).
+      itemsChangeReason: "Cliente pediu mais duas unidades",
     });
     expect(res.statusCode).toBe(200);
     const updated = res.json();
@@ -708,53 +734,57 @@ describe("cadastros arquivados", () => {
 
 // ------------------------------------------------------------------ agenda
 describe("agenda", () => {
-  it("avisa conflito do mesmo técnico (sem bloquear) e marca na agenda", async () => {
+  it("mostra as OS do dia (sem hora), inclusive as antigas com hora, e filtra por técnico", async () => {
     const c = await company();
-    const first = await approvedOrder(c, {
-      technicianId: c.techA.id,
-      scheduledStart: "2027-02-01T12:00:00.000Z",
-      scheduledEnd: "2027-02-01T14:00:00.000Z",
-    });
-    expect(first.scheduleConflicts).toEqual([]);
-    const clash = await approvedOrder(c, {
-      technicianId: c.techA.id,
-      scheduledStart: "2027-02-01T13:00:00.000Z",
-      scheduledEnd: "2027-02-01T15:00:00.000Z",
-    });
-    expect(clash.scheduleConflicts.map((x: { id: string }) => x.id)).toEqual([first.id]);
-    // Outro técnico no mesmo horário e horário encostado não são conflito.
+    const first = await approvedOrder(c, { technicianId: c.techA.id, scheduledDate: "2027-02-01" });
+    const second = await approvedOrder(c, { technicianId: c.techA.id, scheduledDate: "2027-02-01" });
     const otherTech = await approvedOrder(c, {
       technicianId: c.techB.id,
-      scheduledStart: "2027-02-01T13:00:00.000Z",
+      scheduledDate: "2027-02-01",
     });
-    expect(otherTech.scheduleConflicts).toEqual([]);
-    const touching = await approvedOrder(c, {
-      technicianId: c.techA.id,
-      scheduledStart: "2027-02-01T15:00:00.000Z",
-      scheduledEnd: "2027-02-01T16:00:00.000Z",
+    const nextDay = await approvedOrder(c, { technicianId: c.techA.id, scheduledDate: "2027-02-02" });
+    // OS antiga (antes da Fase F): agendada com hora, 23h30 de Brasília do dia 1 (02h30 UTC
+    // do dia 2). Aparece no dia 1, o dia local do início.
+    const legacy = await approvedOrder(c, { technicianId: c.techA.id });
+    await prisma.workOrder.update({
+      where: { id: legacy.id },
+      data: {
+        status: "SCHEDULED",
+        scheduledStart: new Date("2027-02-02T02:30:00.000Z"),
+        scheduledEnd: new Date("2027-02-02T03:30:00.000Z"),
+      },
     });
-    expect(touching.scheduleConflicts).toEqual([]);
+    // Cancelada e sem data não aparecem.
+    const canceled = await approvedOrder(c, { scheduledDate: "2027-02-01" });
+    await call(c.cookies.owner, "POST", `/work-orders/${canceled.id}/status`, {
+      status: "CANCELED",
+    });
+    await approvedOrder(c);
 
     const agenda = (
       await call(
         c.cookies.owner,
         "GET",
-        "/work-orders/agenda?from=2027-02-01T03:00:00.000Z&to=2027-02-02T03:00:00.000Z",
+        "/work-orders/agenda?from=2027-02-01T03:00:00.000Z&to=2027-02-02T03:00:00.000Z&utcOffsetMinutes=-180",
       )
     ).json();
-    const byId = new Map(agenda.data.map((x: { id: string }) => [x.id, x]));
-    expect(agenda.data).toHaveLength(4);
-    expect((byId.get(first.id) as { conflictIds: string[] }).conflictIds).toEqual([clash.id]);
-    expect((byId.get(otherTech.id) as { conflictIds: string[] }).conflictIds).toEqual([]);
-
-    const check = (
+    expect(agenda.data.map((x: { id: string }) => x.id).sort()).toEqual(
+      [first.id, second.id, otherTech.id, legacy.id].sort(),
+    );
+    for (const row of agenda.data) expect(row.scheduledDay).toBe("2027-02-01");
+    // Sem horário não existe mais "conflito de horário".
+    expect(agenda.data[0].conflictIds).toBeUndefined();
+    const twoDays = (
       await call(
         c.cookies.owner,
         "GET",
-        `/work-orders/conflicts?technicianId=${c.techA.id}&start=2027-02-01T13:30:00.000Z&end=2027-02-01T13:45:00.000Z&excludeId=${clash.id}`,
+        "/work-orders/agenda?from=2027-02-01T03:00:00.000Z&to=2027-02-03T03:00:00.000Z",
       )
     ).json();
-    expect(check.data.map((x: { code: string }) => x.code)).toEqual([first.code]);
+    expect(twoDays.data.map((x: { id: string }) => x.id)).toContain(nextDay.id);
+    // A rota antiga de conflitos de horário saiu.
+    const gone = await call(c.cookies.owner, "GET", `/work-orders/conflicts?technicianId=x`);
+    expect(gone.statusCode).toBe(404);
 
     // Filtro por técnico.
     const onlyB = (
@@ -767,36 +797,76 @@ describe("agenda", () => {
     expect(onlyB.data.map((x: { id: string }) => x.id)).toEqual([otherTech.id]);
   });
 
-  it("reagendar mantém a duração, registra no histórico e agenda uma OS aberta", async () => {
+  it("reagendar troca o dia, registra no histórico e agenda uma OS aberta", async () => {
     const c = await company();
     const os = await approvedOrder(c, { technicianId: c.techA.id });
     const scheduled = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, {
-      scheduledStart: "2027-02-03T12:00:00.000Z",
-      scheduledEnd: "2027-02-03T14:00:00.000Z",
+      scheduledDate: "2027-02-03",
     });
     expect(scheduled.json().status).toBe("SCHEDULED");
     const moved = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, {
-      scheduledStart: "2027-02-04T15:00:00.000Z",
+      scheduledDate: "2027-02-04",
     });
     expect(moved.statusCode).toBe(200);
-    expect(moved.json()).toMatchObject({
-      scheduledStart: at("2027-02-04T15:00:00.000Z"),
-      scheduledEnd: at("2027-02-04T17:00:00.000Z"),
+    expect(moved.json()).toMatchObject({ scheduledDate: "2027-02-04", scheduledStart: null });
+    const events = moved.json().events.filter((e: { type: string }) => e.type === "RESCHEDULED");
+    expect(events.map((e: { fromValue: string; toValue: string }) => [e.fromValue, e.toValue])).toEqual([
+      [null, "2027-02-03"],
+      ["2027-02-03", "2027-02-04"],
+    ]);
+    expect(moved.json().events.map((e: { type: string }) => e.type)).toContain("STATUS_CHANGED");
+    // Mandar o mesmo dia (formulário inteiro) não grava nada.
+    const same = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, {
+      scheduledDate: "2027-02-04",
     });
-    const types = moved.json().events.map((e: { type: string }) => e.type);
-    expect(types.filter((t: string) => t === "RESCHEDULED")).toHaveLength(2);
-    expect(types).toContain("STATUS_CHANGED");
+    expect(same.json().events).toHaveLength(moved.json().events.length);
 
     // Técnico não reagenda.
     const byTech = await call(c.cookies.techA, "PATCH", `/work-orders/${os.id}`, {
-      scheduledStart: "2027-02-05T12:00:00.000Z",
+      scheduledDate: "2027-02-05",
     });
     expect(byTech.statusCode).toBe(403);
-    // Fim antes do início é recusado.
-    const bad = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, {
-      scheduledEnd: "2027-02-04T10:00:00.000Z",
+    // Data inválida, com hora ou fora do calendário é recusada; o horário antigo não existe mais.
+    for (const bad of ["2027-02-30", "2027-02-04T10:00", "04/02/2027", "1999-12-31"]) {
+      const res = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, {
+        scheduledDate: bad,
+      });
+      expect(res.statusCode, bad).toBe(400);
+    }
+    // Tirar a data volta a OS para "Aberta".
+    const cleared = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, {
+      scheduledDate: null,
     });
-    expect(bad.statusCode).toBe(400);
+    expect(cleared.json()).toMatchObject({ status: "OPEN", scheduledDate: null });
+  });
+
+  it("OS antiga com hora: mostra o dia; mesmo dia não muda; outro dia vira data sem hora", async () => {
+    const c = await company();
+    const os = await approvedOrder(c);
+    await prisma.workOrder.update({
+      where: { id: os.id },
+      data: {
+        status: "SCHEDULED",
+        scheduledStart: new Date("2027-03-10T13:00:00.000Z"),
+        scheduledEnd: new Date("2027-03-10T15:00:00.000Z"),
+      },
+    });
+    const detail = (await call(c.cookies.owner, "GET", `/work-orders/${os.id}`)).json();
+    expect(detail).toMatchObject({ scheduledDate: null, scheduledDay: "2027-03-10" });
+    expect(detail.permissions.transitions).toContain("IN_PROGRESS");
+    const same = await call(c.cookies.owner, "PATCH", `/work-orders/${os.id}`, {
+      scheduledDate: "2027-03-10",
+    });
+    expect(same.json().scheduledStart).toBe(at("2027-03-10T13:00:00.000Z"));
+    const moved = await call(c.cookies.owner, "PATCH", `/work-orders/${os.id}`, {
+      scheduledDate: "2027-03-12",
+    });
+    expect(moved.json()).toMatchObject({
+      scheduledDate: "2027-03-12",
+      scheduledStart: null,
+      scheduledEnd: null,
+      status: "SCHEDULED",
+    });
   });
 
   it("agenda recusa período maior que 6 semanas", async () => {
@@ -868,7 +938,7 @@ describe("painel e contadores dos cadastros", () => {
     await createOrder(c); // aberta
     await approvedOrder(c, {
       technicianId: c.techA.id,
-      scheduledStart: "2026-01-10T13:00:00.000Z", // agendada no passado = atrasada
+      scheduledDate: "2026-01-10", // agendada no passado = atrasada
     });
     const running = await approvedOrder(c, { technicianId: c.techA.id });
     await call(c.cookies.owner, "POST", `/work-orders/${running.id}/status`, {
