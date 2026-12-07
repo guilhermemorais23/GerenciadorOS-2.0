@@ -7,8 +7,10 @@ import {
   AlertTriangle,
   CalendarClock,
   CheckCircle2,
+  ClipboardCheck,
   Clock3,
   List,
+  Lock,
   MapPin,
   Package,
   Pencil,
@@ -28,6 +30,7 @@ import {
   TRANSITION_LABELS,
   describeEvent,
   displayStatus,
+  eventTone,
   formatDateTime,
   formatQuantity,
   formatSchedule,
@@ -35,6 +38,9 @@ import {
   ordersApi,
   pendingPriceCount,
   priorityClass,
+  quoteBadge,
+  quoteBlockedTransitions,
+  quoteDraftHint,
   validateReopenReason,
   type WorkOrderDetail,
   type WorkOrderStatus,
@@ -77,6 +83,9 @@ export default function OrderDetailsPage() {
   const [reopenReason, setReopenReason] = useState("");
   const [reopenError, setReopenError] = useState("");
   const [reopening, setReopening] = useState(false);
+  // Aprovação do orçamento: confirmação aberta e pedido em andamento.
+  const [confirmApprove, setConfirmApprove] = useState(false);
+  const [approving, setApproving] = useState(false);
   const order = query.data && query.data.id === id ? query.data : undefined;
   // Envios do PDF ao cliente (só existem com a OS concluída).
   const deliveries = useApiQuery<DeliveryList>(
@@ -160,6 +169,27 @@ export default function OrderDetailsPage() {
     }
   }
 
+  /** Aprova o orçamento (gestão). O servidor explica o 409 (sem itens, preço a definir...). */
+  async function approveQuote() {
+    setApproving(true);
+    setActionError("");
+    try {
+      await ordersApi.approveQuote(order!.id);
+      setConfirmApprove(false);
+      query.reload();
+    } catch (err) {
+      setConfirmApprove(false);
+      setActionError(
+        err instanceof ApiError
+          ? err.message
+          : "Não foi possível aprovar o orçamento. Tente de novo.",
+      );
+      if (err instanceof ApiError && err.status === 409) query.reload();
+    } finally {
+      setApproving(false);
+    }
+  }
+
   /** Envia a reabertura com o motivo; deu certo, fecha o diálogo e recarrega a OS. */
   async function reopen(event: React.FormEvent) {
     event.preventDefault();
@@ -201,6 +231,11 @@ export default function OrderDetailsPage() {
     transitions.includes(s),
   );
   const secondary = transitions.filter((s) => s !== primary);
+  // Orçamento: selo e os botões que esperam a aprovação (aparecem desativados).
+  const isTechnician = state.status === "authenticated" && state.session.user.role === "TECHNICIAN";
+  const quote = quoteBadge(order);
+  const quoteBlocked = quoteBlockedTransitions(order, { isTechnician });
+  const quoteDraftOpen = order.quoteStatus === "DRAFT" && !finished;
   const canOpenCustomer = can("customers:write") && !order.customer.archived;
   const companyName =
     state.status === "authenticated" && state.session.kind === "organization"
@@ -252,24 +287,106 @@ export default function OrderDetailsPage() {
                 <RotateCcw size={16} /> Reabrir OS
               </button>
             )}
+            {order.permissions.canApproveQuote && (
+              <button
+                type="button"
+                className="btn-primary"
+                aria-expanded={confirmApprove}
+                aria-controls="os-approve-quote"
+                disabled={approving}
+                onClick={() => {
+                  setConfirmApprove(true);
+                  setActionError("");
+                }}
+              >
+                <ClipboardCheck size={16} /> Aprovar orçamento
+              </button>
+            )}
             {primary && actionButton(primary, true)}
           </>
         }
       />
       <div className="detail-status-row">
         <StatusBadge label={status.label} tone={status.tone} />
+        {quote && <StatusBadge label={quote.label} tone={quote.tone} />}
         <span className={priorityClass(order.priority)}>
           Prioridade {PRIORITY_LABELS[order.priority].toLowerCase()}
         </span>
         <span className="detail-muted">
           <Clock3 size={14} /> Aberta há {since(order.createdAt)}
         </span>
-        {secondary.length > 0 && (
+        {(secondary.length > 0 || quoteBlocked.length > 0) && (
           <span className="os-status-actions">
             {secondary.map((target) => actionButton(target, false))}
+            {/* Esperam a aprovação do orçamento: desativados, com a explicação abaixo. */}
+            {quoteBlocked.map((target) => (
+              <button
+                key={target}
+                type="button"
+                className="btn-secondary"
+                disabled
+                aria-describedby="os-quote-draft-hint"
+              >
+                <Lock size={14} aria-hidden /> {TRANSITION_LABELS[target]}
+              </button>
+            ))}
           </span>
         )}
       </div>
+
+      {quoteDraftOpen && (
+        <div id="os-quote-draft-hint" className="cad-notice info os-quote-hint" role="note">
+          <Lock size={15} aria-hidden /> {quoteDraftHint(isTechnician)}
+        </div>
+      )}
+
+      {/* Confirmação da aprovação do orçamento (some se a OS deixou de poder aprovar). */}
+      {confirmApprove && order.permissions.canApproveQuote && (
+        <div
+          id="os-approve-quote"
+          className="cad-notice info os-confirm"
+          role="dialog"
+          aria-labelledby="os-approve-quote-title"
+        >
+          <b id="os-approve-quote-title">Aprovar o orçamento da {order.code}?</b> Total de{" "}
+          <b className="os-money">{formatMoney(order.totalCents)}</b> em {order.items.length}{" "}
+          {order.items.length === 1 ? "item" : "itens"}. Depois de aprovado, os itens ficam fixos:
+          qualquer mudança exige o motivo (aditivo), que fica no histórico. A OS passa a poder ser
+          agendada e iniciada.
+          {order.items.length === 0 && (
+            <p className="os-confirm-warning">
+              <AlertTriangle size={15} aria-hidden /> A OS ainda não tem itens. Inclua pelo menos um
+              em “Editar” antes de aprovar.
+            </p>
+          )}
+          {pendingCount > 0 && (
+            <p className="os-confirm-warning">
+              <AlertTriangle size={15} aria-hidden /> Há {pendingCount}{" "}
+              {pendingCount === 1 ? "item" : "itens"} com preço a definir. Defina o preço antes de
+              aprovar.
+            </p>
+          )}
+          <div className="cad-confirm">
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={approving}
+              onClick={() => setConfirmApprove(false)}
+            >
+              Voltar
+            </button>
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={approving}
+              onClick={() => void approveQuote()}
+            >
+              <ClipboardCheck size={16} aria-hidden />{" "}
+              {approving ? "Aprovando…" : "Sim, aprovar orçamento"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {confirming && (
         <div className={`cad-notice ${confirming === "CANCELED" ? "danger" : "info"} os-confirm`}>
@@ -597,10 +714,16 @@ export default function OrderDetailsPage() {
             <div className="detail-timeline">
               {[...order.events].reverse().map((event) => {
                 const text = describeEvent(event);
+                // Destaque: falha em vermelho, aditivo em amarelo, aprovação/envio em verde.
+                const tone = eventTone(event.type);
                 return (
-                  <div className="timeline-item" key={event.id}>
-                    <div className="timeline-marker done">
-                      <CheckCircle2 size={12} />
+                  <div className={`timeline-item timeline-${tone}`} key={event.id}>
+                    <div className={`timeline-marker done ${tone}`}>
+                      {tone === "danger" || tone === "warn" ? (
+                        <AlertTriangle size={9} aria-hidden />
+                      ) : (
+                        <CheckCircle2 size={12} aria-hidden />
+                      )}
                     </div>
                     <div>
                       <b>{text.title}</b>

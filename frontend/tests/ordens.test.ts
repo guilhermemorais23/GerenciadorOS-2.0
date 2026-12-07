@@ -16,9 +16,14 @@ import {
   displayStatus,
   draftsTotal,
   draftTotal,
+  eventTone,
   formatHours,
-  isItemLockedForTech,
   itemEditRules,
+  itemsChanged,
+  quoteBadge,
+  quoteBlockedTransitions,
+  quoteDraftHint,
+  validateItemsChangeReason,
   formatQuantity,
   formatSchedule,
   formatWeekRange,
@@ -214,17 +219,40 @@ describe("itens e total", () => {
     expect(payload[1]).toMatchObject({ id: "p2", unitPriceCents: 890 });
   });
 
-  it("payload do técnico (preço travado): NUNCA envia unitPriceCents", () => {
-    const payload = itemsPayload(
-      [
-        item({ id: "salvo", price: "10,50" }),
-        item({ kind: "SERVICE", serviceId: "s1", price: "99,00" }),
-        item({ pricePending: true, price: "" }),
-      ],
-      { priceLocked: true },
-    );
-    for (const line of payload) expect(line).not.toHaveProperty("unitPriceCents");
-    expect(payload[1]).toMatchObject({ serviceId: "s1", quantity: 2 });
+  it("compara os itens da tela com os gravados (iguais não pedem motivo)", () => {
+    const saved = [
+      {
+        id: "i1",
+        kind: "SERVICE" as const,
+        description: "Preventiva",
+        quantity: 1.5,
+        unitPriceCents: 1050,
+        pricePending: false,
+      },
+      {
+        id: "i2",
+        kind: "MATERIAL" as const,
+        description: "Cabo",
+        quantity: 2,
+        unitPriceCents: 0,
+        pricePending: true,
+      },
+    ];
+    const same = [
+      item({ id: "i1", kind: "SERVICE", description: " Preventiva ", quantity: "1.5" }),
+      item({ id: "i2", description: "Cabo", quantity: "2", price: "", pricePending: true }),
+    ];
+    expect(itemsChanged(same, saved)).toBe(false);
+    // Quantidade, preço, descrição, ordem, item novo ou removido: mudou.
+    expect(itemsChanged([{ ...same[0]!, quantity: "2" }, same[1]!], saved)).toBe(true);
+    expect(itemsChanged([{ ...same[0]!, price: "10,51" }, same[1]!], saved)).toBe(true);
+    expect(itemsChanged([{ ...same[0]!, description: "Outra" }, same[1]!], saved)).toBe(true);
+    expect(itemsChanged([same[1]!, same[0]!], saved)).toBe(true);
+    expect(itemsChanged([same[0]!], saved)).toBe(true);
+    expect(itemsChanged([...same, item()], saved)).toBe(true);
+    // Preço a definir preenchido pela gestão: mudou.
+    expect(itemsChanged([same[0]!, { ...same[1]!, price: "3,00" }], saved)).toBe(true);
+    expect(itemsChanged([], [])).toBe(false);
   });
 });
 
@@ -289,14 +317,22 @@ describe("validação do formulário de OS", () => {
     expect(validateOrderForm({ ...base, items: [material({ pricePending: true })] })).toEqual({});
   });
 
-  it("técnico (preço travado): valor não é validado, quantidade sim", () => {
-    expect(validateOrderForm({ ...base, items: [material()] }, { priceLocked: true })).toEqual({});
+  it("técnico (itens travados): os itens nem são validados (não vão na requisição)", () => {
     expect(
       validateOrderForm(
-        { ...base, items: [material({ quantity: "1,2345" })] },
-        { priceLocked: true },
+        { ...base, items: [material({ quantity: "1,2345", description: "" })] },
+        { itemsLocked: true },
       ),
-    ).toHaveProperty("items.0.quantity");
+    ).toEqual({});
+  });
+
+  it("orçamento em rascunho: não deixa marcar data", () => {
+    expect(
+      validateOrderForm({ ...base, start: "2026-12-06T14:00" }, { scheduleBlocked: true })
+        .scheduledStart,
+    ).toMatch(/Aprove o orçamento/);
+    expect(validateOrderForm(base, { scheduleBlocked: true })).toEqual({});
+    expect(validateOrderForm({ ...base, start: "2026-12-06T14:00" })).toEqual({});
   });
 });
 
@@ -408,46 +444,128 @@ describe("histórico", () => {
       "Nova versão",
     );
   });
-});
 
-describe("itens travados para o técnico", () => {
-  it("item salvo com preço definido fica travado; material a definir não", () => {
-    expect(isItemLockedForTech({ id: "i1", pricePending: false })).toBe(true);
-    expect(isItemLockedForTech({ id: "i1", pricePending: true })).toBe(false);
-    expect(isItemLockedForTech({ id: undefined, pricePending: false })).toBe(false);
-  });
-
-  it("gestão pode tudo", () => {
-    expect(itemEditRules({ id: "i1", kind: "SERVICE", pricePending: false })).toEqual({
-      canRemove: true,
-      descriptionLocked: false,
+  it("descreve a falha de envio e os eventos do orçamento", () => {
+    expect(
+      describeEvent({
+        type: "REPORT_SEND_FAILED",
+        fromValue: "EMAIL",
+        toValue: "mariana@exemplo.com",
+        note: "Resend respondeu 500",
+      }),
+    ).toEqual({
+      title: "Falha no envio do relatório",
+      detail: "Por e-mail para mariana@exemplo.com · Motivo: Resend respondeu 500",
     });
     expect(
-      itemEditRules(
-        { id: undefined, kind: "SERVICE", pricePending: false },
-        { priceLocked: false },
-      ),
-    ).toEqual({ canRemove: true, descriptionLocked: false });
+      describeEvent({ type: "QUOTE_APPROVED", fromValue: null, toValue: "R$ 250,00" }),
+    ).toEqual({ title: "Orçamento aprovado", detail: "Total aprovado: R$ 250,00" });
+    expect(
+      describeEvent({
+        type: "QUOTE_AMENDED",
+        fromValue: "R$ 250,00",
+        toValue: "R$ 310,00",
+        note: " Cliente pediu mais uma peça ",
+      }),
+    ).toEqual({
+      title: "Orçamento alterado (aditivo)",
+      detail: "R$ 250,00 → R$ 310,00 · Motivo: Cliente pediu mais uma peça",
+    });
+    expect(describeEvent({ type: "QUOTE_AMENDED", fromValue: null, toValue: null }).detail).toBe(
+      "Itens alterados",
+    );
   });
 
-  it("técnico: travado não sai nem muda nome; serviço novo usa o nome do cadastro", () => {
-    const tech = { priceLocked: true };
-    expect(itemEditRules({ id: "i1", kind: "SERVICE", pricePending: false }, tech)).toEqual({
+  it("destaca falhas, aditivos e aprovações na linha do tempo", () => {
+    expect(eventTone("REPORT_SEND_FAILED")).toBe("danger");
+    expect(eventTone("REPORT_FAILED")).toBe("danger");
+    expect(eventTone("QUOTE_AMENDED")).toBe("warn");
+    expect(eventTone("QUOTE_APPROVED")).toBe("ok");
+    expect(eventTone("REPORT_SENT")).toBe("ok");
+    expect(eventTone("UPDATED")).toBe("done");
+  });
+});
+
+describe("itens: só a gestão mexe", () => {
+  it("gestão pode tudo", () => {
+    const all = { canAdd: true, canRemove: true, canEdit: true };
+    expect(itemEditRules()).toEqual(all);
+    expect(itemEditRules({ itemsLocked: false })).toEqual(all);
+  });
+
+  it("técnico: só leitura em qualquer OS (sem adicionar, remover ou editar)", () => {
+    expect(itemEditRules({ itemsLocked: true })).toEqual({
+      canAdd: false,
       canRemove: false,
-      descriptionLocked: true,
+      canEdit: false,
     });
-    expect(itemEditRules({ id: "i2", kind: "MATERIAL", pricePending: true }, tech)).toEqual({
-      canRemove: true,
-      descriptionLocked: false,
-    });
-    expect(itemEditRules({ id: undefined, kind: "SERVICE", pricePending: false }, tech)).toEqual({
-      canRemove: true,
-      descriptionLocked: true,
-    });
-    expect(itemEditRules({ id: undefined, kind: "MATERIAL", pricePending: true }, tech)).toEqual({
-      canRemove: true,
-      descriptionLocked: false,
-    });
+  });
+});
+
+describe("orçamento antes da execução", () => {
+  const order = (over: Partial<Parameters<typeof quoteBlockedTransitions>[0]> = {}) => ({
+    status: "OPEN" as const,
+    quoteStatus: "DRAFT" as const,
+    scheduledStart: null,
+    permissions: { canEdit: true, transitions: ["CANCELED" as const] },
+    ...over,
+  });
+
+  it("mostra o selo do orçamento", () => {
+    expect(
+      quoteBadge({ quoteStatus: "DRAFT", quoteApprovedAt: null, quoteApprovedBy: null }),
+    ).toEqual({ label: "Orçamento (rascunho)", tone: "amber" });
+    const at = new Date(2026, 11, 7, 10, 30).toISOString();
+    expect(
+      quoteBadge({ quoteStatus: "APPROVED", quoteApprovedAt: at, quoteApprovedBy: "Ana" }),
+    ).toEqual({ label: "Orçamento aprovado em 07/12 por Ana", tone: "green" });
+    expect(
+      quoteBadge({ quoteStatus: "APPROVED", quoteApprovedAt: null, quoteApprovedBy: null })?.label,
+    ).toBe("Orçamento aprovado");
+    expect(
+      quoteBadge({ quoteStatus: "NONE", quoteApprovedAt: null, quoteApprovedBy: null }),
+    ).toBeNull();
+  });
+
+  it("rascunho: iniciar aparece travado (gestão e técnico)", () => {
+    expect(quoteBlockedTransitions(order(), { isTechnician: false })).toEqual(["IN_PROGRESS"]);
+    expect(quoteBlockedTransitions(order(), { isTechnician: true })).toEqual(["IN_PROGRESS"]);
+    // Em andamento (reaberta) em rascunho: pausar e concluir também esperam.
+    expect(
+      quoteBlockedTransitions(order({ status: "IN_PROGRESS" }), { isTechnician: false }),
+    ).toEqual(["WAITING", "COMPLETED"]);
+  });
+
+  it("nada travado fora do rascunho, sem poder editar ou se o servidor já liberou", () => {
+    expect(
+      quoteBlockedTransitions(order({ quoteStatus: "APPROVED" }), { isTechnician: false }),
+    ).toEqual([]);
+    expect(
+      quoteBlockedTransitions(order({ quoteStatus: "NONE" }), { isTechnician: false }),
+    ).toEqual([]);
+    expect(
+      quoteBlockedTransitions(order({ permissions: { canEdit: false, transitions: [] } }), {
+        isTechnician: false,
+      }),
+    ).toEqual([]);
+    expect(
+      quoteBlockedTransitions(
+        order({ permissions: { canEdit: true, transitions: ["IN_PROGRESS", "CANCELED"] } }),
+        { isTechnician: false },
+      ),
+    ).toEqual([]);
+  });
+
+  it("explica o rascunho para a gestão e para o técnico", () => {
+    expect(quoteDraftHint(false)).toMatch(/aprove o orçamento/);
+    expect(quoteDraftHint(true)).toMatch(/Espere a gestão aprovar/);
+  });
+
+  it("motivo do aditivo: obrigatório, de 3 a 500 letras", () => {
+    expect(validateItemsChangeReason("")).toMatch(/Informe o motivo/);
+    expect(validateItemsChangeReason("  ab ")).toMatch(/3 letras/);
+    expect(validateItemsChangeReason("x".repeat(501))).toMatch(/500/);
+    expect(validateItemsChangeReason(" Cliente pediu mais uma peça ")).toBeNull();
   });
 });
 

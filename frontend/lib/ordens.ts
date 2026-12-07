@@ -21,6 +21,11 @@ export type WorkOrderStatus =
   | "CANCELED";
 export type WorkOrderPriority = "LOW" | "MEDIUM" | "HIGH" | "URGENT";
 export type ItemKind = "SERVICE" | "MATERIAL";
+/**
+ * Orçamento antes da execução: DRAFT = rascunho (não agenda, não inicia, não conclui);
+ * APPROVED = aprovado pela gestão (itens mudam só com motivo); NONE = OS antiga.
+ */
+export type QuoteStatus = "NONE" | "DRAFT" | "APPROVED";
 
 /** Cadastro ligado à OS. `archived` = arquivado depois (a OS antiga continua com o nome). */
 export type LinkedRef = { id: string; name: string; archived: boolean };
@@ -39,6 +44,7 @@ export type WorkOrderSummaryRow = {
   completedAt: string | null;
   canceledAt: string | null;
   totalCents: number;
+  quoteStatus: QuoteStatus;
   createdAt: string;
   updatedAt: string;
   /** Em aberto com o horário de término já passado (calculado no servidor). */
@@ -57,8 +63,9 @@ export type WorkOrderItem = {
   unitPriceCents: number;
   totalCents: number;
   /**
-   * Material lançado pelo técnico com preço "a definir pela gestão" (unitPriceCents 0).
-   * Enquanto houver item assim, a OS não pode ser concluída (409 PRICE_PENDING).
+   * Material lançado pelo técnico (OS antigas, antes do orçamento) com preço "a definir pela
+   * gestão" (unitPriceCents 0). Enquanto houver item assim, a OS não pode ser concluída nem
+   * ter o orçamento aprovado (409 PRICE_PENDING).
    */
   pricePending: boolean;
 };
@@ -73,7 +80,10 @@ export type WorkOrderEventType =
   | "REPORT_GENERATED"
   | "REPORT_FAILED"
   | "REPORT_SENT"
-  | "SIGNED";
+  | "REPORT_SEND_FAILED"
+  | "SIGNED"
+  | "QUOTE_APPROVED"
+  | "QUOTE_AMENDED";
 
 export type WorkOrderEvent = {
   id: string;
@@ -97,6 +107,9 @@ export type ScheduleConflict = {
 
 export type WorkOrderDetail = Omit<WorkOrderSummaryRow, "customer" | "technician"> & {
   description: string | null;
+  /** Data e nome de quem aprovou o orçamento (null em rascunho e nas OS antigas). */
+  quoteApprovedAt: string | null;
+  quoteApprovedBy: string | null;
   /** Relatório de conclusão (vai no PDF): o técnico preenche serviço realizado e observações. */
   workPerformed: string | null;
   technicianNotes: string | null;
@@ -125,11 +138,17 @@ export type WorkOrderDetail = Omit<WorkOrderSummaryRow, "customer" | "technician
     canAssign: boolean;
     /** Pode definir/alterar preço dos itens (só gestão e OS não finalizada). */
     canEditPrices: boolean;
+    /** Pode mexer nos itens (só a gestão, OS não finalizada). O técnico só vê. */
+    canEditItems: boolean;
+    /** Pode aprovar o orçamento (gestão, OS em aberto e orçamento em rascunho). */
+    canApproveQuote: boolean;
+    /** Orçamento aprovado: mudar os itens pede motivo (itemsChangeReason, "aditivo"). */
+    itemsChangeNeedsReason: boolean;
     /** Pode reabrir a OS concluída (só gestão). */
     canReopen: boolean;
     /** Pode tirar/apagar fotos e coletar assinaturas (quem edita, OS não finalizada). */
     canCollect: boolean;
-    /** Pode enviar o PDF ao cliente (OS concluída com PDF pronto; financeiro não). */
+    /** Pode enviar o PDF ao cliente (só a gestão, OS concluída com PDF pronto). */
     canSendReport: boolean;
     /** Pode pedir "Gerar de novo" (OS concluída e a última versão não está pronta). */
     canRegenerateReport: boolean;
@@ -326,11 +345,14 @@ export type OrderPayload = CompletionPayload & {
     quantity: number;
     /**
      * Ausente = o servidor decide: item salvo mantém o preço gravado (ou continua "a
-     * definir"), serviço novo usa o preço do cadastro e material novo do técnico fica
-     * "a definir pela gestão". O técnico NUNCA envia este campo (403 PRICE_LOCKED).
+     * definir", nas OS antigas) e serviço novo usa o preço do cadastro.
      */
     unitPriceCents?: number;
   }[];
+  /** Só na criação: a gestão já cria com o orçamento aprovado pelo cliente. */
+  approveQuote?: boolean;
+  /** Motivo da mudança nos itens de um orçamento já aprovado (aditivo, 3 a 500 letras). */
+  itemsChangeReason?: string;
 };
 
 export const ordersApi = {
@@ -352,7 +374,102 @@ export const ordersApi = {
     }),
   conflicts: (input: Parameters<typeof conflictsPath>[0]) =>
     apiFetch<{ data: ScheduleConflict[] }>(conflictsPath(input)),
+  /** Aprova o orçamento (só a gestão; 409 com mensagem pronta se não der). */
+  approveQuote: (id: string) =>
+    apiFetch<WorkOrderDetail>(`${orderPath(id)}/quote/approve`, { method: "POST" }),
 };
+
+/* ----------------------------------------------------------------------------------------
+ * Orçamento antes da execução (espelho de backend/.../work-order-rules.ts)
+ * -------------------------------------------------------------------------------------- */
+
+/** Próximos status possíveis pelo caminho normal (igual ao servidor). */
+export const STATUS_TRANSITIONS: Record<WorkOrderStatus, readonly WorkOrderStatus[]> = {
+  OPEN: ["SCHEDULED", "IN_PROGRESS", "CANCELED"],
+  SCHEDULED: ["OPEN", "IN_PROGRESS", "WAITING", "CANCELED"],
+  IN_PROGRESS: ["WAITING", "COMPLETED", "CANCELED"],
+  WAITING: ["SCHEDULED", "IN_PROGRESS", "CANCELED"],
+  COMPLETED: [],
+  CANCELED: [],
+};
+
+/** O técnico só inicia, pausa e conclui (cancelar e agendar são da gestão). */
+const TECHNICIAN_TARGETS: readonly WorkOrderStatus[] = ["IN_PROGRESS", "WAITING", "COMPLETED"];
+
+/** Status que esperam o orçamento aprovado (agendar, iniciar, pausar e concluir). */
+export const QUOTE_GATED_TARGETS: readonly WorkOrderStatus[] = [
+  "SCHEDULED",
+  "IN_PROGRESS",
+  "WAITING",
+  "COMPLETED",
+];
+
+/**
+ * Botões de status que existiriam se o orçamento estivesse aprovado. Com o orçamento em
+ * rascunho o servidor tira esses status de `permissions.transitions`; a tela mostra os
+ * botões desativados, com a explicação. Fora do rascunho (ou sem poder editar): nenhum.
+ */
+export function quoteBlockedTransitions(
+  order: {
+    status: WorkOrderStatus;
+    quoteStatus: QuoteStatus;
+    scheduledStart: string | null;
+    permissions: { canEdit: boolean; transitions: readonly WorkOrderStatus[] };
+  },
+  options: { isTechnician: boolean },
+): WorkOrderStatus[] {
+  if (order.quoteStatus !== "DRAFT" || !order.permissions.canEdit) return [];
+  return (STATUS_TRANSITIONS[order.status] ?? []).filter(
+    (target) =>
+      QUOTE_GATED_TARGETS.includes(target) &&
+      !order.permissions.transitions.includes(target) &&
+      (!options.isTechnician || TECHNICIAN_TARGETS.includes(target)) &&
+      // "Agendada" exige data marcada (que só existe com o orçamento aprovado).
+      (target !== "SCHEDULED" || order.scheduledStart !== null),
+  );
+}
+
+/** Explicação dos botões travados pelo orçamento em rascunho. */
+export function quoteDraftHint(isTechnician: boolean): string {
+  return isTechnician
+    ? "O orçamento desta OS ainda está em rascunho. Espere a gestão aprovar para iniciar o atendimento."
+    : "Orçamento em rascunho: aprove o orçamento para agendar, iniciar ou concluir a OS. Antes disso, dá para editar, atribuir o técnico ou cancelar.";
+}
+
+/**
+ * Selo do orçamento na OS: "Orçamento (rascunho)", "Orçamento aprovado em 07/12 por Ana"
+ * ou nada (OS antiga, sem orçamento).
+ */
+export function quoteBadge(order: {
+  quoteStatus: QuoteStatus;
+  quoteApprovedAt: string | null;
+  quoteApprovedBy: string | null;
+}): { label: string; tone: "amber" | "green" } | null {
+  if (order.quoteStatus === "DRAFT") return { label: "Orçamento (rascunho)", tone: "amber" };
+  if (order.quoteStatus !== "APPROVED") return null;
+  const date = order.quoteApprovedAt ? new Date(order.quoteApprovedAt) : null;
+  const when =
+    date && !Number.isNaN(date.getTime())
+      ? ` em ${pad(date.getDate())}/${pad(date.getMonth() + 1)}`
+      : "";
+  const who = order.quoteApprovedBy?.trim() ? ` por ${order.quoteApprovedBy.trim()}` : "";
+  return { label: `Orçamento aprovado${when}${who}`, tone: "green" };
+}
+
+/** Limites do motivo do aditivo (iguais aos do servidor). */
+export const ITEMS_CHANGE_REASON_MIN = 3;
+export const ITEMS_CHANGE_REASON_MAX = 500;
+
+/** Motivo da alteração dos itens (aditivo): devolve o erro, ou null quando está ok. */
+export function validateItemsChangeReason(reason: string): string | null {
+  const text = reason.trim();
+  if (!text) return "Informe o motivo da alteração (aditivo).";
+  if (text.length < ITEMS_CHANGE_REASON_MIN) return "Explique o motivo em pelo menos 3 letras.";
+  if (text.length > ITEMS_CHANGE_REASON_MAX) {
+    return `Use no máximo ${ITEMS_CHANGE_REASON_MAX} caracteres.`;
+  }
+  return null;
+}
 
 /* ----------------------------------------------------------------------------------------
  * Datas (sempre no horário local do navegador; a API recebe ISO em UTC)
@@ -526,8 +643,8 @@ export type ItemDraft = {
   quantity: string;
   price: string;
   /**
-   * Preço "a definir pela gestão": item salvo assim no servidor ou material novo lançado
-   * por quem não pode mexer em preço. Com o campo de valor vazio, o preço não é enviado.
+   * Preço "a definir pela gestão": item salvo assim no servidor (OS antigas; o técnico não
+   * lança mais itens). Com o campo de valor vazio, o preço não é enviado.
    */
   pricePending?: boolean;
 };
@@ -600,10 +717,12 @@ export function draftsTotal(
 }
 
 /**
- * Regras de preço do formulário. `priceLocked` = quem edita NÃO pode mexer em preço
- * (técnico): o valor não é validado nem enviado e o servidor decide o preço.
+ * Regras do formulário de OS:
+ * - `itemsLocked` = quem edita NÃO mexe nos itens (técnico, em qualquer OS): a lista
+ *   aparece só para leitura, não é validada e NÃO vai na requisição (o servidor daria 403);
+ * - `scheduleBlocked` = orçamento em rascunho: não dá para marcar data (409 no servidor).
  */
-export type ItemRules = { priceLocked?: boolean };
+export type ItemRules = { itemsLocked?: boolean; scheduleBlocked?: boolean };
 
 export type OrderFormValues = {
   customerId: string;
@@ -637,14 +756,19 @@ export function validateOrderForm(values: OrderFormValues, rules: ItemRules = {}
   if (start && end && end.getTime() <= start.getTime()) {
     errors.scheduledEnd = "O fim precisa ser depois do início.";
   }
+  if (rules.scheduleBlocked && values.start) {
+    errors.scheduledStart = "Aprove o orçamento antes de agendar a OS.";
+  }
+  // Itens travados (técnico): não vão na requisição, então não há o que validar.
+  if (rules.itemsLocked) return errors;
   if (values.items.length > 50) errors.items = "No máximo 50 itens por OS.";
   values.items.forEach((item, i) => {
     if (!item.description.trim()) errors[`items.${i}.description`] = "Informe a descrição.";
     if (parseQuantity(item.quantity) === null) {
       errors[`items.${i}.quantity`] = "Maior que 0 e até 10.000, com até 3 casas (ex.: 1,5).";
     }
-    // Sem permissão de preço, ou preço "a definir" deixado em branco: o valor não vai à API.
-    if (rules.priceLocked || isDraftPricePending(item)) return;
+    // Preço "a definir" (OS antiga) deixado em branco: o valor não vai à API.
+    if (isDraftPricePending(item)) return;
     const price = parseMoneyToCents(item.price);
     if (price === null) errors[`items.${i}.unitPriceCents`] = "Valor inválido.";
     else if (price > 100_000_000) errors[`items.${i}.unitPriceCents`] = "Valor muito alto.";
@@ -653,50 +777,62 @@ export function validateOrderForm(values: OrderFormValues, rules: ItemRules = {}
 }
 
 /**
- * Itens do formulário -> corpo da API (só chamar depois de validar).
- * O valor unitário só vai quando quem edita pode mexer em preço E o campo foi preenchido;
- * item "a definir" deixado em branco segue sem preço (continua pendente no servidor).
+ * Itens do formulário -> corpo da API (só chamar depois de validar; só a gestão manda).
+ * Item "a definir" (OS antiga) deixado em branco segue sem preço (continua pendente).
  */
-export function itemsPayload(
-  items: ItemDraft[],
-  rules: ItemRules = {},
-): NonNullable<OrderPayload["items"]> {
-  return items.map((item) => {
-    const sendPrice = !rules.priceLocked && !isDraftPricePending(item);
-    return {
-      ...(item.id ? { id: item.id } : {}),
-      kind: item.kind,
-      ...(item.id ? {} : { serviceId: item.serviceId }),
-      description: item.description.trim(),
-      quantity: parseQuantity(item.quantity) ?? 1,
-      ...(sendPrice ? { unitPriceCents: parseMoneyToCents(item.price) ?? 0 } : {}),
-    };
+export function itemsPayload(items: ItemDraft[]): NonNullable<OrderPayload["items"]> {
+  return items.map((item) => ({
+    ...(item.id ? { id: item.id } : {}),
+    kind: item.kind,
+    ...(item.id ? {} : { serviceId: item.serviceId }),
+    description: item.description.trim(),
+    quantity: parseQuantity(item.quantity) ?? 1,
+    ...(isDraftPricePending(item) ? {} : { unitPriceCents: parseMoneyToCents(item.price) ?? 0 }),
+  }));
+}
+
+/**
+ * O que quem edita pode fazer com os itens. Regra nova (orçamento antes da execução): os
+ * itens são da gestão em QUALQUER OS. O técnico só vê — não adiciona, não remove e não
+ * muda descrição, quantidade nem preço (o servidor responde 403 ITEM_LOCKED/QUOTE_LOCKED).
+ */
+export function itemEditRules(rules: ItemRules = {}): {
+  canAdd: boolean;
+  canRemove: boolean;
+  canEdit: boolean;
+} {
+  const editable = !rules.itemsLocked;
+  return { canAdd: editable, canRemove: editable, canEdit: editable };
+}
+
+/**
+ * Os itens da tela são diferentes dos gravados? (mesma ordem, tipo, descrição, quantidade e
+ * preço — igual à comparação do servidor). Itens iguais não pedem motivo do aditivo e nem
+ * precisam ir na requisição.
+ */
+export function itemsChanged(
+  drafts: readonly Pick<
+    ItemDraft,
+    "id" | "kind" | "description" | "quantity" | "price" | "pricePending"
+  >[],
+  saved: readonly Pick<
+    WorkOrderItem,
+    "id" | "kind" | "description" | "quantity" | "unitPriceCents" | "pricePending"
+  >[],
+): boolean {
+  if (drafts.length !== saved.length) return true;
+  return drafts.some((draft, i) => {
+    const item = saved[i]!;
+    if (!draft.id || draft.id !== item.id || draft.kind !== item.kind) return true;
+    if (draft.description.trim() !== item.description) return true;
+    const quantity = parseQuantity(draft.quantity);
+    if (quantity === null || quantityToMilli(quantity) !== quantityToMilli(item.quantity)) {
+      return true;
+    }
+    // Preço "a definir" em branco = continua pendente; senão o valor tem que bater.
+    if (isDraftPricePending(draft)) return !item.pricePending;
+    return item.pricePending || parseMoneyToCents(draft.price) !== item.unitPriceCents;
   });
-}
-
-/**
- * Item já salvo e com preço definido: para quem NÃO pode mexer em preço (técnico), ele fica
- * travado — não pode ser removido nem ter a descrição trocada (o servidor responde 403
- * ITEM_LOCKED). Material "a definir" continua livre para o técnico.
- */
-export function isItemLockedForTech(item: Pick<ItemDraft, "id" | "pricePending">): boolean {
-  return Boolean(item.id) && !item.pricePending;
-}
-
-/**
- * O que quem edita pode fazer na linha do item:
- * - gestão (pode mexer em preço): tudo;
- * - técnico: item travado (ver isItemLockedForTech) não sai nem muda a descrição; serviço
- *   novo fica com a descrição igual ao nome do cadastro (o servidor usa o nome do cadastro).
- */
-export function itemEditRules(
-  item: Pick<ItemDraft, "id" | "kind" | "pricePending">,
-  rules: ItemRules = {},
-): { canRemove: boolean; descriptionLocked: boolean } {
-  if (!rules.priceLocked) return { canRemove: true, descriptionLocked: false };
-  const locked = isItemLockedForTech(item);
-  const newService = !item.id && item.kind === "SERVICE";
-  return { canRemove: !locked, descriptionLocked: locked || newService };
 }
 
 /** Quantos itens da OS estão com preço "a definir pela gestão". */
@@ -788,15 +924,51 @@ export function describeEvent(
         detail: `Por ${channel} para ${event.toValue ?? "—"}${copy}`,
       };
     }
+    case "REPORT_SEND_FAILED": {
+      // fromValue = canal; toValue = destino; note = motivo curto (sem dado pessoal).
+      const channel = !event.fromValue || event.fromValue === "EMAIL" ? "e-mail" : event.fromValue;
+      const reason = event.note?.trim() ? ` · Motivo: ${event.note.trim()}` : "";
+      return {
+        title: "Falha no envio do relatório",
+        detail: `Por ${channel} para ${event.toValue ?? "—"}${reason}`,
+      };
+    }
     case "SIGNED":
       // toValue = "Cliente" ou "Técnico"; note = nome de quem assinou.
       return {
         title: `Assinatura do ${(event.toValue ?? "cliente").toLowerCase()}`,
         detail: event.note?.trim() ? `Assinado por ${event.note.trim()}` : "Assinatura coletada",
       };
+    case "QUOTE_APPROVED":
+      // toValue = total aprovado já formatado ("R$ 250,00").
+      return {
+        title: "Orçamento aprovado",
+        detail: event.toValue ? `Total aprovado: ${event.toValue}` : "Itens e valores aprovados",
+      };
+    case "QUOTE_AMENDED": {
+      // Aditivo: fromValue/toValue = total antes/depois; note = motivo informado pela gestão.
+      const totals =
+        event.fromValue && event.toValue ? `${event.fromValue} → ${event.toValue}` : "";
+      const reason = event.note?.trim() ? `Motivo: ${event.note.trim()}` : "";
+      return {
+        title: "Orçamento alterado (aditivo)",
+        detail: [totals, reason].filter(Boolean).join(" · ") || "Itens alterados",
+      };
+    }
     default:
       return { title: "Dados atualizados", detail: "Resumo, itens ou outros campos" };
   }
+}
+
+/**
+ * Destaque do evento na linha do tempo: falha (vermelho), aditivo (amarelo), orçamento
+ * aprovado e envio feito (verde) e o resto no tom normal.
+ */
+export function eventTone(type: WorkOrderEventType): "danger" | "warn" | "ok" | "done" {
+  if (type === "REPORT_FAILED" || type === "REPORT_SEND_FAILED") return "danger";
+  if (type === "QUOTE_AMENDED") return "warn";
+  if (type === "QUOTE_APPROVED" || type === "REPORT_SENT") return "ok";
+  return "done";
 }
 
 /* ----------------------------------------------------------------------------------------
