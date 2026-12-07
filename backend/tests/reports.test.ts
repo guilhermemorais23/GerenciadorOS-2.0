@@ -44,13 +44,22 @@ afterAll(async () => {
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 const call = (cookie: string, method: Method, url: string, payload?: unknown) =>
   app.inject({ method, url: `/api/v1${url}`, headers: { cookie }, payload: payload as object });
-const upload = (cookie: string, method: Method, url: string, body: Buffer, type = "image/jpeg") =>
+const upload = (
+  cookie: string,
+  method: Method,
+  url: string,
+  body: Buffer,
+  type = "image/jpeg",
+  extra: Record<string, string> = {},
+) =>
   app.inject({
     method,
     url: `/api/v1${url}`,
-    headers: { cookie, "content-type": type },
+    headers: { cookie, "content-type": type, ...extra },
     payload: body,
   });
+/** Legenda vai no cabeçalho x-photo-caption, codificada (não na URL). */
+const caption = (text: string) => ({ "x-photo-caption": encodeURIComponent(text) });
 
 /** JPEG de verdade (com EXIF, para conferir que os metadados somem). */
 async function jpeg(width = 1200, height = 900) {
@@ -192,8 +201,10 @@ describe("fotos de antes e depois", () => {
     const res = await upload(
       c.cookies.tech,
       "POST",
-      `/work-orders/${os.id}/photos?phase=BEFORE&caption=Evaporadora%20suja`,
+      `/work-orders/${os.id}/photos?phase=BEFORE`,
       await jpeg(3000, 2000),
+      "image/jpeg",
+      caption("Evaporadora suja"),
     );
     expect(res.statusCode).toBe(201);
     const photo = res.json();
@@ -404,14 +415,18 @@ describe("geração do PDF na conclusão", () => {
     await upload(
       c.cookies.tech,
       "POST",
-      `/work-orders/${os.id}/photos?phase=BEFORE&caption=Antes`,
+      `/work-orders/${os.id}/photos?phase=BEFORE`,
       await jpeg(),
+      "image/jpeg",
+      caption("Antes"),
     );
     await upload(
       c.cookies.tech,
       "POST",
-      `/work-orders/${os.id}/photos?phase=AFTER&caption=Depois`,
+      `/work-orders/${os.id}/photos?phase=AFTER`,
       await jpeg(),
+      "image/jpeg",
+      caption("Depois"),
     );
     await call(c.cookies.tech, "PUT", `/work-orders/${os.id}/signatures/CUSTOMER`, {
       signerName: "Mariana Souza Lima",
@@ -613,6 +628,10 @@ describe("verificação pública (QR)", () => {
 describe("envio por e-mail", () => {
   it("anexa o PDF, manda cópia para quem enviou, registra no histórico e avisa a equipe", async () => {
     const c = await company();
+    await prisma.organization.update({
+      where: { id: c.org.id },
+      data: { email: "contato@climatiza.exemplo" },
+    });
     const os = await createOrder(c);
     await start(c, os.id);
     await complete(c, os.id);
@@ -634,6 +653,9 @@ describe("envio por e-mail", () => {
     expect(mail.cc).toEqual([c.owner.email]);
     expect(mail.subject).toContain("OS-00001");
     expect(mail.html).toContain("&lt;b&gt;Segue&lt;/b&gt;"); // mensagem escapada
+    // Texto livre vem marcado como da empresa; resposta do cliente vai para a empresa.
+    expect(mail.text).toContain("Mensagem de Climatiza Bem Serviços Ltda:");
+    expect(mail.replyTo).toBe("contato@climatiza.exemplo");
     expect(mail.attachments?.[0]?.filename).toBe("Relatorio-OS-00001.pdf");
     const [report] = await reportsOf(c, os.id);
     expect(createHash("sha256").update(mail.attachments![0]!.content).digest("hex")).toBe(
@@ -671,6 +693,30 @@ describe("envio por e-mail", () => {
       to: "não-é-email",
     });
     expect(bad.statusCode).toBe(400);
+  });
+
+  it("se a geração mais nova falhou, não envia a versão antiga (pede para gerar de novo)", async () => {
+    const c = await company();
+    const os = await createOrder(c);
+    await start(c, os.id);
+    await complete(c, os.id);
+    const reopen = await call(c.cookies.owner, "POST", `/work-orders/${os.id}/reopen`, {
+      reason: "Faltou um item",
+    });
+    expect(reopen.statusCode).toBe(200);
+    storage.failReports = true;
+    try {
+      await complete(c, os.id);
+    } finally {
+      storage.failReports = false;
+    }
+    const versions = await reportsOf(c, os.id);
+    expect(versions.map((r) => r.status)).toEqual(expect.arrayContaining(["READY", "FAILED"]));
+    const res = await call(c.cookies.owner, "POST", `/work-orders/${os.id}/reports/send`, {
+      to: "cliente@exemplo.com",
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe("REPORT_NOT_READY");
   });
 
   it("OS não concluída não envia", async () => {
@@ -753,5 +799,25 @@ describe("Configurações › Relatório PDF", () => {
     }
     const removed = await call(c.cookies.owner, "DELETE", "/settings/report/logo");
     expect(removed.json().hasLogo).toBe(false);
+  });
+});
+
+describe("limites do corpo nos uploads", () => {
+  it("sem login: 401 antes de ler o corpo; rota que não é upload não aceita 2 MB de imagem", async () => {
+    const c = await company();
+    const os = await createOrder(c);
+    const big = Buffer.alloc(2 * 1024 * 1024, 0xff);
+    const anon = await app.inject({
+      method: "POST",
+      url: `/api/v1/work-orders/${os.id}/photos?phase=BEFORE`,
+      headers: { "content-type": "image/jpeg" },
+      payload: big,
+    });
+    expect(anon.statusCode).toBe(401);
+    // Rotas comuns destes módulos ficam no limite geral (1 MB), mesmo com corpo "imagem".
+    const notUpload = await upload(c.cookies.owner, "PATCH", "/settings/report", big);
+    expect(notUpload.statusCode).toBe(413);
+    const regenBig = await upload(c.cookies.owner, "POST", `/work-orders/${os.id}/reports`, big);
+    expect(regenBig.statusCode).toBe(413);
   });
 });

@@ -8,7 +8,9 @@ import type { FastifyInstance } from "fastify";
 export async function registerCors(app: FastifyInstance, origins: string[]) {
   await app.register(cors, {
     origin: origins,
-    methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    // O front lê o nome do arquivo do PDF baixado.
+    exposedHeaders: ["Content-Disposition"],
     credentials: true,
     maxAge: 600,
   });

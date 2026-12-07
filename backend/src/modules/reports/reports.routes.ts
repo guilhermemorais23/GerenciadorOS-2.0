@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { PrismaClient } from "../../database.js";
 import { requireOrganizationAuth, requirePermission } from "../../plugins/auth.js";
 import { idParamsSchema } from "../../shared/registry.js";
+import { AppError } from "../../errors/app-error.js";
 import { parse } from "../../shared/validation.js";
 import {
   AttachmentsService,
@@ -30,13 +31,26 @@ export type ReportsRoutesOptions = {
 /** Tipos aceitos no envio de imagem "cru" (o tipo REAL é conferido pelos bytes). */
 const RAW_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "application/octet-stream"];
 
-/** Aceita o corpo da requisição como bytes (upload de foto/logo), com limite próprio. */
+/**
+ * Aceita o corpo da requisição como bytes (upload de foto/logo). O parser NÃO aumenta o
+ * limite: vale o limite geral do servidor (1 MB). Só as rotas de upload declaram um
+ * bodyLimit maior. Junto com a checagem de login no onRequest (antes de ler o corpo),
+ * ninguém sem permissão consegue mandar 8 MB para qualquer rota destes plugins.
+ */
 function acceptRawImages(app: FastifyInstance) {
-  app.addContentTypeParser(
-    RAW_IMAGE_TYPES,
-    { parseAs: "buffer", bodyLimit: IMAGE_LIMITS.maxUploadBytes + 1024 },
-    (_request, body, done) => done(null, body),
+  app.addContentTypeParser(RAW_IMAGE_TYPES, { parseAs: "buffer" }, (_request, body, done) =>
+    done(null, body),
   );
+}
+
+/** Lê a legenda da foto do cabeçalho x-photo-caption (codificada com encodeURIComponent). */
+function captionFromHeader(value: string | string[] | undefined) {
+  if (typeof value !== "string" || value === "") return undefined;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    throw new AppError(400, "VALIDATION_ERROR", "Legenda inválida.");
+  }
 }
 
 /** Responde um arquivo sem cache compartilhado (é dado de empresa). */
@@ -70,6 +84,9 @@ const signatureParams = z.object({
 });
 const photoQuery = z.object({
   phase: z.enum(PHOTO_PHASES, { error: "Informe se a foto é de antes ou depois." }),
+});
+// A legenda vem num cabeçalho (não na URL), para não ficar gravada em logs de acesso.
+const photoCaption = z.object({
   caption: z
     .string()
     .trim()
@@ -112,8 +129,8 @@ const downloadQuery = z.object({ download: z.enum(["1"]).optional() });
 export async function workOrderMediaRoutes(app: FastifyInstance, opts: ReportsRoutesOptions) {
   acceptRawImages(app);
   const attachments = new AttachmentsService(opts.prisma, opts.storage);
-  const canRead = { preHandler: requirePermission("work-orders:read") };
-  const canWrite = { preHandler: requirePermission("work-orders:write") };
+  const canRead = { onRequest: requirePermission("work-orders:read") };
+  const canWrite = { onRequest: requirePermission("work-orders:write") };
 
   // ---------- fotos
   app.get("/:id/photos", canRead, async (request) => {
@@ -126,7 +143,10 @@ export async function workOrderMediaRoutes(app: FastifyInstance, opts: ReportsRo
     { ...canWrite, bodyLimit: IMAGE_LIMITS.maxUploadBytes + 1024 },
     async (request, reply) => {
       const { id } = parse(idParamsSchema, request.params);
-      const { phase, caption } = parse(photoQuery, request.query);
+      const { phase } = parse(photoQuery, request.query);
+      const { caption } = parse(photoCaption, {
+        caption: captionFromHeader(request.headers["x-photo-caption"]),
+      });
       const data = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
       const photo = await attachments.addPhoto(actorOf(request), id, { phase, caption, data });
       return reply.status(201).send(photo);
@@ -218,7 +238,7 @@ export async function workOrderMediaRoutes(app: FastifyInstance, opts: ReportsRo
 export async function reportSettingsRoutes(app: FastifyInstance, opts: ReportsRoutesOptions) {
   acceptRawImages(app);
   const settings = new ReportSettingsService(opts.prisma, opts.storage);
-  const canManage = { preHandler: requirePermission("settings:manage") };
+  const canManage = { onRequest: requirePermission("settings:manage") };
   const orgOf = (request: Parameters<typeof requireOrganizationAuth>[0]) =>
     requireOrganizationAuth(request).organizationId;
 

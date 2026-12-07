@@ -8,6 +8,8 @@ export type MailMessage = {
   to: string;
   /** Cópia (ex.: "enviar uma cópia para mim"). */
   cc?: string[];
+  /** Para onde vai a resposta do cliente (ex.: e-mail da empresa que enviou a OS). */
+  replyTo?: string;
   subject: string;
   text: string;
   html: string;
@@ -34,6 +36,7 @@ export class ResendMailer implements Mailer {
         from: this.from,
         to: [message.to],
         ...(message.cc?.length ? { cc: message.cc } : {}),
+        ...(message.replyTo ? { reply_to: message.replyTo } : {}),
         subject: message.subject,
         text: message.text,
         html: message.html,
@@ -65,7 +68,11 @@ export class LogMailer implements Mailer {
     this.log.info(
       {
         subject: message.subject,
-        text: message.text,
+        // E-mail com anexo vai para o cliente: o texto (mensagem livre, endereços) não vai
+        // para o log, só o tamanho. Alertas da plataforma (sem anexo) mostram o texto.
+        ...(message.attachments?.length
+          ? { textChars: message.text.length }
+          : { text: message.text }),
         // Do anexo, só nome e tamanho (nunca o conteúdo no log).
         attachments: message.attachments?.map((a) => ({
           filename: a.filename,

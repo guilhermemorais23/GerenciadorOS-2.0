@@ -14,8 +14,10 @@ import { AppError } from "../../errors/app-error.js";
 export const IMAGE_LIMITS = {
   /** Tamanho máximo do arquivo enviado (antes de comprimir). */
   maxUploadBytes: 8 * 1024 * 1024,
-  /** Teto de pixels para não travar o servidor com imagem gigante (~40 megapixels). */
-  maxInputPixels: 40_000_000,
+  /** Teto de pixels para não travar o servidor com imagem gigante (~24 megapixels). */
+  maxInputPixels: 24_000_000,
+  /** Quantas imagens o servidor processa ao mesmo tempo (as demais esperam na fila). */
+  maxConcurrent: 2,
   /** Lado maior da foto gravada. */
   photoMaxSide: 1600,
   logoMaxSide: 600,
@@ -69,12 +71,38 @@ function checkUpload(data: Buffer, allowed: readonly ImageType[]): ImageType {
 
 export type ProcessedImage = { data: Buffer; width: number; height: number };
 
+/**
+ * Fila simples: no máximo IMAGE_LIMITS.maxConcurrent processamentos do sharp ao mesmo
+ * tempo. Decodificar foto grande usa muita memória; vários uploads juntos não podem
+ * derrubar o servidor.
+ */
+let running = 0;
+const waiting: Array<() => void> = [];
+
+export async function withImageSlot<T>(work: () => Promise<T>): Promise<T> {
+  if (running >= IMAGE_LIMITS.maxConcurrent) {
+    await new Promise<void>((resolve) => waiting.push(resolve));
+  } else {
+    running++;
+  }
+  try {
+    return await work();
+  } finally {
+    // Passa a vaga direto para o próximo da fila (running continua igual) ou libera.
+    const next = waiting.shift();
+    if (next) next();
+    else running--;
+  }
+}
+
 /** Decodifica com teto de pixels; erro de decodificação vira 415 (não 500). */
 async function reencode(data: Buffer, build: (image: Sharp) => Sharp): Promise<ProcessedImage> {
   try {
-    const output = await build(
-      sharp(data, { limitInputPixels: IMAGE_LIMITS.maxInputPixels, failOn: "error" }),
-    ).toBuffer({ resolveWithObject: true });
+    const output = await withImageSlot(() =>
+      build(
+        sharp(data, { limitInputPixels: IMAGE_LIMITS.maxInputPixels, failOn: "error" }),
+      ).toBuffer({ resolveWithObject: true }),
+    );
     return { data: output.data, width: output.info.width, height: output.info.height };
   } catch {
     throw unsupported();
@@ -146,8 +174,10 @@ export async function processSignature(dataUrl: string): Promise<ProcessedImage>
 
 /** Foto preparada para entrar no PDF: menor e mais leve (o PDF vai por e-mail). */
 export async function photoForPdf(data: Buffer): Promise<Buffer> {
-  return sharp(data, { limitInputPixels: IMAGE_LIMITS.maxInputPixels })
-    .resize({ width: 900, height: 900, fit: "inside", withoutEnlargement: true })
-    .jpeg({ quality: 72, mozjpeg: true })
-    .toBuffer();
+  return withImageSlot(() =>
+    sharp(data, { limitInputPixels: IMAGE_LIMITS.maxInputPixels })
+      .resize({ width: 900, height: 900, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 72, mozjpeg: true })
+      .toBuffer(),
+  );
 }

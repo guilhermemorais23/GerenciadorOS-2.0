@@ -121,7 +121,11 @@ export class ReportsService {
     try {
       return await this.generate(author, workOrderId);
     } catch (err) {
-      this.log.error({ err, workOrderId }, "Falha ao gerar o PDF da OS");
+      // Só o tipo do erro: a mensagem pode carregar dados da OS.
+      this.log.error(
+        { errName: err instanceof Error ? err.name : "Erro", workOrderId },
+        "Falha ao gerar o PDF da OS",
+      );
       return null;
     }
   }
@@ -432,7 +436,7 @@ export class ReportsService {
     const order = await findScopedWorkOrder(this.prisma, actor, workOrderId, {
       number: true,
       status: true,
-      organization: { select: { name: true } },
+      organization: { select: { name: true, email: true } },
       customer: { select: { name: true } },
     });
     if (order.status !== "COMPLETED") {
@@ -442,12 +446,14 @@ export class ReportsService {
         "Só OS concluída tem relatório para enviar.",
       );
     }
+    // Pega a versão MAIS NOVA, qualquer que seja o status: se a última geração falhou,
+    // não manda a anterior (que pode estar desatualizada) — pede para gerar de novo.
     const report = await this.prisma.workOrderReport.findFirst({
-      where: { workOrderId, organizationId: orgId, status: "READY", supersededAt: null },
+      where: { workOrderId, organizationId: orgId },
       orderBy: { version: "desc" },
-      select: { fileKey: true, verifyCode: true },
+      select: { fileKey: true, verifyCode: true, status: true, supersededAt: true },
     });
-    if (!report?.fileKey) {
+    if (!report?.fileKey || report.status !== "READY" || report.supersededAt) {
       throw new AppError(409, "REPORT_NOT_READY", "O PDF ainda não está pronto. Gere de novo.");
     }
 
@@ -494,13 +500,21 @@ export class ReportsService {
     const code = formatWorkOrderNumber(order.number);
     const company = order.organization.name;
     const link = verifyUrl(this.appUrl, report.verifyCode);
-    const intro = input.message ?? `Olá! Segue o relatório do atendimento ${code}.`;
+    // Texto livre vem marcado como da empresa, para o cliente não confundir com o sistema.
+    // Observação: contagem e registro do envio não são atômicos; dois envios simultâneos
+    // podem passar 1 além do limite — aceitável (há também o limite por minuto na rota).
+    const intro = input.message
+      ? `Mensagem de ${company}:
+${input.message}`
+      : `Olá! Segue o relatório do atendimento ${code}.`;
     const text = `${intro}\n\nO relatório está em anexo (PDF). Para conferir a autenticidade: ${link}\n\n${company}`;
     const html = `<p>${escapeHtml(intro).replace(/\n/g, "<br>")}</p><p>O relatório está em anexo (PDF). Para conferir a autenticidade, acesse <a href="${escapeHtml(link)}">${escapeHtml(link)}</a>.</p><p>${escapeHtml(company)}</p>`;
     try {
       await this.mailer.send({
         to: input.to,
         ...(me?.email && me.email !== input.to ? { cc: [me.email] } : {}),
+        // Resposta do cliente vai para a empresa, não para o remetente do sistema.
+        ...(order.organization.email ? { replyTo: order.organization.email } : {}),
         subject: `Relatório de atendimento ${code} — ${company}`,
         text,
         html,

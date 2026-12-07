@@ -215,6 +215,56 @@ describe("preço dos itens por plano e papel", () => {
     expect(ok.json().items[0]).toMatchObject({ unitPriceCents: 25000, pricePending: false });
   });
 
+  it("técnico não remove nem renomeia item cobrado; serviço novo usa o nome do cadastro", async () => {
+    const c = await company();
+    const os = await createOrder(c, {
+      technicianId: c.tech.id,
+      items: [{ kind: "SERVICE", serviceId: c.service.id, quantity: 1 }],
+    });
+    const item = (await call(c.cookies.tech, "GET", `/work-orders/${os.id}`)).json().items[0];
+
+    const removed = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, { items: [] });
+    expect(removed.statusCode).toBe(403);
+    expect(removed.json().error.code).toBe("ITEM_LOCKED");
+
+    const renamed = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
+      items: [{ ...item, description: "Instalação completa" }],
+    });
+    expect(renamed.statusCode).toBe(403);
+    expect(renamed.json().error.code).toBe("ITEM_LOCKED");
+
+    const freeName = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
+      items: [
+        item,
+        { kind: "SERVICE", serviceId: c.service.id, quantity: 1, description: "Outra coisa" },
+      ],
+    });
+    expect(freeName.statusCode).toBe(403);
+    expect(freeName.json().error.code).toBe("ITEM_LOCKED");
+
+    // Material a definir lançado pelo técnico: ele pode corrigir e remover.
+    const withMaterial = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
+      items: [item, { kind: "MATERIAL", description: "Fita", quantity: 1 }],
+    });
+    expect(withMaterial.statusCode).toBe(200);
+    const material = withMaterial.json().items[1];
+    const fixed = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
+      items: [item, { ...material, description: "Fita isolante" }],
+    });
+    expect(fixed.statusCode).toBe(200);
+    const dropped = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
+      items: [item],
+    });
+    expect(dropped.statusCode).toBe(200);
+    expect(dropped.json().items).toHaveLength(1);
+
+    // A gestão continua livre para remover.
+    const byManager = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, {
+      items: [],
+    });
+    expect(byManager.statusCode).toBe(200);
+  });
+
   it("técnico lança material sem preço: fica a definir e trava a conclusão até a gestão definir", async () => {
     const c = await company();
     const os = await createOrder(c, { technicianId: c.tech.id });

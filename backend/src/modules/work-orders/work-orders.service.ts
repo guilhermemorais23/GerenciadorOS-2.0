@@ -175,9 +175,15 @@ type ResolvedItem = {
 type StoredItem = {
   id: string;
   serviceId: string | null;
+  description: string;
   unitPriceCents: number;
   pricePending: boolean;
 };
+
+/** Técnico mexendo no que já tem preço definido (remover ou renomear item cobrado). */
+function itemLocked(message: string) {
+  return new AppError(403, "ITEM_LOCKED", message);
+}
 
 function priceLocked() {
   return new AppError(
@@ -422,7 +428,13 @@ export class WorkOrdersService {
         scheduledEnd: true,
         technician: { select: { name: true } },
         items: {
-          select: { id: true, serviceId: true, unitPriceCents: true, pricePending: true },
+          select: {
+            id: true,
+            serviceId: true,
+            description: true,
+            unitPriceCents: true,
+            pricePending: true,
+          },
         },
       },
     });
@@ -957,6 +969,12 @@ export class WorkOrdersService {
    * preço gravado, item de serviço novo usa o preço do cadastro e material avulso novo entra
    * com preço "a definir" (pricePending, valor 0) até a gestão informar. Se o técnico mandar
    * um valor diferente do permitido, a edição é recusada (403) — nada é trocado escondido.
+   *
+   * Itens já cobrados (técnico): ele não remove item com preço definido, não troca a
+   * descrição dele e, em item de serviço novo, usa o nome do cadastro. Sem isso, o técnico
+   * "renomearia" um serviço caro ou apagaria um item cobrado (ITEM_LOCKED, 403). Quantidade
+   * ele pode ajustar — é o que foi usado em campo. Material com preço a definir continua
+   * livre para ele (foi ele quem lançou).
    */
   private async resolveItems(
     actor: Actor,
@@ -980,6 +998,16 @@ export class WorkOrdersService {
       : [];
     const serviceById = new Map(services.map((s) => [s.id, s]));
 
+    if (!managesPrices) {
+      const kept = new Set(items.map((item) => item.id).filter(Boolean));
+      const removed = existing.find((item) => !item.pricePending && !kept.has(item.id));
+      if (removed) {
+        throw itemLocked(
+          "Técnico não remove item com preço definido. Peça para a gestão ajustar a OS.",
+        );
+      }
+    }
+
     return items.map((item, index) => {
       const path = `items.${index}`;
       // O schema já garantiu no máximo 3 casas decimais.
@@ -989,6 +1017,9 @@ export class WorkOrdersService {
         if (!stored || seen.has(item.id)) throw invalid(path, "Item não pertence a esta OS.");
         seen.add(item.id);
         if (!item.description) throw invalid(`${path}.description`, "Informe a descrição.");
+        if (!managesPrices && !stored.pricePending && item.description !== stored.description) {
+          throw itemLocked("Técnico não muda a descrição de item com preço definido.");
+        }
         let unitPriceCents = stored.unitPriceCents;
         let pricePending = stored.pricePending;
         if (!managesPrices) {
@@ -1021,6 +1052,9 @@ export class WorkOrdersService {
           item.unitPriceCents !== service.basePriceCents
         ) {
           throw priceLocked();
+        }
+        if (!managesPrices && item.description && item.description !== service.name) {
+          throw itemLocked("Item de serviço usa o nome do cadastro.");
         }
         return {
           kind: item.kind,

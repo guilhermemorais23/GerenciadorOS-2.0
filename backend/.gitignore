@@ -13,4 +13,4 @@ src/generated/
 .env.*
 !.env.example
 # Arquivos enviados (fotos, assinaturas, logos, PDFs) no armazenamento local
-storage/
+/storage/
