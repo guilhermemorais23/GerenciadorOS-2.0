@@ -2,16 +2,19 @@
 // local (new Date(ano, mês, dia, hora)), então os testes valem em qualquer fuso.
 import { describe, expect, it } from "vitest";
 import {
-  AGENDA_HOUR_PX,
   addDays,
   canOpenOrders,
   chartPaths,
   donutGradient,
   statusShares,
   orderFieldErrors,
-  agendaBlock,
   agendaColor,
-  dateToLocalInput,
+  dateToLocalDay,
+  formatDay,
+  formatDayShort,
+  isValidDayKey,
+  orderDayInput,
+  rowsByDay,
   describeEvent,
   displayStatus,
   draftsTotal,
@@ -25,20 +28,16 @@ import {
   quoteDraftHint,
   validateItemsChangeReason,
   formatQuantity,
-  formatSchedule,
   formatWeekRange,
   isDraftPricePending,
   itemTotalCents,
   itemsPayload,
-  layoutLanes,
   localDateToDate,
-  localInputToDate,
   orderListPath,
   parseQuantity,
   pendingPriceCount,
   priorityClass,
   startOfWeek,
-  touchesDay,
   validateOrderForm,
   validateReopenReason,
   type ItemDraft,
@@ -47,20 +46,24 @@ import {
 
 const local = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min);
 
-describe("datas do formulário", () => {
-  it("converte datetime-local nos dois sentidos", () => {
-    const date = localInputToDate("2026-12-06T14:30");
-    expect(date?.getTime()).toBe(local(2026, 12, 6, 14, 30).getTime());
-    expect(dateToLocalInput(local(2026, 1, 5, 8, 5))).toBe("2026-01-05T08:05");
-    expect(dateToLocalInput(null)).toBe("");
-  });
-
-  it("recusa data impossível ou incompleta", () => {
-    expect(localInputToDate("2026-02-30T10:00")).toBeNull();
-    expect(localInputToDate("2026-12-06")).toBeNull();
-    expect(localInputToDate("")).toBeNull();
+describe("datas do formulário (só o dia, sem hora)", () => {
+  it("valida o dia (existe e está entre 2000 e 2100), igual ao servidor", () => {
+    expect(isValidDayKey("2026-12-10")).toBe(true);
+    expect(isValidDayKey("2026-02-30")).toBe(false);
+    expect(isValidDayKey("2026-12-10T10:00")).toBe(false);
+    expect(isValidDayKey("1999-12-31")).toBe(false);
+    expect(isValidDayKey("2101-01-01")).toBe(false);
+    expect(isValidDayKey("")).toBe(false);
     expect(localDateToDate("2026-13-01")).toBeNull();
     expect(localDateToDate("2026-12-01")?.getTime()).toBe(local(2026, 12, 1).getTime());
+    expect(dateToLocalDay(local(2026, 1, 5, 23, 59))).toBe("2026-01-05");
+  });
+
+  it("dia da OS no formulário: a data gravada ou, na OS antiga com hora, o dia local do início", () => {
+    expect(orderDayInput({ scheduledDate: "2026-12-10", scheduledStart: null })).toBe("2026-12-10");
+    const legacy = local(2026, 12, 8, 23, 30).toISOString();
+    expect(orderDayInput({ scheduledDate: null, scheduledStart: legacy })).toBe("2026-12-08");
+    expect(orderDayInput({ scheduledDate: null, scheduledStart: null })).toBe("");
   });
 
   it("semana começa na segunda", () => {
@@ -70,13 +73,11 @@ describe("datas do formulário", () => {
     expect(formatWeekRange(local(2026, 11, 30))).toBe("30 nov – 06 dez, 2026");
   });
 
-  it("formata o agendamento no mesmo dia e em dias diferentes", () => {
-    const a = local(2026, 12, 6, 14).toISOString();
-    const b = local(2026, 12, 6, 16).toISOString();
-    const c = local(2026, 12, 7, 10).toISOString();
-    expect(formatSchedule(a, b)).toBe("06 dez · 14:00–16:00");
-    expect(formatSchedule(a, c)).toBe("06 dez, 14:00 – 07 dez, 10:00");
-    expect(formatSchedule(null, null)).toBe("Sem data marcada");
+  it("mostra o dia sem hora", () => {
+    expect(formatDay("2026-12-10")).toBe("qui, 10 dez 2026");
+    expect(formatDay(null)).toBe("Sem data marcada");
+    expect(formatDay("2026-02-30")).toBe("Sem data marcada");
+    expect(formatDayShort("2026-12-10")).toBe("10/12/2026");
   });
 });
 
@@ -99,6 +100,10 @@ describe("lista de OS", () => {
     expect(url.searchParams.get("priority")).toBe("HIGH");
     expect(url.searchParams.get("from")).toBe(local(2026, 12, 1).toISOString());
     expect(url.searchParams.get("to")).toBe(local(2026, 12, 7).toISOString());
+    // Período/atrasadas dependem do dia local: vai o fuso do navegador.
+    expect(url.searchParams.get("utcOffsetMinutes")).toBe(
+      String(-local(2026, 12, 1).getTimezoneOffset()),
+    );
     const plain = new URL(orderListPath({ page: 1, tab: "COMPLETED" }), "http://x");
     expect(plain.searchParams.get("status")).toBe("COMPLETED");
     expect([...plain.searchParams.keys()].sort()).toEqual(["page", "pageSize", "status"]);
@@ -265,13 +270,25 @@ describe("validação do formulário de OS", () => {
     address: "",
     serviceId: "",
     technicianId: "",
-    start: "",
-    end: "",
+    date: "",
     items: [],
   };
 
-  it("aceita o mínimo: cliente e resumo", () => {
+  it("aceita o mínimo: cliente e resumo (edição)", () => {
     expect(validateOrderForm(base)).toEqual({});
+  });
+
+  it("Nova OS direta nasce aprovada: precisa de pelo menos 1 item", () => {
+    expect(validateOrderForm(base, { requireItems: true }).items).toMatch(/pelo menos um/);
+    const item: ItemDraft = {
+      key: "s",
+      kind: "SERVICE",
+      serviceId: "s1",
+      description: "Limpeza",
+      quantity: "1",
+      price: "150,00",
+    };
+    expect(validateOrderForm({ ...base, items: [item] }, { requireItems: true })).toEqual({});
   });
 
   it("aponta cada campo com problema usando as chaves da API", () => {
@@ -279,8 +296,7 @@ describe("validação do formulário de OS", () => {
       ...base,
       customerId: "",
       title: "ab",
-      start: "2026-12-06T14:00",
-      end: "2026-12-06T13:00",
+      date: "2026-02-30",
       items: [
         { key: "a", kind: "MATERIAL", serviceId: null, description: "", quantity: "0", price: "x" },
       ],
@@ -288,15 +304,16 @@ describe("validação do formulário de OS", () => {
     expect(errors).toMatchObject({
       customerId: expect.any(String),
       title: expect.any(String),
-      scheduledEnd: "O fim precisa ser depois do início.",
+      scheduledDate: "Data inválida.",
       "items.0.description": expect.any(String),
       "items.0.quantity": expect.any(String),
       "items.0.unitPriceCents": expect.any(String),
     });
   });
 
-  it("fim sem início é recusado", () => {
-    expect(validateOrderForm({ ...base, end: "2026-12-06T13:00" }).scheduledStart).toBeTruthy();
+  it("data é opcional; vazia não gera erro", () => {
+    expect(validateOrderForm({ ...base, date: "" })).toEqual({});
+    expect(validateOrderForm({ ...base, date: "2026-12-10" })).toEqual({});
   });
 
   // Linha de material com quantidade fracionada e valor vazio (para as regras de preço).
@@ -328,11 +345,10 @@ describe("validação do formulário de OS", () => {
 
   it("orçamento em rascunho: não deixa marcar data", () => {
     expect(
-      validateOrderForm({ ...base, start: "2026-12-06T14:00" }, { scheduleBlocked: true })
-        .scheduledStart,
+      validateOrderForm({ ...base, date: "2026-12-06" }, { scheduleBlocked: true }).scheduledDate,
     ).toMatch(/Aprove o orçamento/);
     expect(validateOrderForm(base, { scheduleBlocked: true })).toEqual({});
-    expect(validateOrderForm({ ...base, start: "2026-12-06T14:00" })).toEqual({});
+    expect(validateOrderForm({ ...base, date: "2026-12-06" })).toEqual({});
   });
 });
 
@@ -347,28 +363,17 @@ describe("reabertura", () => {
 });
 
 describe("agenda", () => {
-  const day = local(2026, 12, 7);
-
-  it("posiciona o bloco pela hora (06:00 = topo) com altura proporcional", () => {
-    const block = agendaBlock(local(2026, 12, 7, 8), local(2026, 12, 7, 10), day);
-    expect(block).toEqual({ top: 2 * AGENDA_HOUR_PX, height: 2 * AGENDA_HOUR_PX - 4 });
-  });
-
-  it("corta o que passa da grade e esconde o que é de outro dia", () => {
-    const late = agendaBlock(local(2026, 12, 7, 21), local(2026, 12, 8, 2), day);
-    expect(late).toEqual({ top: 15 * AGENDA_HOUR_PX, height: AGENDA_HOUR_PX - 4 });
-    expect(agendaBlock(local(2026, 12, 8, 9), local(2026, 12, 8, 10), day)).toBeNull();
-    // Madrugada do próprio dia (fora da grade) aparece encostada no topo.
-    expect(agendaBlock(local(2026, 12, 7, 2), local(2026, 12, 7, 3), day)).toEqual({
-      top: 0,
-      height: 30,
-    });
-  });
-
-  it("sabe se o atendimento toca o dia", () => {
-    expect(touchesDay(local(2026, 12, 6, 22), local(2026, 12, 7, 1), day)).toBe(true);
-    expect(touchesDay(local(2026, 12, 6, 22), local(2026, 12, 7, 0), day)).toBe(false);
-    expect(touchesDay(local(2026, 12, 7, 9), local(2026, 12, 7, 10), addDays(day, 1))).toBe(false);
+  it("agrupa as OS por dia na ordem da API; sem dia fica de fora", () => {
+    const rows = [
+      { id: "a", scheduledDay: "2026-12-07" },
+      { id: "b", scheduledDay: "2026-12-08" },
+      { id: "c", scheduledDay: "2026-12-07" },
+      { id: "d", scheduledDay: null },
+    ];
+    const map = rowsByDay(rows);
+    expect(map.get("2026-12-07")?.map((r) => r.id)).toEqual(["a", "c"]);
+    expect(map.get("2026-12-08")?.map((r) => r.id)).toEqual(["b"]);
+    expect([...map.keys()]).toHaveLength(2);
   });
 
   it("cores e horas", () => {
@@ -376,6 +381,7 @@ describe("agenda", () => {
     expect(agendaColor("IN_PROGRESS")).toBe("amber");
     expect(formatHours(150)).toBe("2h30");
     expect(formatHours(120)).toBe("2h");
+    expect(addDays(local(2026, 12, 31), 1).getTime()).toBe(local(2027, 1, 1).getTime());
   });
 });
 
@@ -506,7 +512,7 @@ describe("orçamento antes da execução", () => {
   const order = (over: Partial<Parameters<typeof quoteBlockedTransitions>[0]> = {}) => ({
     status: "OPEN" as const,
     quoteStatus: "DRAFT" as const,
-    scheduledStart: null,
+    scheduledDay: null,
     permissions: { canEdit: true, transitions: ["CANCELED" as const] },
     ...over,
   });
@@ -590,23 +596,6 @@ describe("permissões e erros da API", () => {
     });
     expect(orderFieldErrors({ code: "FORBIDDEN" })).toEqual({});
     expect(orderFieldErrors(null)).toEqual({});
-  });
-});
-
-describe("faixas da agenda", () => {
-  it("horários encavalados dividem a coluna; separados ocupam a largura toda", () => {
-    const h = (hour: number) => local(2026, 12, 7, hour);
-    const lanes = layoutLanes([
-      { id: "a", start: h(8), end: h(10) },
-      { id: "b", start: h(9), end: h(11) },
-      { id: "c", start: h(10), end: h(12) },
-      { id: "d", start: h(14), end: h(15) },
-    ]);
-    expect(lanes.get("a")).toEqual({ lane: 0, lanes: 2 });
-    expect(lanes.get("b")).toEqual({ lane: 1, lanes: 2 });
-    // "c" começa quando "a" termina: reaproveita a faixa 0.
-    expect(lanes.get("c")).toEqual({ lane: 0, lanes: 2 });
-    expect(lanes.get("d")).toEqual({ lane: 0, lanes: 1 });
   });
 });
 

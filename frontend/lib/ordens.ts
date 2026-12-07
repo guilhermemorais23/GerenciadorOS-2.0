@@ -1,12 +1,18 @@
 /**
- * Ordens de Serviço e Agenda (Fase D): tipos da API, rótulos, chamadas e regras puras
- * (datas, totais, transições, posição dos blocos na agenda). As telas só montam a
+ * Ordens de Serviço e Agenda (Fase D; data sem hora na Fase F): tipos da API, rótulos,
+ * chamadas e regras puras (datas, totais, transições, agenda por dia). As telas só montam a
  * interface; o que é regra mora aqui para ser testado em tests/ordens.test.ts.
  * Quem decide de verdade é sempre o servidor — aqui é conforto (avisar antes de enviar).
  */
 import { apiFetch } from "./api";
 import { parseMoneyToCents } from "./format";
-import type { CompletionPayload, LatestReport, PaymentMethod, PaymentStatus } from "./relatorio";
+import {
+  PAYMENT_METHOD_LABELS,
+  type CompletionPayload,
+  type LatestReport,
+  type PaymentMethod,
+  type PaymentStatus,
+} from "./relatorio";
 
 /* ----------------------------------------------------------------------------------------
  * Tipos devolvidos pela API (base /api/v1/work-orders)
@@ -22,8 +28,9 @@ export type WorkOrderStatus =
 export type WorkOrderPriority = "LOW" | "MEDIUM" | "HIGH" | "URGENT";
 export type ItemKind = "SERVICE" | "MATERIAL";
 /**
- * Orçamento antes da execução: DRAFT = rascunho (não agenda, não inicia, não conclui);
- * APPROVED = aprovado pela gestão (itens mudam só com motivo); NONE = OS antiga.
+ * Orçamento da OS: APPROVED = aprovado pela gestão (itens mudam só com motivo; toda OS nova
+ * nasce assim desde a Fase F, venha do cadastro de Orçamentos ou da "Nova OS" direta);
+ * DRAFT = rascunho gravado na Fase E (não agenda, não inicia, não conclui); NONE = OS antiga.
  */
 export type QuoteStatus = "NONE" | "DRAFT" | "APPROVED";
 
@@ -39,15 +46,24 @@ export type WorkOrderSummaryRow = {
   priority: WorkOrderPriority;
   status: WorkOrderStatus;
   address: string | null;
+  /** Data do atendimento, só o dia ("2026-12-10"). Null = sem data (ou OS antiga com hora). */
+  scheduledDate: string | null;
+  /** Agendamento com hora: só nas OS de antes da Fase F. */
   scheduledStart: string | null;
   scheduledEnd: string | null;
+  /** Dia marcado já resolvido pelo servidor: o scheduledDate ou o dia do início (OS antiga). */
+  scheduledDay: string | null;
   completedAt: string | null;
   canceledAt: string | null;
   totalCents: number;
   quoteStatus: QuoteStatus;
+  /** Situação do pagamento (null = não informado, conta como "a receber"). */
+  paymentStatus: PaymentStatus | null;
+  /** Orçamento que gerou esta OS (null na OS aberta direto ou antiga). */
+  quote: { id: string; code: string } | null;
   createdAt: string;
   updatedAt: string;
-  /** Em aberto com o horário de término já passado (calculado no servidor). */
+  /** Em aberto com o dia marcado já passado (calculado no servidor). */
   overdue: boolean;
   customer: LinkedRef;
   technician: LinkedRef | null;
@@ -83,7 +99,8 @@ export type WorkOrderEventType =
   | "REPORT_SEND_FAILED"
   | "SIGNED"
   | "QUOTE_APPROVED"
-  | "QUOTE_AMENDED";
+  | "QUOTE_AMENDED"
+  | "PAYMENT_UPDATED";
 
 export type WorkOrderEvent = {
   id: string;
@@ -96,15 +113,6 @@ export type WorkOrderEvent = {
   createdAt: string;
 };
 
-export type ScheduleConflict = {
-  id: string;
-  number: number;
-  code: string;
-  title: string;
-  scheduledStart: string;
-  scheduledEnd: string;
-};
-
 export type WorkOrderDetail = Omit<WorkOrderSummaryRow, "customer" | "technician"> & {
   description: string | null;
   /** Data e nome de quem aprovou o orçamento (null em rascunho e nas OS antigas). */
@@ -115,7 +123,8 @@ export type WorkOrderDetail = Omit<WorkOrderSummaryRow, "customer" | "technician
   technicianNotes: string | null;
   /** Pagamento e garantia: só a gestão preenche. */
   paymentMethod: PaymentMethod | null;
-  paymentStatus: PaymentStatus | null;
+  /** Quando foi marcada como paga (Financeiro). */
+  paidAt: string | null;
   /** "Este serviço tem garantia?" Ligada = dias de 1 a 3650; desligada = sem bloco no PDF. */
   warrantyEnabled: boolean;
   warrantyDays: number | null;
@@ -154,11 +163,10 @@ export type WorkOrderDetail = Omit<WorkOrderSummaryRow, "customer" | "technician
     canRegenerateReport: boolean;
     transitions: WorkOrderStatus[];
   };
-  /** Só nas respostas de criar/editar: OS do mesmo técnico no mesmo horário. */
-  scheduleConflicts?: ScheduleConflict[];
 };
 
-export type AgendaRow = WorkOrderSummaryRow & { conflictIds: string[] };
+/** Linha da agenda: a OS com o dia marcado (scheduledDay) sempre preenchido. */
+export type AgendaRow = WorkOrderSummaryRow;
 
 export type DashboardSummary = {
   byStatus: Partial<Record<WorkOrderStatus, number>>;
@@ -285,6 +293,10 @@ export function orderListPath(params: OrderListParams): string {
   const to = params.toDate ? localDateToDate(params.toDate) : null;
   if (from) query.set("from", from.toISOString());
   if (to) query.set("to", addDays(to, 1).toISOString());
+  // Período e "atrasadas" dependem do dia local: manda o fuso do navegador (Brasília = -180).
+  if (from || to || params.tab === "overdue") {
+    query.set("utcOffsetMinutes", String(-(from ?? to ?? new Date()).getTimezoneOffset()));
+  }
   return `${BASE}?${query.toString()}`;
 }
 
@@ -302,30 +314,21 @@ export function summaryPath(days: number, now: Date = new Date()): string {
   return `${BASE}/summary?${query.toString()}`;
 }
 
+/** Agenda do período (meia-noite local de `from` até a de `to`), com o fuso do navegador. */
 export function agendaPath(from: Date, to: Date, technicianId?: string): string {
-  const query = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() });
+  const query = new URLSearchParams({
+    from: from.toISOString(),
+    to: to.toISOString(),
+    utcOffsetMinutes: String(-from.getTimezoneOffset()),
+  });
   if (technicianId) query.set("technicianId", technicianId);
   return `${BASE}/agenda?${query.toString()}`;
 }
 
-export function conflictsPath(input: {
-  technicianId: string;
-  start: Date;
-  end: Date;
-  excludeId?: string;
-}): string {
-  const query = new URLSearchParams({
-    technicianId: input.technicianId,
-    start: input.start.toISOString(),
-    end: input.end.toISOString(),
-  });
-  if (input.excludeId) query.set("excludeId", input.excludeId);
-  return `${BASE}/conflicts?${query.toString()}`;
-}
-
 /**
- * Corpo de criar/editar. Datas em ISO; null = remover. Inclui os campos do relatório de
- * conclusão (serviço realizado, observações, pagamento e garantia).
+ * Corpo de criar/editar. Data do atendimento só com o dia ("2026-12-10"); null = remover.
+ * Inclui os campos do relatório de conclusão (serviço realizado, observações, pagamento e
+ * garantia).
  */
 export type OrderPayload = CompletionPayload & {
   customerId?: string;
@@ -335,8 +338,7 @@ export type OrderPayload = CompletionPayload & {
   address?: string;
   serviceId?: string | null;
   technicianId?: string | null;
-  scheduledStart?: string | null;
-  scheduledEnd?: string | null;
+  scheduledDate?: string | null;
   items?: {
     id?: string;
     kind: ItemKind;
@@ -349,8 +351,6 @@ export type OrderPayload = CompletionPayload & {
      */
     unitPriceCents?: number;
   }[];
-  /** Só na criação: a gestão já cria com o orçamento aprovado pelo cliente. */
-  approveQuote?: boolean;
   /** Motivo da mudança nos itens de um orçamento já aprovado (aditivo, 3 a 500 letras). */
   itemsChangeReason?: string;
 };
@@ -372,8 +372,6 @@ export const ordersApi = {
       method: "POST",
       body: { reason: reason.trim() },
     }),
-  conflicts: (input: Parameters<typeof conflictsPath>[0]) =>
-    apiFetch<{ data: ScheduleConflict[] }>(conflictsPath(input)),
   /** Aprova o orçamento (só a gestão; 409 com mensagem pronta se não der). */
   approveQuote: (id: string) =>
     apiFetch<WorkOrderDetail>(`${orderPath(id)}/quote/approve`, { method: "POST" }),
@@ -413,7 +411,7 @@ export function quoteBlockedTransitions(
   order: {
     status: WorkOrderStatus;
     quoteStatus: QuoteStatus;
-    scheduledStart: string | null;
+    scheduledDay: string | null;
     permissions: { canEdit: boolean; transitions: readonly WorkOrderStatus[] };
   },
   options: { isTechnician: boolean },
@@ -425,7 +423,7 @@ export function quoteBlockedTransitions(
       !order.permissions.transitions.includes(target) &&
       (!options.isTechnician || TECHNICIAN_TARGETS.includes(target)) &&
       // "Agendada" exige data marcada (que só existe com o orçamento aprovado).
-      (target !== "SCHEDULED" || order.scheduledStart !== null),
+      (target !== "SCHEDULED" || order.scheduledDay !== null),
   );
 }
 
@@ -472,7 +470,8 @@ export function validateItemsChangeReason(reason: string): string | null {
 }
 
 /* ----------------------------------------------------------------------------------------
- * Datas (sempre no horário local do navegador; a API recebe ISO em UTC)
+ * Datas. A data do atendimento é só o DIA ("2026-12-10", sem hora nem fuso). Os períodos
+ * de busca usam o horário local do navegador e vão para a API em ISO (UTC).
  * -------------------------------------------------------------------------------------- */
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -485,24 +484,22 @@ export function localDateToDate(value: string): Date | null {
   return date.getDate() === Number(m[3]) && date.getMonth() === Number(m[2]) - 1 ? date : null;
 }
 
-/** "2026-12-06T14:30" (input datetime-local) -> Date local. Vazio/inválido -> null. */
-export function localInputToDate(value: string): Date | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value.trim());
-  if (!m) return null;
-  const date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
-  const valid =
-    date.getDate() === Number(m[3]) &&
-    date.getMonth() === Number(m[2]) - 1 &&
-    Number(m[4]) < 24 &&
-    Number(m[5]) < 60;
-  return valid ? date : null;
+/** "2026-12-10" é um dia que existe (2000 a 2100)? Igual à regra do servidor. */
+export function isValidDayKey(value: string): boolean {
+  const date = localDateToDate(value);
+  return date !== null && date.getFullYear() >= 2000 && date.getFullYear() <= 2100;
 }
 
-/** Date (ou ISO) -> "2026-12-06T14:30" para preencher o datetime-local. */
-export function dateToLocalInput(value: Date | string | null): string {
-  if (!value) return "";
-  const d = typeof value === "string" ? new Date(value) : value;
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+/**
+ * Dia da OS para o formulário ("2026-12-10"): o dia gravado ou, na OS antiga com hora, o dia
+ * local do início. Vazio = sem data.
+ */
+export function orderDayInput(order: {
+  scheduledDate: string | null;
+  scheduledStart: string | null;
+}): string {
+  if (order.scheduledDate) return order.scheduledDate;
+  return order.scheduledStart ? dateToLocalDay(new Date(order.scheduledStart)) : "";
 }
 
 /** Date -> "2026-12-06" (input type=date). */
@@ -543,22 +540,19 @@ export function formatDateTime(value: string | Date | null): string {
   return `${pad(d.getDate())} ${MONTHS[d.getMonth()]}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** "14:30" */
-export function formatTime(value: string | Date): string {
-  const d = typeof value === "string" ? new Date(value) : value;
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const WEEKDAYS_SHORT = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+
+/** "2026-12-10" -> "qui, 10 dez 2026" (sem hora). Vazio/inválido -> "Sem data marcada". */
+export function formatDay(day: string | null | undefined): string {
+  const date = day ? localDateToDate(day) : null;
+  if (!date) return "Sem data marcada";
+  return `${WEEKDAYS_SHORT[date.getDay()]}, ${pad(date.getDate())} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
 }
 
-/** "06 dez · 14:00–16:00" (mesmo dia) ou "06 dez, 14:00 – 07 dez, 10:00". */
-export function formatSchedule(start: string | null, end: string | null): string {
-  if (!start) return "Sem data marcada";
-  if (!end) return formatDateTime(start);
-  const a = new Date(start);
-  const b = new Date(end);
-  if (sameDay(a, b)) {
-    return `${pad(a.getDate())} ${MONTHS[a.getMonth()]} · ${formatTime(a)}–${formatTime(b)}`;
-  }
-  return `${formatDateTime(a)} – ${formatDateTime(b)}`;
+/** "2026-12-10" -> "10/12/2026" (histórico). Outro formato volta como veio. */
+export function formatDayShort(day: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : day;
 }
 
 /** "06 dez – 12 dez, 2026" (rótulo da semana na agenda). */
@@ -569,47 +563,22 @@ export function formatWeekRange(monday: Date): string {
 }
 
 /* ----------------------------------------------------------------------------------------
- * Agenda: posição dos blocos na grade de horas
+ * Agenda por dia (sem horário)
  * -------------------------------------------------------------------------------------- */
 
-/** Primeira e última hora visíveis na grade (06:00 até 22:00). */
-export const AGENDA_FIRST_HOUR = 6;
-export const AGENDA_LAST_HOUR = 22;
-/** Altura de uma hora na grade, em pixels. */
-export const AGENDA_HOUR_PX = 56;
-
 /**
- * Posição (topo e altura em px) de um atendimento dentro da coluna do dia.
- * O pedaço fora da grade (antes das 6h, depois das 22h ou em outro dia) é cortado;
- * a altura mínima garante que o bloco continue legível e clicável.
+ * Agrupa as OS por dia ("2026-12-10" -> lista), na ordem em que vieram da API (por número).
+ * OS sem dia marcado ficam de fora.
  */
-export function agendaBlock(
-  start: Date,
-  end: Date,
-  day: Date,
-): { top: number; height: number } | null {
-  const gridStart = new Date(day.getFullYear(), day.getMonth(), day.getDate(), AGENDA_FIRST_HOUR);
-  const gridEnd = new Date(day.getFullYear(), day.getMonth(), day.getDate(), AGENDA_LAST_HOUR);
-  const from = Math.max(start.getTime(), gridStart.getTime());
-  const to = Math.min(end.getTime(), gridEnd.getTime());
-  if (to <= from) {
-    // Fora da grade, mas no mesmo dia: mostra encostado no início/fim para não sumir.
-    if (!sameDay(start, day)) return null;
-    const before = start.getTime() < gridStart.getTime();
-    const top = before ? 0 : (AGENDA_LAST_HOUR - AGENDA_FIRST_HOUR) * AGENDA_HOUR_PX - 30;
-    return { top, height: 30 };
+export function rowsByDay<T extends { scheduledDay: string | null }>(rows: readonly T[]) {
+  const map = new Map<string, T[]>();
+  for (const row of rows) {
+    if (!row.scheduledDay) continue;
+    const list = map.get(row.scheduledDay) ?? [];
+    list.push(row);
+    map.set(row.scheduledDay, list);
   }
-  const hourMs = 3_600_000;
-  const top = ((from - gridStart.getTime()) / hourMs) * AGENDA_HOUR_PX;
-  const height = Math.max(30, ((to - from) / hourMs) * AGENDA_HOUR_PX - 4);
-  return { top, height };
-}
-
-/** O atendimento ocupa (ao menos parte de) este dia? */
-export function touchesDay(start: Date, end: Date, day: Date): boolean {
-  const dayStart = startOfDay(day).getTime();
-  const dayEnd = addDays(startOfDay(day), 1).getTime();
-  return start.getTime() < dayEnd && end.getTime() > dayStart;
+  return map;
 }
 
 /** Cor do bloco na agenda conforme o status. */
@@ -722,7 +691,12 @@ export function draftsTotal(
  *   aparece só para leitura, não é validada e NÃO vai na requisição (o servidor daria 403);
  * - `scheduleBlocked` = orçamento em rascunho: não dá para marcar data (409 no servidor).
  */
-export type ItemRules = { itemsLocked?: boolean; scheduleBlocked?: boolean };
+export type ItemRules = {
+  itemsLocked?: boolean;
+  scheduleBlocked?: boolean;
+  /** Nova OS direta: nasce com o orçamento aprovado, então precisa de pelo menos 1 item. */
+  requireItems?: boolean;
+};
 
 export type OrderFormValues = {
   customerId: string;
@@ -732,8 +706,8 @@ export type OrderFormValues = {
   address: string;
   serviceId: string;
   technicianId: string;
-  start: string;
-  end: string;
+  /** Data do atendimento ("2026-12-10"), opcional. Sem hora. */
+  date: string;
   items: ItemDraft[];
 };
 
@@ -748,20 +722,16 @@ export function validateOrderForm(values: OrderFormValues, rules: ItemRules = {}
   else if (title.length > 120) errors.title = "Use no máximo 120 caracteres.";
   if (values.description.length > 2000) errors.description = "Use no máximo 2000 caracteres.";
   if (values.address.length > 300) errors.address = "Use no máximo 300 caracteres.";
-  const start = values.start ? localInputToDate(values.start) : null;
-  const end = values.end ? localInputToDate(values.end) : null;
-  if (values.start && !start) errors.scheduledStart = "Data e hora inválidas.";
-  if (values.end && !end) errors.scheduledEnd = "Data e hora inválidas.";
-  if (end && !values.start) errors.scheduledStart = "Informe o início do agendamento.";
-  if (start && end && end.getTime() <= start.getTime()) {
-    errors.scheduledEnd = "O fim precisa ser depois do início.";
-  }
-  if (rules.scheduleBlocked && values.start) {
-    errors.scheduledStart = "Aprove o orçamento antes de agendar a OS.";
+  if (values.date && !isValidDayKey(values.date)) errors.scheduledDate = "Data inválida.";
+  else if (rules.scheduleBlocked && values.date) {
+    errors.scheduledDate = "Aprove o orçamento antes de agendar a OS.";
   }
   // Itens travados (técnico): não vão na requisição, então não há o que validar.
   if (rules.itemsLocked) return errors;
   if (values.items.length > 50) errors.items = "No máximo 50 itens por OS.";
+  if (rules.requireItems && values.items.length === 0) {
+    errors.items = "Inclua pelo menos um serviço ou material (a OS já nasce aprovada).";
+  }
   values.items.forEach((item, i) => {
     if (!item.description.trim()) errors[`items.${i}.description`] = "Informe a descrição.";
     if (parseQuantity(item.quantity) === null) {
@@ -876,7 +846,13 @@ export function describeEvent(
   const status = (v: string | null) => (v ? (STATUS_LABELS[v as WorkOrderStatus] ?? v) : "—");
   switch (event.type) {
     case "CREATED":
-      return { title: "OS criada", detail: `Status inicial: ${status(event.toValue)}` };
+      // note = "Criada a partir do orçamento ORC-00001" (OS que veio de um orçamento).
+      return {
+        title: "OS criada",
+        detail: event.note?.trim()
+          ? `${event.note.trim()} · Status inicial: ${status(event.toValue)}`
+          : `Status inicial: ${status(event.toValue)}`,
+      };
     case "STATUS_CHANGED":
       return {
         title: `Status: ${status(event.toValue)}`,
@@ -891,15 +867,19 @@ export function describeEvent(
               : `${event.toValue} foi vinculado à OS`,
           }
         : { title: "Técnico removido", detail: `${event.fromValue ?? "—"} saiu da OS` };
-    case "RESCHEDULED":
+    case "RESCHEDULED": {
+      // Fase F: dias "2026-12-10"; antes: data e hora em ISO (histórico antigo).
+      const when = (v: string) =>
+        /^\d{4}-\d{2}-\d{2}$/.test(v) ? formatDayShort(v) : formatDateTime(v);
       return event.toValue
         ? {
             title: event.fromValue ? "Reagendada" : "Agendada",
             detail: event.fromValue
-              ? `${formatDateTime(event.fromValue)} → ${formatDateTime(event.toValue)}`
-              : `Para ${formatDateTime(event.toValue)}`,
+              ? `${when(event.fromValue)} → ${when(event.toValue)}`
+              : `Para ${when(event.toValue)}`,
           }
         : { title: "Agendamento removido", detail: "A OS ficou sem data marcada" };
+    }
     case "REOPENED":
       // Reabertura pela gestão: mostra o motivo que ficou registrado.
       return {
@@ -955,6 +935,16 @@ export function describeEvent(
         detail: [totals, reason].filter(Boolean).join(" · ") || "Itens alterados",
       };
     }
+    case "PAYMENT_UPDATED": {
+      // fromValue/toValue = "A receber" / "Pago"; note = forma de pagamento (PIX, CASH...).
+      const method = event.note ? (PAYMENT_METHOD_LABELS[event.note as PaymentMethod] ?? "") : "";
+      return {
+        title: `Pagamento: ${event.toValue ?? "—"}`,
+        detail: [`${event.fromValue ?? "—"} → ${event.toValue ?? "—"}`, method]
+          .filter(Boolean)
+          .join(" · "),
+      };
+    }
     default:
       return { title: "Dados atualizados", detail: "Resumo, itens ou outros campos" };
   }
@@ -967,7 +957,9 @@ export function describeEvent(
 export function eventTone(type: WorkOrderEventType): "danger" | "warn" | "ok" | "done" {
   if (type === "REPORT_FAILED" || type === "REPORT_SEND_FAILED") return "danger";
   if (type === "QUOTE_AMENDED") return "warn";
-  if (type === "QUOTE_APPROVED" || type === "REPORT_SENT") return "ok";
+  if (type === "QUOTE_APPROVED" || type === "REPORT_SENT" || type === "PAYMENT_UPDATED") {
+    return "ok";
+  }
   return "done";
 }
 
@@ -998,44 +990,6 @@ export function orderFieldErrors(err: unknown): OrderFormErrors {
     }
   }
   return errors;
-}
-
-/**
- * Distribui atendimentos que se sobrepõem em "faixas" lado a lado na coluna do dia
- * (como num calendário): cada grupo de horários encavalados divide a largura.
- * Devolve, para cada id, a faixa (0, 1, 2…) e quantas faixas o grupo dele tem.
- */
-export function layoutLanes(
-  events: { id: string; start: Date; end: Date }[],
-): Map<string, { lane: number; lanes: number }> {
-  const sorted = [...events].sort(
-    (a, b) => a.start.getTime() - b.start.getTime() || b.end.getTime() - a.end.getTime(),
-  );
-  const result = new Map<string, { lane: number; lanes: number }>();
-  let group: { id: string; lane: number }[] = [];
-  let laneEnds: number[] = [];
-  let groupEnd = -Infinity;
-  const closeGroup = () => {
-    for (const item of group) result.set(item.id, { lane: item.lane, lanes: laneEnds.length });
-    group = [];
-    laneEnds = [];
-  };
-  for (const event of sorted) {
-    const start = event.start.getTime();
-    // Começou depois que todo o grupo anterior terminou: fecha o grupo e abre outro.
-    if (start >= groupEnd) {
-      closeGroup();
-      groupEnd = -Infinity;
-    }
-    // Primeira faixa livre (que já terminou antes deste começar).
-    let lane = laneEnds.findIndex((end) => end <= start);
-    if (lane === -1) lane = laneEnds.length;
-    laneEnds[lane] = event.end.getTime();
-    group.push({ id: event.id, lane });
-    groupEnd = Math.max(groupEnd, event.end.getTime());
-  }
-  closeGroup();
-  return result;
 }
 
 /* ----------------------------------------------------------------------------------------

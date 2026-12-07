@@ -21,6 +21,8 @@ export type Permission =
   | "work-orders:read"
   | "work-orders:write"
   | "work-orders:assign"
+  | "quotes:read"
+  | "quotes:write"
   | "finance:read"
   | "finance:write"
   | "time-clock:read"

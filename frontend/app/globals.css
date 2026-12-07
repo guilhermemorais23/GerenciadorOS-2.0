@@ -6947,3 +6947,399 @@ label.btn-secondary:focus-within {
     min-height: 44px;
   }
 }
+
+/* ==========================================================================
+   Fase F — Orçamentos, Agenda por dia, Financeiro e cliente rápido.
+   Só reaproveita as variáveis de tema que já têm o par escuro/claro
+   (--panel, --line, --muted, --text, --ok-*, --warn-*, --info-*, --danger-*).
+   ========================================================================== */
+
+/* Cliente rápido: sugestão destacada pelo teclado (setas). */
+.os-picker-list li.active button {
+  background: var(--os-picker-hover);
+}
+/* No celular a lista de sugestões fica mais alta (dedo) e a fonte não dá zoom no iPhone. */
+@media (max-width: 760px) {
+  .os-picker .form-input {
+    font-size: 16px;
+  }
+  .os-picker-list {
+    max-height: 50vh;
+  }
+}
+
+/* Dica "comece pelo orçamento" na Nova OS. */
+.os-quote-tip {
+  margin-bottom: 14px;
+}
+
+/* Agenda sem horário: uma coluna por dia com a lista das OS. */
+.agenda-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.agenda-week.agenda-week-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.agenda-day-list {
+  min-width: 0;
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+}
+.agenda-day-list:last-child {
+  border-right: 0;
+}
+.agenda-day-list .agenda-day-head {
+  position: relative;
+  border-bottom: 1px solid var(--line);
+}
+.agenda-day-count {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  background: var(--info-bg);
+  color: var(--info-text);
+}
+.agenda-day-items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 6px;
+  min-height: 140px;
+}
+.agenda-day-empty {
+  margin: 8px 0 0;
+  font-size: 11px;
+  text-align: center;
+  color: var(--muted);
+}
+/* O cartão reaproveita as cores do bloco antigo (.agenda-event.blue/amber/...), sem posição fixa. */
+.agenda-event.agenda-card {
+  position: static;
+  width: 100%;
+  min-height: 44px;
+}
+.agenda-event.agenda-card b,
+.agenda-event.agenda-card small {
+  white-space: normal;
+}
+.agenda-event.agenda-card span {
+  font-size: 11px;
+}
+@media (max-width: 900px) {
+  /* Celular/tablet: os dias ficam um embaixo do outro, cada um com a sua lista. */
+  .agenda-week {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .agenda-day-list {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .agenda-day-list:last-child {
+    border-bottom: 0;
+  }
+  .agenda-day-list .agenda-day-head {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 8px;
+    height: 40px;
+    padding: 0 12px;
+  }
+  .agenda-day-items {
+    min-height: 0;
+    padding: 8px 10px;
+  }
+  .agenda-day-empty {
+    margin: 0;
+    text-align: left;
+  }
+  .agenda-event.agenda-card b {
+    font-size: 11px;
+  }
+  .agenda-event.agenda-card small {
+    font-size: 11px;
+  }
+  .agenda-event.agenda-card span {
+    font-size: 13px;
+  }
+}
+
+/* Financeiro e lista de orçamentos: totais em cartões e linhas em cartões. */
+.fin-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.fin-totals > div {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-areas:
+    "icon label"
+    "icon value"
+    "icon note";
+  column-gap: 12px;
+  row-gap: 2px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.fin-totals small {
+  grid-area: label;
+  font-size: 12px;
+  color: var(--muted);
+}
+.fin-totals b {
+  grid-area: value;
+  font-size: 22px;
+  color: var(--text);
+}
+.fin-totals > div > span:last-child {
+  grid-area: note;
+  font-size: 12px;
+  color: var(--muted);
+}
+.fin-total-icon {
+  grid-area: icon;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.fin-total-icon.amber {
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+  color: var(--warn-text);
+}
+.fin-total-icon.green {
+  background: var(--ok-bg);
+  border-color: var(--ok-line);
+  color: var(--ok-text);
+}
+.fin-total-icon.blue {
+  background: var(--info-bg);
+  border-color: var(--info-line);
+  color: var(--info-text);
+}
+.fin-totals .fin-bar {
+  display: block;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+.fin-bar i {
+  display: block;
+  height: 100%;
+  background: var(--ok-line);
+}
+.fin-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fin-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.fin-row-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.fin-row-main b,
+.quote-row-link {
+  color: var(--text);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.quote-row-link {
+  text-decoration: none;
+}
+.quote-row-link:hover {
+  text-decoration: underline;
+}
+.fin-row-refs {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.fin-row-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.fin-row-status small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.fin-row-value {
+  font-size: 15px;
+  white-space: nowrap;
+}
+.fin-row .btn-primary,
+.fin-row .btn-secondary {
+  min-height: 40px;
+  white-space: nowrap;
+}
+.quote-row {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+@media (max-width: 760px) {
+  .fin-totals {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  /* Celular: cliente em cima; situação e valor lado a lado; botão ocupa a largura toda. */
+  .fin-row,
+  .quote-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 12px;
+  }
+  .fin-row-main {
+    grid-column: 1 / -1;
+  }
+  .fin-row .btn-primary,
+  .fin-row .btn-secondary {
+    grid-column: 1 / -1;
+    width: 100%;
+    justify-content: center;
+    min-height: 44px;
+  }
+}
+
+/* Janela simples (pagar, aprovar e recusar). */
+.simple-dialog {
+  width: min(480px, 100%);
+}
+.simple-dialog-text {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.simple-dialog-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+.simple-dialog-grid {
+  display: grid;
+  gap: 14px;
+}
+@media (max-width: 760px) {
+  .simple-dialog {
+    padding: 20px 16px;
+  }
+  .simple-dialog .form-input {
+    font-size: 16px;
+  }
+  .simple-dialog .pdf-dialog-actions {
+    flex-direction: column-reverse;
+  }
+  .simple-dialog .pdf-dialog-actions > button {
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+  }
+}
+
+/* Detalhe do orçamento. */
+.quote-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--text);
+}
+.quote-status-bar.draft {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.quote-status-bar.approved {
+  border-color: var(--ok-line);
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+.quote-status-bar.rejected {
+  border-color: var(--danger-line);
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.quote-status-bar a {
+  color: inherit;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.quote-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.quote-items li {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.quote-items li > div {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.quote-items li > div b {
+  overflow-wrap: anywhere;
+}
+.quote-items li > div small {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--muted);
+}
+.quote-items .quote-items-total {
+  border-bottom: 0;
+  font-weight: 700;
+}
+.quote-notes {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: 13px;
+  color: var(--text);
+}

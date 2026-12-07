@@ -22,6 +22,7 @@ import {
   canOpenOrders,
   displayStatus,
   formatDateTime,
+  formatDayShort,
   orderListPath,
   priorityClass,
   summaryPath,
@@ -34,10 +35,10 @@ import { useApiQuery, useDebouncedValue } from "@/lib/use-api";
 
 type Tab = NonNullable<OrderListParams["tab"]>;
 
-/** Data mostrada na lista: a marcada; sem agendamento, a de abertura. */
+/** Data mostrada na lista: o dia marcado (sem hora); sem data, o dia/hora de abertura. */
 function rowDate(order: WorkOrderSummaryRow) {
-  return order.scheduledStart
-    ? formatDateTime(order.scheduledStart)
+  return order.scheduledDay
+    ? formatDayShort(order.scheduledDay)
     : `Aberta ${formatDateTime(order.createdAt)}`;
 }
 
@@ -171,7 +172,7 @@ export default function OrdersPage() {
         <div>
           <small>Atrasadas</small>
           <b className="stat-red">{s?.overdue ?? "–"}</b>
-          <span>horário de término passou</span>
+          <span>data marcada já passou</span>
         </div>
       </div>
       <section className="panel os-list-panel">
@@ -314,7 +315,7 @@ export default function OrdersPage() {
                   <th>CLIENTE</th>
                   <th>RESUMO / SERVIÇO</th>
                   <th>TÉCNICO</th>
-                  <th>DATA / HORÁRIO</th>
+                  <th>DATA</th>
                   <th>STATUS</th>
                   <th>PRIORIDADE</th>
                   <th className="num">TOTAL</th>
@@ -337,6 +338,8 @@ export default function OrdersPage() {
                         >
                           {o.code}
                         </Link>
+                        {/* OS criada pela aprovação de um orçamento: mostra de qual. */}
+                        {o.quote && <small className="os-row-sub">{o.quote.code}</small>}
                       </td>
                       <td>
                         <strong>
