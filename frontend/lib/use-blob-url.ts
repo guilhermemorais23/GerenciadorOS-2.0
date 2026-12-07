@@ -24,6 +24,8 @@ export function useBlobUrl(path: string | null): {
     let url: string | null = null;
     apiFetchBlob(path, { signal: controller.signal })
       .then(({ blob }) => {
+        // Resposta que chegou depois da troca/desmontagem: não cria endereço que ninguém libera.
+        if (controller.signal.aborted) return;
         url = URL.createObjectURL(blob);
         setState({ key: path, url });
       })

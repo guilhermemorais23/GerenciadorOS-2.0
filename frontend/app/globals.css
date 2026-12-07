@@ -4720,6 +4720,10 @@ button:disabled {
 .btn-danger {
   min-height: 44px;
   padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   border: 1px solid var(--danger-line);
   border-radius: 9px;
   background: transparent;

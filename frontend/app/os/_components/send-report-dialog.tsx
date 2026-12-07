@@ -143,7 +143,7 @@ export function SendReportDialog({
             <h2 id="send-report-title">Enviar relatório ao cliente</h2>
             <p>
               {current
-                ? `O PDF da ${order.code} foi gerado com fotos, assinatura e QR code.`
+                ? `O PDF da ${order.code} foi gerado, com QR code de verificação.`
                 : `Relatório da ${order.code}.`}
             </p>
           </div>

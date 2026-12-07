@@ -233,6 +233,12 @@ describe("preço dos itens por plano e papel", () => {
     expect(renamed.statusCode).toBe(403);
     expect(renamed.json().error.code).toBe("ITEM_LOCKED");
 
+    const retyped = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
+      items: [{ ...item, kind: "MATERIAL" }],
+    });
+    expect(retyped.statusCode).toBe(403);
+    expect(retyped.json().error.code).toBe("ITEM_LOCKED");
+
     const freeName = await call(c.cookies.tech, "PATCH", `/work-orders/${os.id}`, {
       items: [
         item,

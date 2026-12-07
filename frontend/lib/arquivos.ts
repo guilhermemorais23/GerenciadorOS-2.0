@@ -30,6 +30,8 @@ export function downloadBlob(blob: Blob, filename: string) {
 export async function openPdfInNewTab(load: () => Promise<BlobResult>, fallbackName: string) {
   const tab = window.open("", "_blank");
   if (tab) {
+    // A aba nova não precisa de acesso a esta página.
+    tab.opener = null;
     try {
       tab.document.title = "Carregando o PDF…";
       tab.document.body.textContent = "Carregando o PDF…";

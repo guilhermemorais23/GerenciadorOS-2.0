@@ -174,6 +174,7 @@ type ResolvedItem = {
 /** Item como já está gravado na OS (para comparar com o que veio na edição). */
 type StoredItem = {
   id: string;
+  kind: string;
   serviceId: string | null;
   description: string;
   unitPriceCents: number;
@@ -430,6 +431,7 @@ export class WorkOrdersService {
         items: {
           select: {
             id: true,
+            kind: true,
             serviceId: true,
             description: true,
             unitPriceCents: true,
@@ -1019,6 +1021,9 @@ export class WorkOrdersService {
         if (!item.description) throw invalid(`${path}.description`, "Informe a descrição.");
         if (!managesPrices && !stored.pricePending && item.description !== stored.description) {
           throw itemLocked("Técnico não muda a descrição de item com preço definido.");
+        }
+        if (!managesPrices && !stored.pricePending && item.kind !== stored.kind) {
+          throw itemLocked("Técnico não muda o tipo de item com preço definido.");
         }
         let unitPriceCents = stored.unitPriceCents;
         let pricePending = stored.pricePending;
