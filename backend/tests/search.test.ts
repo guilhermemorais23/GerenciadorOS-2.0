@@ -298,6 +298,26 @@ describe("GET /api/v1/search", () => {
     expect(items).toHaveLength(5);
   });
 
+  it("limite próprio: a 121ª busca no mesmo minuto recebe 429", async () => {
+    // App novo: o contador de requisições começa do zero (o geral fica bem alto).
+    const { app: fresh, prisma: freshPrisma } = await testApp({
+      LOGIN_RATE_LIMIT_MAX: "1000",
+      RATE_LIMIT_MAX: "10000",
+    });
+    try {
+      const org = await createTestOrganization(freshPrisma);
+      const owner = await createTestUser(freshPrisma, org.id, { role: "OWNER" });
+      const { cookie } = await loginAs(fresh, owner.email);
+      const hit = () =>
+        fresh.inject({ method: "GET", url: "/api/v1/search?q=ab", headers: { cookie } });
+      for (let i = 0; i < 120; i++) expect((await hit()).statusCode).toBe(200);
+      expect((await hit()).statusCode).toBe(429);
+    } finally {
+      await fresh.close();
+      await freshPrisma.$disconnect();
+    }
+  });
+
   it("% e _ não viram curinga", async () => {
     const c = await company();
     const body = (await search(c.cookies.owner, "%%")).json() as Body;

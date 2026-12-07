@@ -19,13 +19,14 @@ const searchQuerySchema = z.object({
  * Prefixo: /api/v1/search
  * Qualquer usuário de empresa logado pode chamar; o que volta depende das permissões
  * efetivas dele (cada grupo exige a leitura da tela correspondente). A empresa vem SEMPRE
- * da sessão. O limite de requisições é o geral da API (a barra já espera a pessoa parar
- * de digitar antes de chamar).
+ * da sessão. Limite próprio de 120 por minuto (por IP), abaixo do geral: cada busca lê
+ * até alguns milhares de linhas recentes da empresa, e a barra já espera a pessoa parar
+ * de digitar (uma pessoa digitando fica bem abaixo disso).
  */
 export async function searchRoutes(app: FastifyInstance, opts: { prisma: PrismaClient }) {
   const service = new SearchService(opts.prisma);
 
-  app.get("/", async (request) => {
+  app.get("/", { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } }, async (request) => {
     // actorOf exige sessão de empresa (401 sem login, 403 para o dono da plataforma).
     const actor = actorOf(request);
     const { q } = parse(searchQuerySchema, request.query);
