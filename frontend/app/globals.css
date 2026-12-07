@@ -4574,6 +4574,12 @@ button:disabled {
   flex-direction: column;
   gap: 18px;
 }
+/* A Nova OS e o Editar OS usam .cad-form junto com .new-os-layout: ali o formulário é o
+   grid de duas colunas (dados + resumo), e não a coluna do .cad-form. Em 760 px ou menos
+   o grid vira uma coluna só pela regra de .new-os-layout no @media. */
+.cad-form.new-os-layout {
+  display: grid;
+}
 .cad-form .form-input {
   min-height: 44px;
   font-size: 14px;
@@ -6850,7 +6856,9 @@ label.btn-secondary:focus-within {
   cursor: not-allowed;
   opacity: 0.7;
 }
-/* "Orçamento já aprovado pelo cliente" na criação da OS. */
+/* "Orçamento já aprovado pelo cliente" na criação da OS. O seletor com .new-os-form vence
+   .new-os-form label (display: block), que punha a caixa numa linha e o texto embaixo. */
+.new-os-form .os-quote-check,
 .os-quote-check {
   display: flex;
   align-items: flex-start;

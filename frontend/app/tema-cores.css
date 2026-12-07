@@ -796,17 +796,19 @@
 /*
  * Opções sim/não do PDF (Fase E, etapa 3): interruptores de Configurações › Relatório PDF.
  * O azul do ligado é o mesmo nos dois temas (é cor de botão); o desligado e a bolinha mudam.
+ * O trilho desligado tem pelo menos 3:1 contra o fundo do cartão (--panel2), para ser visto
+ * como controle: escuro 3,3:1 (trilho) e 4,3:1 (borda); claro 3,3:1 e 4,6:1.
  */
 :root {
-  --switch-off-bg: #2a3b52;
-  --switch-off-line: #3a5372;
+  --switch-off-bg: #5a7494;
+  --switch-off-line: #6b86a8;
   --switch-on-bg: #1264ed;
   --switch-thumb: #e8eef8;
 }
 
 :root[data-theme="light"] {
-  --switch-off-bg: #c3ccd8;
-  --switch-off-line: #a9b5c5;
+  --switch-off-bg: #7a8aa0;
+  --switch-off-line: #62728a;
   --switch-on-bg: #1264ed;
   --switch-thumb: #ffffff;
 }
