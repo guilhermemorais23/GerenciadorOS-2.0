@@ -299,18 +299,21 @@ export class ReportsService {
       return this.storage.get(key);
     };
 
-    const photos = await Promise.all(
-      order.photos.map(async (photo) => {
-        const data = await file(photo.fileKey);
-        return data
+    // Uma foto por vez: assim cada PDF ocupa no máximo um lugar na fila do sharp (que tem
+    // teto) e uma OS com muitas fotos não lota a fila sozinha (o que daria 503 BUSY).
+    const photos: Array<{ phase: string; caption: string; data: Buffer } | null> = [];
+    for (const photo of order.photos) {
+      const data = await file(photo.fileKey);
+      photos.push(
+        data
           ? {
               phase: photo.phase,
               caption: photo.caption ?? (photo.phase === "BEFORE" ? "Antes" : "Depois"),
               data: await photoForPdf(data),
             }
-          : null;
-      }),
-    );
+          : null,
+      );
+    }
     const signatureOf = async (role: string) => {
       const sig = order.signatures.find((s) => s.role === role);
       if (!sig) return null;

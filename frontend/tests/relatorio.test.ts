@@ -12,10 +12,13 @@ import {
   formatDateTimeLong,
   formatFileSize,
   formatPageCount,
+  formatVerifyCode,
   formatWarranty,
   groupHash,
   maskCpfOrCnpj,
   normalizeHexColor,
+  normalizeVerifyCode,
+  parseVerifyCodeParam,
   parseWarrantyDays,
   photoCaptionHeaders,
   photoErrorMessage,
@@ -425,5 +428,45 @@ describe("verificação pública", () => {
     expect(formatDateTimeLong(new Date(2026, 11, 6, 14, 5))).toBe("06/12/2026 às 14:05");
     expect(formatDateTimeLong(null)).toBe("—");
     expect(formatDateTimeLong("nada")).toBe("—");
+  });
+});
+
+describe("código de verificação da página pública", () => {
+  it("normaliza igual ao servidor: maiúsculas, sem hífens e sem espaços", () => {
+    expect(normalizeVerifyCode("7f3k-92qa-xm4p")).toBe("7F3K92QAXM4P");
+    expect(normalizeVerifyCode(" 7F3K 92QA XM4P ")).toBe("7F3K92QAXM4P");
+    expect(normalizeVerifyCode("7F3K92QAXM4P")).toBe("7F3K92QAXM4P");
+  });
+
+  it("recusa tamanho errado", () => {
+    expect(normalizeVerifyCode("")).toBeNull();
+    expect(normalizeVerifyCode("7F3K-92QA-XM4")).toBeNull();
+    expect(normalizeVerifyCode("7F3K-92QA-XM4P-0")).toBeNull();
+    expect(normalizeVerifyCode("7".repeat(200))).toBeNull();
+  });
+
+  it("recusa letras fora do alfabeto (I, L, O, U), símbolos e texto qualquer", () => {
+    // O servidor não troca O por 0 nem I/L por 1: aqui também não.
+    expect(normalizeVerifyCode("7F3K-92QA-XM4O")).toBeNull();
+    expect(normalizeVerifyCode("7F3K-92QA-XM4I")).toBeNull();
+    expect(normalizeVerifyCode("7F3K-92QA-XM4L")).toBeNull();
+    expect(normalizeVerifyCode("7F3K-92QA-XM4U")).toBeNull();
+    expect(normalizeVerifyCode("<script>x</a>")).toBeNull();
+    expect(normalizeVerifyCode("7F3K/92QA/XM4P")).toBeNull();
+    expect(normalizeVerifyCode(null)).toBeNull();
+    expect(normalizeVerifyCode(undefined)).toBeNull();
+  });
+
+  it("formata em grupos de 4", () => {
+    expect(formatVerifyCode("7F3K92QAXM4P")).toBe("7F3K-92QA-XM4P");
+  });
+
+  it("lê o parâmetro da URL (codificado ou não) e recusa o que não é código", () => {
+    expect(parseVerifyCodeParam("7F3K-92QA-XM4P")).toBe("7F3K92QAXM4P");
+    expect(parseVerifyCodeParam("7f3k%2092qa%20xm4p")).toBe("7F3K92QAXM4P");
+    expect(parseVerifyCodeParam("Golpe%20ligue%20para%200800")).toBeNull();
+    expect(parseVerifyCodeParam("%E0%A4%A")).toBeNull();
+    expect(parseVerifyCodeParam(["7F3K", "92QA"])).toBeNull();
+    expect(parseVerifyCodeParam(undefined)).toBeNull();
   });
 });

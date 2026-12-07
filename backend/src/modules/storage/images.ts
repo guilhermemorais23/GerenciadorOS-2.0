@@ -18,6 +18,8 @@ export const IMAGE_LIMITS = {
   maxInputPixels: 24_000_000,
   /** Quantas imagens o servidor processa ao mesmo tempo (as demais esperam na fila). */
   maxConcurrent: 2,
+  /** Quantas imagens podem esperar na fila. Passou disso: 503 BUSY (tente de novo). */
+  maxQueued: 20,
   /** Lado maior da foto gravada. */
   photoMaxSide: 1600,
   logoMaxSide: 600,
@@ -71,16 +73,27 @@ function checkUpload(data: Buffer, allowed: readonly ImageType[]): ImageType {
 
 export type ProcessedImage = { data: Buffer; width: number; height: number };
 
+function busy() {
+  return new AppError(
+    503,
+    "BUSY",
+    "Muitas imagens sendo processadas agora. Tente de novo em alguns segundos.",
+  );
+}
+
 /**
  * Fila simples: no máximo IMAGE_LIMITS.maxConcurrent processamentos do sharp ao mesmo
- * tempo. Decodificar foto grande usa muita memória; vários uploads juntos não podem
- * derrubar o servidor.
+ * tempo e no máximo IMAGE_LIMITS.maxQueued esperando. Decodificar foto grande usa muita
+ * memória; vários uploads juntos não podem derrubar o servidor, e a fila de espera também
+ * não pode crescer sem fim (cada pedido parado segura o arquivo inteiro na memória).
  */
 let running = 0;
 const waiting: Array<() => void> = [];
 
 export async function withImageSlot<T>(work: () => Promise<T>): Promise<T> {
   if (running >= IMAGE_LIMITS.maxConcurrent) {
+    // Fila cheia: recusa ANTES de pegar vaga (nada para devolver, nada vaza).
+    if (waiting.length >= IMAGE_LIMITS.maxQueued) throw busy();
     await new Promise<void>((resolve) => waiting.push(resolve));
   } else {
     running++;
@@ -95,6 +108,11 @@ export async function withImageSlot<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Só para os testes: quantas imagens estão processando e quantas esperam na fila. */
+export function imageQueueStateForTests() {
+  return { running, waiting: waiting.length };
+}
+
 /** Decodifica com teto de pixels; erro de decodificação vira 415 (não 500). */
 async function reencode(data: Buffer, build: (image: Sharp) => Sharp): Promise<ProcessedImage> {
   try {
@@ -104,7 +122,9 @@ async function reencode(data: Buffer, build: (image: Sharp) => Sharp): Promise<P
       ).toBuffer({ resolveWithObject: true }),
     );
     return { data: output.data, width: output.info.width, height: output.info.height };
-  } catch {
+  } catch (err) {
+    // Fila cheia (503 BUSY) passa adiante; só erro do sharp vira "imagem inválida".
+    if (err instanceof AppError) throw err;
     throw unsupported();
   }
 }

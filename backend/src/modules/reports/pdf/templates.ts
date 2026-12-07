@@ -418,6 +418,10 @@ function band(c: Canvas, data: ReportData) {
   c.line(data.company.name, X + 74, 44, 440, p(17, { font: "B", color: col.on }));
   const sub = [data.company.document, data.company.contact].filter(Boolean).join(" · ");
   c.line(sub, X + 74, 68, 440, p(11.5, { color: col.on }));
+  // Endereço da empresa numa linha própria (cabe ao lado da logo, acima do título).
+  if (data.company.address) {
+    c.line(data.company.address, X + 74, 86, 440, p(11.5, { color: col.on }));
+  }
   const status = "Concluída";
   const st = p(12, { font: "B" });
   const sw = c.width(status, st) + 24;
@@ -450,12 +454,8 @@ function band(c: Canvas, data: ReportData) {
       bold: true,
     },
     { label: "LOCAL", value: data.customer.address ?? DASH, sub: "", bold: false },
-    {
-      label: "SERVIÇO",
-      value: data.serviceType ?? DASH,
-      sub: data.payment ? `Pagamento: ${data.payment}` : "",
-      bold: false,
-    },
+    // O pagamento fica só embaixo da tabela, ao lado do total (sem repetir aqui).
+    { label: "SERVIÇO", value: data.serviceType ?? DASH, sub: "", bold: false },
   ];
   const cardInner = cardW - 32;
   const cardH =
@@ -664,9 +664,8 @@ function minimal(c: Canvas, data: ReportData) {
   if (data.logo) c.imageFit(data.logo, X, 64, 110, 44);
   else logo(c, data, X, 64, 44, 44, 4);
   let ry = 64;
-  for (const line of [data.company.name, data.company.document, data.company.contact].filter(
-    (v): v is string => !!v,
-  )) {
+  // Nome, documento, contato e endereço da empresa, alinhados à direita.
+  for (const line of [data.company.name, ...companyLines(data)]) {
     c.line(line, PAGE_W - X - 360, ry, 360, { ...p(11.5, { color: GRAY.soft }), align: "right" });
     ry += c.lineHeight(p(11.5)) + 4;
   }
@@ -876,6 +875,10 @@ function compact(c: Canvas, data: ReportData) {
     440,
     p(11, { color: GRAY.soft }),
   );
+  // Endereço da empresa na linha de baixo (antes do traço colorido).
+  if (data.company.address) {
+    c.line(data.company.address, X + 60, 78, 440, p(11, { color: GRAY.soft }));
+  }
   c.line("RELATÓRIO · CONCLUÍDA", PAGE_W - X - 200, 40, 200, {
     ...p(9.5, { font: "B", color: col.brand, spacing: 0.76 }),
     align: "right",

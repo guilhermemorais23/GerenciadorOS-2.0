@@ -65,8 +65,11 @@ export class LogMailer implements Mailer {
   constructor(private readonly log: FastifyBaseLogger) {}
 
   async send(message: MailMessage) {
+    // Com anexo = relatório da OS para o cliente; sem anexo = alerta da plataforma.
+    const kind = message.attachments?.length ? "relatório" : "alerta";
     this.log.info(
       {
+        kind,
         subject: message.subject,
         // E-mail com anexo vai para o cliente: o texto (mensagem livre, endereços) não vai
         // para o log, só o tamanho. Alertas da plataforma (sem anexo) mostram o texto.
@@ -79,7 +82,7 @@ export class LogMailer implements Mailer {
           bytes: a.content.length,
         })),
       },
-      "E-mail de alerta NÃO enviado (RESEND_API_KEY vazio) — conteúdo abaixo",
+      `E-mail ${kind === "relatório" ? "do relatório" : "de alerta"} NÃO enviado (RESEND_API_KEY vazio) — conteúdo abaixo`,
     );
   }
 }

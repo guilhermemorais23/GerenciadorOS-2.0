@@ -246,6 +246,50 @@ export function samplePath(template: ReportTemplate, color: string): string {
   return `${SETTINGS}/sample?${query.toString()}`;
 }
 
+/* ----------------------------------------------------------------------------------------
+ * Código de verificação do PDF (igual a backend/src/modules/reports/verify-code.ts)
+ * -------------------------------------------------------------------------------------- */
+
+/** Alfabeto base32 Crockford sem I, L, O e U (letras que se confundem com números). */
+export const VERIFY_CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+export const VERIFY_CODE_LENGTH = 12;
+
+/**
+ * "7f3k 92qa-xm4p" -> "7F3K92QAXM4P"; null se não tiver o formato certo.
+ * Normaliza igual ao servidor: maiúsculas, sem espaços e sem hífens. O servidor NÃO troca
+ * letras parecidas (O por 0, I/L por 1), então aqui também não: "O" deixa o código inválido.
+ */
+export function normalizeVerifyCode(input: string | null | undefined): string | null {
+  if (typeof input !== "string") return null;
+  // Texto muito longo nunca é um código: corta antes de processar.
+  if (input.length > 64) return null;
+  const code = input.toUpperCase().replace(/[\s-]/g, "");
+  if (code.length !== VERIFY_CODE_LENGTH) return null;
+  for (const ch of code) if (!VERIFY_CODE_ALPHABET.includes(ch)) return null;
+  return code;
+}
+
+/** "7F3K92QAXM4P" -> "7F3K-92QA-XM4P" (forma impressa no PDF). */
+export function formatVerifyCode(code: string): string {
+  return (code.match(/.{1,4}/g) ?? []).join("-");
+}
+
+/**
+ * Parâmetro [code] da URL -> código normalizado, ou null quando o formato é inválido.
+ * O parâmetro pode vir codificado ("7F3K%2092QA") ou repetido (catch-all); o que não der
+ * para decodificar é inválido. Assim a página nunca mostra nem consulta texto arbitrário.
+ */
+export function parseVerifyCodeParam(raw: string | string[] | null | undefined): string | null {
+  if (typeof raw !== "string") return null;
+  let text: string;
+  try {
+    text = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  return normalizeVerifyCode(text);
+}
+
 /** Consulta pública do código do QR (sem login). */
 export function verifyPath(code: string): string {
   return `/api/v1/public/reports/${encodeURIComponent(code.trim())}`;

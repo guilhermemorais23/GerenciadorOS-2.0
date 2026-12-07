@@ -16,7 +16,9 @@ import { canHashFiles, sha256OfFile } from "@/lib/arquivos";
 import {
   formatDateTimeLong,
   formatPageCount,
+  formatVerifyCode,
   groupHash,
+  parseVerifyCodeParam,
   sameSha256,
   verifyPath,
   type PublicReport,
@@ -31,7 +33,10 @@ import { useApiQuery } from "@/lib/use-api";
  * enviado) e compara com o hash registrado.
  */
 export default function VerifyReportPage() {
-  const { code } = useParams<{ code: string }>();
+  const params = useParams<{ code: string }>();
+  // Valida o formato ANTES de consultar a API ou mostrar qualquer coisa: o texto da URL
+  // nunca aparece na tela; só a forma normalizada (XXXX-XXXX-XXXX) de um código válido.
+  const code = parseVerifyCodeParam(params?.code);
   const query = useApiQuery<PublicReport>(code ? verifyPath(code) : null);
   const report = query.data && !query.error ? query.data : undefined;
   const notFound = query.error?.status === 404 || query.error?.status === 400;
@@ -44,7 +49,19 @@ export default function VerifyReportPage() {
         </div>
         <h1>Verificação de documento</h1>
 
-        {query.loading && !query.error ? (
+        {!code ? (
+          <div className="verify-status bad" role="alert">
+            <XCircle size={24} aria-hidden />
+            <div>
+              <b>Código inválido</b>
+              <p>
+                O endereço aberto não tem um código de verificação válido. O código tem 12 letras e
+                números, no formato XXXX-XXXX-XXXX: confira o código impresso no PDF ou leia o QR
+                code de novo.
+              </p>
+            </div>
+          </div>
+        ) : query.loading && !query.error ? (
           <div className="verify-status neutral" role="status">
             <Loader2 size={22} className="spin" aria-hidden />
             <div>
@@ -57,8 +74,8 @@ export default function VerifyReportPage() {
             <div>
               <b>Documento não encontrado</b>
               <p>
-                O código <code>{code}</code> não corresponde a nenhum relatório emitido. Confira o
-                código impresso no PDF ou fale com a empresa que enviou.
+                O código <code>{formatVerifyCode(code)}</code> não corresponde a nenhum relatório
+                emitido. Confira o código impresso no PDF ou fale com a empresa que enviou.
               </p>
             </div>
           </div>

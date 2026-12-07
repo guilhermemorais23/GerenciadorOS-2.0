@@ -301,6 +301,9 @@ function SignatureForm({
             ? "Quadro de assinatura do cliente"
             : "Quadro de assinatura do técnico"
         }
+        // Começou a desenhar ou limpou o quadro: o aviso anterior ("Assine no quadro…")
+        // não vale mais.
+        onChange={() => setError("")}
       />
       {error && (
         <div className="cad-notice danger" role="alert">
