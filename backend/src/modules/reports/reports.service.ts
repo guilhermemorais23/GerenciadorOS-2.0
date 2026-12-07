@@ -56,6 +56,15 @@ export const SEND_LIMITS = {
 
 const DAY_MS = 86_400_000;
 
+/**
+ * Nome do arquivo do PDF, igual no download e no anexo do e-mail:
+ * Relatorio-OS-00011.pdf na primeira versão e Relatorio-OS-00011-v2.pdf nas seguintes.
+ */
+export function reportFilename(number: number, version: number): string {
+  const code = formatWorkOrderNumber(number);
+  return `Relatorio-${code}${version > 1 ? `-v${version}` : ""}.pdf`;
+}
+
 /** Versão do PDF como sai na API (sem a chave do arquivo). */
 const reportFields = {
   id: true,
@@ -83,13 +92,15 @@ type ReportRow = {
   createdAt: Date;
 };
 
-/** Envio (fila) como sai da consulta. */
+/**
+ * Envio (fila) como sai da consulta. A mensagem livre (`message`) NÃO é lida aqui: ela só
+ * vai no e-mail (a fila lê direto do banco) e não aparece na lista nem no acompanhamento.
+ */
 const deliveryFields = {
   id: true,
   channel: true,
   destination: true,
   copyTo: true,
-  message: true,
   status: true,
   attempts: true,
   lastError: true,
@@ -106,7 +117,6 @@ type DeliveryRow = {
   channel: string;
   destination: string;
   copyTo: string | null;
-  message: string | null;
   status: string;
   attempts: number;
   lastError: string | null;
@@ -464,8 +474,7 @@ export class ReportsService {
     assertOwnedKey(row.fileKey, actor.organizationId);
     const data = await this.storage.get(row.fileKey);
     if (!data) throw new AppError(404, "REPORT_NOT_FOUND", "PDF não encontrado.");
-    const code = formatWorkOrderNumber(order.number);
-    return { data, filename: `Relatorio-${code}${row.version > 1 ? `-v${row.version}` : ""}.pdf` };
+    return { data, filename: reportFilename(order.number, row.version) };
   }
 
   /**
@@ -599,10 +608,18 @@ export class ReportsService {
     return this.toDeliveryResponse(created, false);
   }
 
-  /** 5 por OS e 100 por empresa em 24 h (pedidos que não falharam). */
+  /**
+   * 5 por OS e 100 por empresa em 24 h. Contam os pedidos na fila, enviados e também os que
+   * FALHARAM depois de tentar (attempts > 0): cada tentativa chegou a falar com o provedor,
+   * e sem isso e-mails recusados (4xx) poderiam ser repetidos sem limite. Só não conta o
+   * FAILED que nem chegou a ser tentado.
+   */
   private async checkSendLimits(organizationId: string, workOrderId: string) {
     const since = new Date(Date.now() - DAY_MS);
-    const counted = { createdAt: { gte: since }, status: { not: "FAILED" } };
+    const counted = {
+      createdAt: { gte: since },
+      NOT: { status: "FAILED", attempts: 0 },
+    };
     const [perOrder, perOrg] = await Promise.all([
       this.prisma.reportDelivery.count({ where: { organizationId, workOrderId, ...counted } }),
       this.prisma.reportDelivery.count({ where: { organizationId, ...counted } }),
@@ -636,12 +653,20 @@ export class ReportsService {
     };
   }
 
-  /** Envio como sai na listagem e no acompanhamento (com a versão do PDF). */
-  private toDeliveryApi(row: DeliveryRow & { report: { version: number; verifyCode: string } }) {
+  /**
+   * Envio como sai na listagem e no acompanhamento (com a versão do PDF). Sem a mensagem
+   * livre e sem a chave de idempotência; a cópia (e-mail de quem pediu) só para a gestão —
+   * técnico e financeiro recebem null.
+   */
+  private toDeliveryApi(
+    actor: Actor,
+    row: DeliveryRow & { report: { version: number; verifyCode: string } },
+  ) {
     const { report, idempotencyKey: _key, ...rest } = row;
     void _key;
     return {
       ...rest,
+      copyTo: MANAGEMENT_ROLES.includes(actor.role) ? rest.copyTo : null,
       reportVersion: report.version,
       reportVerifyCode: formatVerifyCode(report.verifyCode),
     };
@@ -656,7 +681,7 @@ export class ReportsService {
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 100,
     });
-    return { data: rows.map((row) => this.toDeliveryApi(row)) };
+    return { data: rows.map((row) => this.toDeliveryApi(actor, row)) };
   }
 
   /** Um envio (a tela consulta até sair de PENDING/SENDING e mostra o aviso). */
@@ -667,7 +692,7 @@ export class ReportsService {
       select: { ...deliveryFields, report: { select: { version: true, verifyCode: true } } },
     });
     if (!row) throw new AppError(404, "DELIVERY_NOT_FOUND", "Envio não encontrado.");
-    return this.toDeliveryApi(row);
+    return this.toDeliveryApi(actor, row);
   }
 
   /**
@@ -680,7 +705,13 @@ export class ReportsService {
     const orgId = delivery.organizationId;
     const report = await this.prisma.workOrderReport.findFirst({
       where: { id: delivery.reportId, workOrderId: delivery.workOrderId, organizationId: orgId },
-      select: { fileKey: true, status: true, supersededAt: true, verifyCode: true },
+      select: {
+        fileKey: true,
+        status: true,
+        supersededAt: true,
+        verifyCode: true,
+        version: true,
+      },
     });
     if (!report?.fileKey || report.status !== "READY") {
       throw new PermanentDeliveryError("PDF desta versão não está disponível.");
@@ -715,7 +746,12 @@ ${delivery.message}`
       text,
       html,
       attachments: [
-        { filename: `Relatorio-${code}.pdf`, content: pdf, contentType: "application/pdf" },
+        // Mesmo nome do download (com -v2, -v3... a partir da segunda versão).
+        {
+          filename: reportFilename(order.number, report.version),
+          content: pdf,
+          contentType: "application/pdf",
+        },
       ],
     });
   }

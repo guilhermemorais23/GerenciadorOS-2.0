@@ -398,6 +398,16 @@ export class WorkOrdersService {
         "Técnicos não abrem OS. Peça ao gestor para abrir e atribuir a você.",
       );
     }
+    // Criar já com o orçamento aprovado é aprovar: só a gestão (mesma regra da rota de
+    // aprovação). Defesa em profundidade: hoje só a gestão chega aqui, mas a regra não
+    // depende das permissões da rota continuarem assim.
+    if (input.approveQuote && !canEditItems(actor.role)) {
+      throw new AppError(
+        403,
+        "FORBIDDEN",
+        "Só o dono, o administrador ou o gestor aprovam o orçamento.",
+      );
+    }
     const orgId = actor.organizationId;
     if (input.technicianId && !this.canAssign(actor)) {
       throw new AppError(403, "FORBIDDEN", "Seu plano ou perfil não permite atribuir técnicos.");
@@ -644,8 +654,15 @@ export class WorkOrdersService {
       // caminho, esta edição é recusada em vez de mexer numa OS já fechada.
       const result = await tx.workOrder.updateMany({
         // O escopo de novo: se a OS foi reatribuída no meio do caminho, o técnico
-        // antigo não grava mais nela.
-        where: { AND: [this.scope(actor), { id, status: current.status }] },
+        // antigo não grava mais nela. O estado do orçamento também: se alguém aprovou entre
+        // a leitura e a gravação, a edição "de rascunho" (itens sem motivo) não passa por
+        // cima do orçamento aprovado — dá 409 e a tela recarrega.
+        where: {
+          AND: [
+            this.scope(actor),
+            { id, status: current.status, quoteStatus: current.quoteStatus },
+          ],
+        },
         data,
       });
       if (result.count === 0) {
@@ -871,11 +888,35 @@ export class WorkOrdersService {
         "Esta OS é de antes do orçamento e não precisa de aprovação.",
       );
     }
+    // Conferência rápida antes de abrir a transação (erro claro sem custo de escrita).
     assertQuoteApprovable(current.items);
     await this.prisma.$transaction(async (tx) => {
-      // Só aprova se ainda está em rascunho (dois cliques aprovam uma vez só).
+      // Relê itens e total DENTRO da transação: se alguém mudou os itens entre a leitura
+      // de cima e aqui, a aprovação vale para o que está gravado agora (e não para a
+      // lista antiga). A regra e o total do evento usam estes dados relidos.
+      const fresh = await tx.workOrder.findFirst({
+        where: { AND: [this.scope(actor), { id, organizationId: orgId }] },
+        select: {
+          quoteStatus: true,
+          totalCents: true,
+          updatedAt: true,
+          items: { select: { pricePending: true } },
+        },
+      });
+      if (!fresh) throw notFound();
+      if (fresh.quoteStatus !== "DRAFT") {
+        throw new AppError(409, "QUOTE_ALREADY_APPROVED", "O orçamento desta OS já foi aprovado.");
+      }
+      assertQuoteApprovable(fresh.items);
+      // Só aprova se ainda está em rascunho (dois cliques aprovam uma vez só) e se a OS
+      // não mudou desde a releitura (updatedAt igual): outra edição no meio dá 409.
       const result = await tx.workOrder.updateMany({
-        where: { AND: [this.scope(actor), { id, organizationId: orgId, quoteStatus: "DRAFT" }] },
+        where: {
+          AND: [
+            this.scope(actor),
+            { id, organizationId: orgId, quoteStatus: "DRAFT", updatedAt: fresh.updatedAt },
+          ],
+        },
         data: {
           quoteStatus: "APPROVED",
           quoteApprovedAt: new Date(),
@@ -883,9 +924,13 @@ export class WorkOrdersService {
         },
       });
       if (result.count === 0) {
-        throw new AppError(409, "QUOTE_ALREADY_APPROVED", "O orçamento desta OS já foi aprovado.");
+        throw new AppError(
+          409,
+          "WORK_ORDER_CHANGED",
+          "A OS foi alterada por outra pessoa. Recarregue a página.",
+        );
       }
-      await this.event(tx, actor, id, "QUOTE_APPROVED", null, formatMoney(current.totalCents));
+      await this.event(tx, actor, id, "QUOTE_APPROVED", null, formatMoney(fresh.totalCents));
     });
     return this.get(actor, id);
   }

@@ -7,17 +7,22 @@
 // - antes de enviar, marca SENDING com update condicional (só se ainda está PENDING): duas
 //   voltas da fila nunca pegam o mesmo envio;
 // - até 3 tentativas, com espera de 30 s e depois 2 min (nextAttemptAt); depois, FAILED;
-// - falha "permanente" (PDF substituído ou arquivo sumiu) vira FAILED na hora;
+// - falha "permanente" (PDF substituído, arquivo sumiu ou o Resend recusou com 4xx, menos
+//   429) vira FAILED na hora;
+// - se gravar a falha der erro, o envio volta para PENDING com nova tentativa agendada;
+// - envio preso em SENDING há mais que a validade (sendingLeaseMs, padrão 10 min, contada
+//   pelo updatedAt) volta para PENDING a cada passagem da fila;
 // - ao subir o servidor (onReady), o que ficou SENDING volta para PENDING e a fila roda.
 //   Se o servidor caiu DEPOIS de o e-mail sair e ANTES de gravar SENT, esse envio sai de
 //   novo: aceitamos esse caso raro (e-mail repetido) em troca de nunca perder um envio.
-//   Isso vale porque hoje há UM processo só; com vários servidores, a recuperação precisa
-//   de dono/validade por envio (lease) antes de devolver SENDING para PENDING.
+//   Isso vale porque hoje há UM processo só. A validade (sendingLeaseMs) já existe, mas o
+//   recover() da subida devolve TODO SENDING; com vários servidores, ele precisa passar a
+//   respeitar a validade (e ter dono por envio) antes de rodar em paralelo.
 import type { FastifyBaseLogger } from "fastify";
 import type { PrismaClient } from "../../database.js";
 import { notifyWorkOrderSent } from "../notifications/notifications.service.js";
 import { recordWorkOrderEvent } from "../work-orders/work-order-access.js";
-import { PermanentDeliveryError, shortDeliveryError } from "./delivery-rules.js";
+import { isPermanentDeliveryError, shortDeliveryError } from "./delivery-rules.js";
 
 /** Envio como a fila entrega para quem manda o e-mail. */
 export type QueuedDelivery = {
@@ -37,11 +42,20 @@ export type QueuedDelivery = {
 export type DeliveryQueueOptions = {
   /** Espera antes da 2ª, 3ª... tentativa. O total de tentativas é este tamanho + 1. */
   retryDelaysMs: readonly number[];
+  /**
+   * Validade de um envio em SENDING (pelo updatedAt). Passou disso, a fila entende que ele
+   * ficou preso (erro ao gravar o resultado) e o devolve para PENDING. Padrão: 10 min.
+   */
+  sendingLeaseMs?: number;
 };
+
+/** Validade padrão de um envio em SENDING: 10 minutos. */
+export const DEFAULT_SENDING_LEASE_MS = 10 * 60_000;
 
 /** Padrão: 3 tentativas — na hora, depois de 30 s e depois de 2 min. */
 export const DEFAULT_DELIVERY_QUEUE_OPTIONS: DeliveryQueueOptions = {
   retryDelaysMs: [30_000, 120_000],
+  sendingLeaseMs: DEFAULT_SENDING_LEASE_MS,
 };
 
 const queuedFields = {
@@ -65,6 +79,7 @@ export class ReportDeliveryQueue {
   private timer: NodeJS.Timeout | null = null;
   private stopped = false;
   private readonly maxAttempts: number;
+  private readonly leaseMs: number;
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -74,6 +89,7 @@ export class ReportDeliveryQueue {
     private readonly options: DeliveryQueueOptions = DEFAULT_DELIVERY_QUEUE_OPTIONS,
   ) {
     this.maxAttempts = options.retryDelaysMs.length + 1;
+    this.leaseMs = options.sendingLeaseMs ?? DEFAULT_SENDING_LEASE_MS;
   }
 
   /**
@@ -142,6 +158,7 @@ export class ReportDeliveryQueue {
 
   /** Processa os envios que já podem sair, um por vez; depois agenda a próxima tentativa. */
   private async loop() {
+    await this.releaseStaleSending();
     while (!this.stopped) {
       const now = new Date();
       const next = await this.prisma.reportDelivery.findFirst({
@@ -158,15 +175,49 @@ export class ReportDeliveryQueue {
     if (!this.stopped) await this.scheduleNextRetry();
   }
 
-  /** Arma um timer para a próxima tentativa agendada (se houver). */
-  private async scheduleNextRetry() {
-    const waiting = await this.prisma.reportDelivery.findFirst({
-      where: { status: "PENDING", nextAttemptAt: { not: null } },
-      orderBy: { nextAttemptAt: "asc" },
-      select: { nextAttemptAt: true },
+  /**
+   * Devolve para PENDING os envios presos em SENDING há mais que a validade (updatedAt
+   * antigo). Acontece quando o e-mail falhou e nem a gravação da falha deu certo. Como no
+   * recover(), o raro e-mail repetido é aceito em troca de nunca perder um envio.
+   * Devolve quantos voltaram.
+   */
+  async releaseStaleSending(): Promise<number> {
+    const result = await this.prisma.reportDelivery.updateMany({
+      where: { status: "SENDING", updatedAt: { lt: new Date(Date.now() - this.leaseMs) } },
+      data: { status: "PENDING", nextAttemptAt: null },
     });
-    if (!waiting?.nextAttemptAt || this.stopped) return;
-    const delay = Math.max(0, waiting.nextAttemptAt.getTime() - Date.now());
+    if (result.count > 0) {
+      this.log.warn(
+        { count: result.count, leaseMs: this.leaseMs },
+        "Envios do PDF presos em SENDING voltaram para a fila",
+      );
+    }
+    return result.count;
+  }
+
+  /**
+   * Arma um timer para a próxima tentativa agendada (se houver) ou para o fim da validade
+   * de um envio preso em SENDING (o que vier primeiro).
+   */
+  private async scheduleNextRetry() {
+    const [waiting, stuck] = await Promise.all([
+      this.prisma.reportDelivery.findFirst({
+        where: { status: "PENDING", nextAttemptAt: { not: null } },
+        orderBy: { nextAttemptAt: "asc" },
+        select: { nextAttemptAt: true },
+      }),
+      this.prisma.reportDelivery.findFirst({
+        where: { status: "SENDING" },
+        orderBy: { updatedAt: "asc" },
+        select: { updatedAt: true },
+      }),
+    ]);
+    const times = [
+      waiting?.nextAttemptAt?.getTime(),
+      stuck ? stuck.updatedAt.getTime() + this.leaseMs + 1 : undefined,
+    ].filter((t): t is number => t !== undefined);
+    if (times.length === 0 || this.stopped) return;
+    const delay = Math.max(0, Math.min(...times) - Date.now());
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = null;
@@ -195,7 +246,12 @@ export class ReportDeliveryQueue {
     try {
       await this.send({ ...delivery, attempts: attempt });
     } catch (err) {
-      await this.failed(delivery, attempt, err, context);
+      try {
+        await this.failed(delivery, attempt, err, context);
+      } catch (saveErr) {
+        // Não conseguiu gravar a falha: não deixa o envio preso em SENDING.
+        await this.backToQueue(delivery, attempt, err, saveErr, context);
+      }
       return;
     }
     await this.sent(delivery);
@@ -240,7 +296,46 @@ export class ReportDeliveryQueue {
       );
       await this.prisma.reportDelivery
         .update({ where: { id: delivery.id }, data: { status: "SENT", sentAt: new Date() } })
-        .catch(() => undefined);
+        .catch((saveErr: unknown) => {
+          // Nem o SENT simples gravou: fica SENDING e, passada a validade, sai de novo
+          // (e-mail repetido, caso raro). Registrado para a equipe acompanhar.
+          this.log.error(
+            { err: saveErr, deliveryId: delivery.id, workOrderId: delivery.workOrderId },
+            "Não foi possível marcar o envio do PDF como enviado",
+          );
+        });
+    }
+  }
+
+  /**
+   * Gravar a falha deu erro (banco ocupado, por exemplo): devolve o envio para PENDING com
+   * nova tentativa agendada, só se ele ainda está SENDING. Se nem isso gravar, registra no
+   * log e a validade (releaseStaleSending) devolve o envio depois.
+   */
+  private async backToQueue(
+    delivery: QueuedDelivery,
+    attempt: number,
+    err: unknown,
+    saveErr: unknown,
+    context: Record<string, unknown>,
+  ) {
+    const reason = shortDeliveryError(err);
+    const delays = this.options.retryDelaysMs;
+    const wait = delays[Math.min(attempt, delays.length) - 1] ?? 0;
+    try {
+      await this.prisma.reportDelivery.updateMany({
+        where: { id: delivery.id, status: "SENDING" },
+        data: { status: "PENDING", lastError: reason, nextAttemptAt: new Date(Date.now() + wait) },
+      });
+      this.log.error(
+        { ...context, reason, err: saveErr, retryInMs: wait },
+        "Falha ao gravar o resultado do envio do PDF; voltou para a fila",
+      );
+    } catch (backErr) {
+      this.log.error(
+        { ...context, reason, err: backErr, leaseMs: this.leaseMs },
+        "Envio do PDF ficou em SENDING; volta para a fila quando vencer a validade",
+      );
     }
   }
 
@@ -252,7 +347,8 @@ export class ReportDeliveryQueue {
     context: Record<string, unknown>,
   ) {
     const reason = shortDeliveryError(err);
-    const permanent = err instanceof PermanentDeliveryError;
+    // PDF substituído/sumido ou recusa 4xx do Resend (menos 429): não adianta repetir.
+    const permanent = isPermanentDeliveryError(err);
     if (!permanent && attempt < this.maxAttempts) {
       const wait = this.options.retryDelaysMs[attempt - 1] ?? 0;
       await this.prisma.reportDelivery.update({

@@ -4,15 +4,20 @@
 // - WhatsApp/Ambos ainda indisponíveis (422);
 // - falha do e-mail: 3 tentativas e depois FAILED com evento no histórico;
 // - reinício do servidor: PENDING/SENDING gravados saem uma vez só;
-// - ordem de chegada (FIFO), limites diários, histórico, sino e isolamento entre empresas.
+// - ordem de chegada (FIFO), limites diários, histórico, sino e isolamento entre empresas;
+// - recusa 4xx do Resend (menos 429) é permanente; envio preso em SENDING volta para a fila;
+// - lista sem a mensagem livre e com a cópia só para a gestão; anexo com o nome do download.
 import { createHash } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { FastifyInstance } from "fastify";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import type { PrismaClient } from "../src/database.js";
 import { MemoryMailer, type MailMessage } from "../src/modules/alerts/mailer.js";
+import { ReportDeliveryQueue, type QueuedDelivery } from "../src/modules/reports/delivery-queue.js";
 import {
   deliveryKeyBase,
   deliveryRequestPlan,
+  isPermanentDeliveryError,
+  PermanentDeliveryError,
   shortDeliveryError,
 } from "../src/modules/reports/delivery-rules.js";
 import { MemoryStorage } from "../src/modules/storage/file-storage.js";
@@ -205,6 +210,23 @@ describe("chave de idempotência (regra pura)", () => {
     expect(shortDeliveryError(new TypeError("falhou para mariana@exemplo.com"))).toBe("TypeError");
     expect(shortDeliveryError("texto")).toBe("Erro");
   });
+
+  it("falha permanente: 4xx do Resend (menos 429) e PermanentDeliveryError; o resto tenta de novo", () => {
+    for (const status of [400, 401, 403, 422]) {
+      expect(isPermanentDeliveryError(new Error(`Resend respondeu ${status}`))).toBe(true);
+    }
+    expect(isPermanentDeliveryError(new PermanentDeliveryError("PDF sumiu"))).toBe(true);
+    for (const err of [
+      new Error("Resend respondeu 429"),
+      new Error("Resend respondeu 500"),
+      new Error("Resend respondeu 503"),
+      new TypeError("fetch failed"),
+      new Error("Resend respondeu 4222"),
+      "texto",
+    ]) {
+      expect(isPermanentDeliveryError(err)).toBe(false);
+    }
+  });
 });
 
 // ------------------------------------------------------------------ quem envia
@@ -283,6 +305,7 @@ describe("envio pela fila", () => {
     expect(mail.subject).toContain(os.code);
     expect(mail.html).toContain("&lt;b&gt;Segue&lt;/b&gt;");
     expect(mail.text).toContain("Mensagem de Climatiza Bem Serviços Ltda:");
+    // Primeira versão: sem sufixo (o mesmo nome do download).
     expect(mail.attachments?.[0]?.filename).toBe(`Relatorio-${os.code}.pdf`);
     expect(createHash("sha256").update(mail.attachments![0]!.content).digest("hex")).toBe(
       os.sha256,
@@ -494,7 +517,7 @@ describe("reinício do servidor", () => {
 
 // ------------------------------------------------------------------ limites
 describe("limites de envio", () => {
-  it("5 por OS em 24 h; o pedido repetido (deduplicado) não conta e o que falhou libera", async () => {
+  it("5 por OS em 24 h; o pedido repetido (deduplicado) não conta; o que falhou depois de tentar conta", async () => {
     const c = await company();
     const os = await completedOrder(c);
     for (let i = 0; i < 5; i++) {
@@ -509,18 +532,25 @@ describe("limites de envio", () => {
     const repeated = await send(c.cookies.owner, os.id);
     expect(repeated.statusCode).toBe(200);
     expect(repeated.json().deduplicated).toBe(true);
-    // Envio que falhou não conta.
+    // Envio que FALHOU depois de tentar (attempts > 0) continua contando: sem isso, um
+    // e-mail recusado poderia ser pedido de novo sem limite.
     const last = await prisma.reportDelivery.findFirstOrThrow({
       where: { workOrderId: os.id },
       orderBy: { createdAt: "desc" },
     });
+    expect(last.attempts).toBe(1);
     await prisma.reportDelivery.update({ where: { id: last.id }, data: { status: "FAILED" } });
+    const stillLimited = await send(c.cookies.owner, os.id, { to: "outro@exemplo.com" });
+    expect(stillLimited.statusCode).toBe(429);
+    expect(stillLimited.json().error.code).toBe("SEND_LIMIT");
+    // Só o FAILED que nem chegou a ser tentado (attempts 0) libera a vaga.
+    await prisma.reportDelivery.update({ where: { id: last.id }, data: { attempts: 0 } });
     const freed = await send(c.cookies.owner, os.id, { to: "outro@exemplo.com" });
     expect(freed.statusCode).toBe(202);
     await drain();
   });
 
-  it("100 por empresa em 24 h", async () => {
+  it("100 por empresa em 24 h (FAILED tentado conta; FAILED sem tentativa não)", async () => {
     const c = await company();
     const os = await completedOrder(c);
     const other = await completedOrder(c);
@@ -531,7 +561,9 @@ describe("limites de envio", () => {
         reportId: os.reportId,
         channel: "EMAIL",
         destination: `lote-${i}@x.com`,
-        status: "SENT",
+        // Metade enviada e metade que falhou depois de tentar: todos contam.
+        status: i % 2 === 0 ? "SENT" : "FAILED",
+        attempts: i % 2 === 0 ? 1 : 3,
         idempotencyKey: `${os.id}:${os.reportId}:EMAIL:lote-${i}@x.com#1`,
         requestedByName: "Dona Ana",
       })),
@@ -539,6 +571,14 @@ describe("limites de envio", () => {
     const res = await send(c.cookies.owner, other.id);
     expect(res.statusCode).toBe(429);
     expect(res.json().error.message).toContain("empresa");
+    // Um FAILED sem nenhuma tentativa não conta: libera 1 vaga.
+    const one = await prisma.reportDelivery.findFirstOrThrow({
+      where: { workOrderId: os.id, status: "FAILED" },
+    });
+    await prisma.reportDelivery.update({ where: { id: one.id }, data: { attempts: 0 } });
+    const freed = await send(c.cookies.owner, other.id);
+    expect(freed.statusCode).toBe(202);
+    await drain();
   });
 
   it("OS não concluída, PDF que falhou e e-mail inválido não entram na fila", async () => {
@@ -608,5 +648,278 @@ describe("lista e acompanhamento dos envios", () => {
     expect(
       (await call(a.cookies.finance, "GET", `/work-orders/${os.id}/reports/deliveries`)).statusCode,
     ).toBe(200);
+  });
+
+  it("sem a mensagem livre; a cópia (e-mail de quem pediu) só aparece para a gestão", async () => {
+    const c = await company();
+    const os = await completedOrder(c);
+    const res = await send(c.cookies.owner, os.id, {
+      to: "cliente-lista@x.com",
+      message: "Mensagem particular para a cliente",
+      copyToMe: true,
+    });
+    expect(res.statusCode).toBe(202);
+    const id = res.json().id as string;
+    await drain();
+    const list = `/work-orders/${os.id}/reports/deliveries`;
+    const one = `${list}/${id}`;
+    // Gestão (dono e gestor): vê a cópia; a mensagem não sai em nenhum caso.
+    for (const cookie of [c.cookies.owner, c.cookies.manager]) {
+      const row = (await call(cookie, "GET", list)).json().data[0];
+      expect(row).toMatchObject({ id, copyTo: c.owner.email });
+      expect(row).not.toHaveProperty("message");
+      const detail = (await call(cookie, "GET", one)).json();
+      expect(detail.copyTo).toBe(c.owner.email);
+      expect(detail).not.toHaveProperty("message");
+    }
+    // Técnico (a OS é dele) e financeiro: lêem o envio, mas sem a cópia e sem a mensagem.
+    for (const cookie of [c.cookies.tech, c.cookies.finance]) {
+      const listRes = await call(cookie, "GET", list);
+      expect(listRes.statusCode).toBe(200);
+      const row = listRes.json().data[0];
+      expect(row).toMatchObject({ id, destination: "cliente-lista@x.com", copyTo: null });
+      expect(row).not.toHaveProperty("message");
+      const detailRes = await call(cookie, "GET", one);
+      expect(detailRes.statusCode).toBe(200);
+      expect(detailRes.json()).toMatchObject({ id, copyTo: null });
+      expect(detailRes.json()).not.toHaveProperty("message");
+      expect(detailRes.body).not.toContain("Mensagem particular");
+      expect(detailRes.body).not.toContain(c.owner.email);
+    }
+  });
+});
+
+// ------------------------------------------------------------------ recusa e anexo v2
+describe("recusa do Resend e nome do anexo", () => {
+  it("422 do Resend: FAILED na hora, 1 tentativa só, com evento no histórico", async () => {
+    const c = await company();
+    const os = await completedOrder(c);
+    const original = mailer.send.bind(mailer);
+    let calls = 0;
+    mailer.send = async () => {
+      calls += 1;
+      throw new Error("Resend respondeu 422");
+    };
+    let id: string;
+    try {
+      const res = await send(c.cookies.owner, os.id);
+      expect(res.statusCode).toBe(202);
+      id = res.json().id;
+      await drain();
+    } finally {
+      mailer.send = original;
+    }
+    expect(calls).toBe(1);
+    expect(await prisma.reportDelivery.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      status: "FAILED",
+      attempts: 1,
+      lastError: "Resend respondeu 422",
+      nextAttemptAt: null,
+      sentAt: null,
+    });
+    const events = await prisma.workOrderEvent.findMany({
+      where: { workOrderId: os.id, type: "REPORT_SEND_FAILED" },
+    });
+    expect(events).toHaveLength(1);
+    expect(events[0]!.note).toBe("Resend respondeu 422");
+  });
+
+  it("429 do Resend (limite por minuto) não é permanente: tenta de novo e envia", async () => {
+    const c = await company();
+    const os = await completedOrder(c);
+    const original = mailer.send.bind(mailer);
+    let calls = 0;
+    mailer.send = async (message) => {
+      calls += 1;
+      if (calls === 1) throw new Error("Resend respondeu 429");
+      return original(message);
+    };
+    try {
+      const res = await send(c.cookies.owner, os.id);
+      await drain();
+      const row = await prisma.reportDelivery.findUniqueOrThrow({ where: { id: res.json().id } });
+      expect(row).toMatchObject({ status: "SENT", attempts: 2 });
+    } finally {
+      mailer.send = original;
+    }
+    expect(calls).toBe(2);
+  });
+
+  it("versão 2 do PDF: o anexo tem o mesmo nome do download (-v2)", async () => {
+    const c = await company();
+    const os = await completedOrder(c);
+    const reopen = await call(c.cookies.owner, "POST", `/work-orders/${os.id}/reopen`, {
+      reason: "Faltou foto do depois",
+    });
+    expect(reopen.statusCode).toBe(200);
+    const done = await call(c.cookies.owner, "POST", `/work-orders/${os.id}/status`, {
+      status: "COMPLETED",
+    });
+    expect(done.statusCode).toBe(200);
+    const v2 = await prisma.workOrderReport.findFirstOrThrow({
+      where: { workOrderId: os.id, version: 2, status: "READY" },
+    });
+    const before = mailer.sent.length;
+    expect((await send(c.cookies.owner, os.id)).statusCode).toBe(202);
+    await drain();
+    expect(mailer.sent.length).toBe(before + 1);
+    const attachment = mailer.sent.at(-1)!.attachments![0]!;
+    expect(attachment.filename).toBe(`Relatorio-${os.code}-v2.pdf`);
+    expect(createHash("sha256").update(attachment.content).digest("hex")).toBe(v2.sha256);
+    const download = await call(
+      c.cookies.owner,
+      "GET",
+      `/work-orders/${os.id}/reports/${v2.id}/pdf?download=1`,
+    );
+    expect(download.headers["content-disposition"]).toBe(
+      `attachment; filename="${attachment.filename}"`,
+    );
+  });
+});
+
+// ------------------------------------------------------------------ envio preso em SENDING
+/** Logger de teste: guarda as mensagens de erro e de aviso. */
+function testLogger() {
+  const errors: string[] = [];
+  const warns: string[] = [];
+  const log = {
+    info: vi.fn(),
+    debug: vi.fn(),
+    trace: vi.fn(),
+    fatal: vi.fn(),
+    warn: vi.fn((_obj: unknown, msg: string) => warns.push(msg)),
+    error: vi.fn((_obj: unknown, msg: string) => errors.push(msg)),
+  };
+  return { log: log as unknown as FastifyBaseLogger, errors, warns };
+}
+
+/**
+ * Prisma "com defeito": as chamadas de reportDelivery escolhidas lançam erro (simula banco
+ * ocupado ao gravar o resultado). O resto vai para o banco de verdade.
+ */
+function brokenPrisma(
+  base: PrismaClient,
+  breaks: { method: "update" | "updateMany"; when: (args: { data?: object }) => boolean }[],
+) {
+  const pending = [...breaks];
+  const delegate = new Proxy(base.reportDelivery, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop) as unknown;
+      if (typeof value !== "function") return value;
+      return (args: { data?: object }) => {
+        const index = pending.findIndex((b) => b.method === prop && b.when(args));
+        if (index >= 0) {
+          pending.splice(index, 1);
+          return Promise.reject(new Error("banco ocupado"));
+        }
+        return (value as (a: unknown) => unknown).call(target, args);
+      };
+    },
+  });
+  return new Proxy(base, {
+    get(target, prop) {
+      if (prop === "reportDelivery") return delegate;
+      const value = Reflect.get(target, prop) as unknown;
+      return typeof value === "function" ? (value as () => unknown).bind(target) : value;
+    },
+  }) as PrismaClient;
+}
+
+describe("envio preso em SENDING", () => {
+  it("gravar a falha deu erro: volta para PENDING com nova tentativa e depois envia", async () => {
+    const c = await company();
+    const os = await completedOrder(c);
+    const row = await insertDelivery(c, os, { destination: "preso-1@x.com" });
+    const { log, errors } = testLogger();
+    const sent: string[] = [];
+    let calls = 0;
+    const queue = new ReportDeliveryQueue(
+      // A gravação da falha (update para PENDING com nova tentativa) quebra uma vez.
+      brokenPrisma(prisma, [{ method: "update", when: (a) => "lastError" in (a.data ?? {}) }]),
+      log,
+      async (delivery: QueuedDelivery) => {
+        calls += 1;
+        if (calls === 1) throw new Error("Resend respondeu 500");
+        sent.push(delivery.destination);
+      },
+      { retryDelaysMs: [5, 10] },
+    );
+    queue.wake();
+    await queue.drain();
+    await queue.stop();
+    expect(sent).toEqual(["preso-1@x.com"]);
+    expect(await prisma.reportDelivery.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({
+      status: "SENT",
+      attempts: 2,
+    });
+    expect(errors).toContain("Falha ao gravar o resultado do envio do PDF; voltou para a fila");
+  });
+
+  it("nem a volta para a fila gravou: a validade do SENDING devolve o envio e ele sai", async () => {
+    const c = await company();
+    const os = await completedOrder(c);
+    const row = await insertDelivery(c, os, { destination: "preso-2@x.com" });
+    const { log, errors, warns } = testLogger();
+    const sent: string[] = [];
+    let calls = 0;
+    const queue = new ReportDeliveryQueue(
+      brokenPrisma(prisma, [
+        { method: "update", when: (a) => "lastError" in (a.data ?? {}) },
+        { method: "updateMany", when: (a) => "lastError" in (a.data ?? {}) },
+      ]),
+      log,
+      async (delivery: QueuedDelivery) => {
+        calls += 1;
+        if (calls === 1) throw new Error("Resend respondeu 500");
+        sent.push(delivery.destination);
+      },
+      { retryDelaysMs: [5, 10], sendingLeaseMs: 30 },
+    );
+    queue.wake();
+    await queue.drain();
+    await queue.stop();
+    expect(sent).toEqual(["preso-2@x.com"]);
+    expect(await prisma.reportDelivery.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({
+      status: "SENT",
+      attempts: 2,
+    });
+    expect(errors).toContain(
+      "Envio do PDF ficou em SENDING; volta para a fila quando vencer a validade",
+    );
+    expect(warns).toContain("Envios do PDF presos em SENDING voltaram para a fila");
+  });
+
+  it("validade: SENDING recente fica; SENDING antigo (updatedAt vencido) volta para PENDING", async () => {
+    const c = await company();
+    const os = await completedOrder(c);
+    const row = await insertDelivery(c, os, { destination: "preso-3@x.com", status: "SENDING" });
+    const { log } = testLogger();
+    const sent: string[] = [];
+    const queue = new ReportDeliveryQueue(
+      prisma,
+      log,
+      async (delivery) => {
+        sent.push(delivery.destination);
+      },
+      { retryDelaysMs: [5, 10], sendingLeaseMs: 10 * 60_000 },
+    );
+    // Recente (acabou de ser gravado): dentro da validade de 10 min, não mexe.
+    expect(await queue.releaseStaleSending()).toBe(0);
+    expect((await prisma.reportDelivery.findUniqueOrThrow({ where: { id: row.id } })).status).toBe(
+      "SENDING",
+    );
+    // 11 minutos parado em SENDING: volta para a fila e sai.
+    await prisma.reportDelivery.update({
+      where: { id: row.id },
+      data: { updatedAt: new Date(Date.now() - 11 * 60_000) },
+    });
+    expect(await queue.releaseStaleSending()).toBe(1);
+    expect((await prisma.reportDelivery.findUniqueOrThrow({ where: { id: row.id } })).status).toBe(
+      "PENDING",
+    );
+    queue.wake();
+    await queue.drain();
+    await queue.stop();
+    expect(sent).toEqual(["preso-3@x.com"]);
   });
 });

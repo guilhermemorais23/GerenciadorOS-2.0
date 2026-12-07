@@ -86,3 +86,17 @@ export function shortDeliveryError(err: unknown): string {
 export class PermanentDeliveryError extends Error {
   override readonly name = "PermanentDeliveryError";
 }
+
+/**
+ * A falha é permanente (não adianta tentar de novo)?
+ * - PermanentDeliveryError (PDF substituído, arquivo sumido...);
+ * - resposta 4xx do Resend ("Resend respondeu 422", e-mail recusado, chave inválida...),
+ *   MENOS a 429 (limite de envios por minuto), que passa com o tempo e merece nova tentativa.
+ * 5xx, falha de rede e qualquer outro erro continuam temporários (tenta de novo).
+ */
+export function isPermanentDeliveryError(err: unknown): boolean {
+  if (err instanceof PermanentDeliveryError) return true;
+  if (!(err instanceof Error)) return false;
+  const match = /^Resend respondeu (4\d\d)$/.exec(err.message);
+  return match !== null && match[1] !== "429";
+}

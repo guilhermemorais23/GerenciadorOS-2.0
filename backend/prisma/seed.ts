@@ -57,7 +57,7 @@ async function main() {
       data: { name: "TechManutenção (DEMO)", slug: DEMO_SLUG },
     });
 
-    await prisma.user.create({
+    const admin = await prisma.user.create({
       data: {
         organizationId: org.id,
         name: "Administrador Demo",
@@ -82,7 +82,7 @@ async function main() {
       ].map((t) => prisma.technician.create({ data: { ...t, organizationId: org.id } })),
     );
 
-    const [preventiva, eletrica] = await Promise.all(
+    const [preventiva, eletrica, refrigerador] = await Promise.all(
       [
         {
           name: "Manutenção preventiva de AC",
@@ -105,6 +105,23 @@ async function main() {
       ].map((s) => prisma.service.create({ data: { ...s, organizationId: org.id } })),
     );
 
+    /** Item da OS copiado do serviço (preço do cadastro), como a tela faz. */
+    const itemOf = (service: { id: string; name: string; basePriceCents: number }, qty = 1) => ({
+      kind: "SERVICE",
+      serviceId: service.id,
+      description: service.name,
+      quantityMilli: qty * 1000,
+      unitPriceCents: service.basePriceCents,
+      totalCents: service.basePriceCents * qty,
+    });
+    // Orçamento coerente com o status: a OS em andamento e a agendada já têm o orçamento
+    // aprovado (sem isso não poderiam ter sido iniciada/agendada); a OS aberta fica em
+    // rascunho, com itens, para mostrar o orçamento esperando aprovação.
+    const approved = {
+      quoteStatus: "APPROVED",
+      quoteApprovedAt: new Date(),
+      quoteApprovedById: admin.id,
+    };
     const orders = [
       {
         customerId: hospital!.id,
@@ -113,6 +130,8 @@ async function main() {
         title: "Manutenção preventiva de AC",
         priority: "HIGH",
         status: "IN_PROGRESS",
+        ...approved,
+        items: [itemOf(preventiva!, 2)],
       },
       {
         customerId: clinica!.id,
@@ -124,6 +143,8 @@ async function main() {
         // Agendada exige data: amanhã, 14h-17h (horário de Brasília).
         scheduledStart: tomorrowAt(14),
         scheduledEnd: tomorrowAt(17),
+        ...approved,
+        items: [itemOf(eletrica!)],
       },
       {
         customerId: padaria!.id,
@@ -132,12 +153,29 @@ async function main() {
         title: "Refrigerador não está gelando",
         priority: "LOW",
         status: "OPEN",
+        quoteStatus: "DRAFT",
+        items: [itemOf(refrigerador!)],
       },
     ];
-    for (const order of orders) {
+    for (const { items, ...order } of orders) {
       await prisma.$transaction(async (tx) => {
         const number = await nextWorkOrderNumber(tx, org.id);
-        await tx.workOrder.create({ data: { ...order, number, organizationId: org.id } });
+        await tx.workOrder.create({
+          data: {
+            ...order,
+            number,
+            organizationId: org.id,
+            // Total da OS = soma dos itens (como o servidor calcula).
+            totalCents: items.reduce((sum, item) => sum + item.totalCents, 0),
+            items: {
+              create: items.map((item, position) => ({
+                ...item,
+                position,
+                organizationId: org.id,
+              })),
+            },
+          },
+        });
       });
     }
 

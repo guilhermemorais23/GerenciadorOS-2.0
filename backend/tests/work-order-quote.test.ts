@@ -7,7 +7,10 @@
 // - aprovado: técnico recebe 403 QUOTE_LOCKED nos itens; a gestão altera com motivo
 //   (itemsChangeReason) e fica o evento QUOTE_AMENDED com o total antes/depois;
 // - OS antiga (NONE) segue sem aprovação; reabrir mantém o orçamento aprovado;
-// - o PDF mostra "Orçamento aprovado em dd/mm/aaaa".
+// - o PDF mostra "Orçamento aprovado em dd/mm/aaaa";
+// - corridas: edição de rascunho com aprovação no meio e aprovação com edição no meio dão
+//   409 WORK_ORDER_CHANGED; o total do evento é o relido dentro da transação;
+// - criar já aprovado (approveQuote: true) só pela gestão (403 para os outros papéis).
 import PDFDocument from "pdfkit";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
@@ -21,6 +24,9 @@ import {
   itemsChangeNeedsReason,
 } from "../src/modules/work-orders/work-order-rules.js";
 import { MemoryStorage } from "../src/modules/storage/file-storage.js";
+import { createWorkOrderSchema } from "../src/modules/work-orders/work-orders.schemas.js";
+import { WorkOrdersService } from "../src/modules/work-orders/work-orders.service.js";
+import { permissionsFor } from "../src/shared/permissions.js";
 import { createTestOrganization, createTestUser, loginAs, testApp } from "./helpers.js";
 
 let app: FastifyInstance;
@@ -478,5 +484,191 @@ describe("orçamento: permissões", () => {
     const still = await prisma.workOrder.findUniqueOrThrow({ where: { id: os.id } });
     expect(still).toMatchObject({ quoteStatus: "DRAFT", quoteApprovedAt: null });
     expect(await eventsOf(os.id, "QUOTE_APPROVED")).toHaveLength(0);
+  });
+});
+
+// ------------------------------------------------------------------ corridas
+/**
+ * Roda `before` antes da PRÓXIMA transação do app (e `wrapTx` em volta do tx dela). Simula
+ * outra pessoa gravando entre a leitura do service e a gravação.
+ */
+function onNextTransaction(opts: {
+  before?: () => Promise<unknown>;
+  wrapTx?: (tx: PrismaClient) => PrismaClient;
+}) {
+  const original = prisma.$transaction.bind(prisma) as (...args: unknown[]) => Promise<unknown>;
+  const spy = vi.spyOn(prisma, "$transaction").mockImplementationOnce((async (
+    fn: (tx: PrismaClient) => Promise<unknown>,
+    options?: unknown,
+  ) => {
+    spy.mockRestore();
+    await opts.before?.();
+    return original((tx: PrismaClient) => fn(opts.wrapTx ? opts.wrapTx(tx) : tx), options);
+  }) as never);
+  return spy;
+}
+
+describe("orçamento: corridas", () => {
+  it("edição de rascunho com aprovação no meio: 409 WORK_ORDER_CHANGED e itens intactos", async () => {
+    const c = await company();
+    const os = await draftOrder(c);
+    // Entre a leitura da edição e a gravação, a gestão aprova o orçamento.
+    onNextTransaction({
+      before: () =>
+        prisma.workOrder.update({
+          where: { id: os.id },
+          data: { quoteStatus: "APPROVED", quoteApprovedAt: new Date() },
+        }),
+    });
+    const res = await call(c.cookies.manager, "PATCH", `/work-orders/${os.id}`, {
+      items: [
+        os.items[0],
+        { kind: "MATERIAL", description: "Capacitor 35 µF", quantity: 1, unitPriceCents: 4500 },
+      ],
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe("WORK_ORDER_CHANGED");
+    // A lista "de rascunho" (sem motivo) não passou por cima do orçamento aprovado.
+    expect(await prisma.workOrderItem.count({ where: { workOrderId: os.id } })).toBe(1);
+    expect(await prisma.workOrder.findUniqueOrThrow({ where: { id: os.id } })).toMatchObject({
+      quoteStatus: "APPROVED",
+      totalCents: 25000,
+    });
+    expect(await eventsOf(os.id, "QUOTE_AMENDED")).toHaveLength(0);
+  });
+
+  it("aprovação com a OS alterada depois da releitura: 409 WORK_ORDER_CHANGED, sem aprovar", async () => {
+    const c = await company();
+    const os = await draftOrder(c);
+    // Logo depois da releitura (dentro da transação), outra gravação muda a OS.
+    onNextTransaction({
+      wrapTx: (tx) => {
+        const workOrder = new Proxy(tx.workOrder, {
+          get(target, prop) {
+            const value = Reflect.get(target, prop) as unknown;
+            if (prop !== "findFirst" || typeof value !== "function") return value;
+            return async (args: unknown) => {
+              const fresh = (await (value as (a: unknown) => Promise<{ updatedAt: Date }>).call(
+                target,
+                args,
+              ))!;
+              await target.update({
+                where: { id: os.id },
+                data: { totalCents: 99900, updatedAt: new Date(fresh.updatedAt.getTime() + 1000) },
+              });
+              return fresh;
+            };
+          },
+        });
+        return new Proxy(tx, {
+          get: (target, prop) => (prop === "workOrder" ? workOrder : Reflect.get(target, prop)),
+        });
+      },
+    });
+    const res = await approve(c.cookies.owner, os.id);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe("WORK_ORDER_CHANGED");
+    expect(await eventsOf(os.id, "QUOTE_APPROVED")).toHaveLength(0);
+    // A transação foi desfeita inteira: segue em rascunho, sem a mudança do meio.
+    expect(await prisma.workOrder.findUniqueOrThrow({ where: { id: os.id } })).toMatchObject({
+      quoteStatus: "DRAFT",
+      quoteApprovedAt: null,
+      totalCents: 25000,
+    });
+    // Recarregou e aprovou de novo: passa.
+    expect((await approve(c.cookies.owner, os.id)).statusCode).toBe(200);
+  });
+
+  it("itens mudaram entre a leitura e a transação: aprova o que está gravado e o evento usa o total relido", async () => {
+    const c = await company();
+    const os = await draftOrder(c);
+    // Outra pessoa troca os itens (R$ 250,00 -> R$ 320,00) antes da transação da aprovação.
+    onNextTransaction({
+      before: async () => {
+        await prisma.workOrderItem.updateMany({
+          where: { workOrderId: os.id },
+          data: { unitPriceCents: 32000, totalCents: 32000 },
+        });
+        await prisma.workOrder.update({ where: { id: os.id }, data: { totalCents: 32000 } });
+      },
+    });
+    const res = await approve(c.cookies.owner, os.id);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ quoteStatus: "APPROVED", totalCents: 32000 });
+    const events = await eventsOf(os.id, "QUOTE_APPROVED");
+    expect(events).toHaveLength(1);
+    expect(events[0]!.toValue).toBe(formatMoney(32000));
+  });
+
+  it("item com preço a definir entrou no meio: a releitura barra a aprovação (409 PRICE_PENDING)", async () => {
+    const c = await company();
+    const os = await draftOrder(c);
+    onNextTransaction({
+      before: () =>
+        prisma.workOrderItem.updateMany({
+          where: { workOrderId: os.id },
+          data: { pricePending: true, unitPriceCents: 0, totalCents: 0 },
+        }),
+    });
+    const res = await approve(c.cookies.owner, os.id);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe("PRICE_PENDING");
+    expect(await eventsOf(os.id, "QUOTE_APPROVED")).toHaveLength(0);
+  });
+
+  it("aprovação normal: grava quem aprovou e o evento com o total da OS", async () => {
+    const c = await company();
+    const os = await draftOrder(c);
+    const res = await approve(c.cookies.manager, os.id);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ quoteStatus: "APPROVED", quoteApprovedBy: "Gestor Bruno" });
+    const events = await eventsOf(os.id, "QUOTE_APPROVED");
+    expect(events).toHaveLength(1);
+    expect(events[0]!.toValue).toBe(formatMoney(25000));
+  });
+});
+
+// ------------------------------------------------------------------ criar já aprovado
+describe("criar já aprovado: só a gestão", () => {
+  it("financeiro (ou qualquer papel fora da gestão) recebe 403 e nada é gravado", async () => {
+    const c = await company();
+    const service = new WorkOrdersService(prisma);
+    const input = createWorkOrderSchema.parse({
+      customerId: c.customer.id,
+      title: "Criada já aprovada",
+      items: [{ kind: "SERVICE", serviceId: c.service.id, quantity: 1 }],
+      approveQuote: true,
+    });
+    const before = await prisma.workOrder.count({ where: { organizationId: c.org.id } });
+    for (const role of ["FINANCE", "TECHNICIAN"]) {
+      const user = await createTestUser(prisma, c.org.id, { role });
+      const actor = {
+        organizationId: c.org.id,
+        userId: user.id,
+        userName: user.name,
+        role,
+        // Mesmo com permissão de escrita (caso a rota mude no futuro), a regra barra.
+        permissions: [...permissionsFor(role), "work-orders:write" as const],
+      };
+      await expect(service.create(actor, input)).rejects.toMatchObject({
+        statusCode: 403,
+        code: "FORBIDDEN",
+      });
+    }
+    expect(await prisma.workOrder.count({ where: { organizationId: c.org.id } })).toBe(before);
+
+    // A gestão cria já aprovado normalmente.
+    const manager = await createTestUser(prisma, c.org.id, { role: "MANAGER", name: "Gestora" });
+    const created = await service.create(
+      {
+        organizationId: c.org.id,
+        userId: manager.id,
+        userName: manager.name,
+        role: "MANAGER",
+        permissions: permissionsFor("MANAGER"),
+      },
+      input,
+    );
+    expect(created).toMatchObject({ quoteStatus: "APPROVED" });
   });
 });
