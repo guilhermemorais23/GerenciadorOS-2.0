@@ -93,8 +93,7 @@ async function draftOrder(c: Company, body: Record<string, unknown> = {}) {
     customerId: c.customer.id,
     title: "Ar-condicionado pingando",
     ...(c.plan === "TEAM" ? { technicianId: c.tech.id } : {}),
-    items:
-      items && !empty ? items : [{ kind: "SERVICE", serviceId: c.service.id, quantity: 1 }],
+    items: items && !empty ? items : [{ kind: "SERVICE", serviceId: c.service.id, quantity: 1 }],
     ...rest,
   });
   if (res.statusCode !== 201) throw new Error(`criar OS: ${res.statusCode} ${res.body}`);

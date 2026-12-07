@@ -125,7 +125,13 @@ export class FinanceService {
     const orgId = actor.organizationId;
     const current = await this.prisma.workOrder.findFirst({
       where: { id: workOrderId, organizationId: orgId },
-      select: { id: true, status: true, quoteStatus: true, paymentStatus: true, paymentMethod: true },
+      select: {
+        id: true,
+        status: true,
+        quoteStatus: true,
+        paymentStatus: true,
+        paymentMethod: true,
+      },
     });
     if (!current) {
       throw new AppError(404, "WORK_ORDER_NOT_FOUND", "Ordem de serviço não encontrada.");
@@ -203,5 +209,3 @@ function toRow(row: Row) {
     quote: quote ? { id: quote.id, code: formatQuoteNumber(quote.number) } : null,
   };
 }
-
-

@@ -99,7 +99,11 @@ function toListItem<R extends ListRow>(row: R) {
     customer: { id: customer.id, name: customer.name, archived: customer.archivedAt !== null },
     // OS criada na aprovação (link "OS-00012" no orçamento).
     workOrder: workOrder
-      ? { id: workOrder.id, status: workOrder.status, code: formatWorkOrderNumber(workOrder.number) }
+      ? {
+          id: workOrder.id,
+          status: workOrder.status,
+          code: formatWorkOrderNumber(workOrder.number),
+        }
       : null,
   };
 }

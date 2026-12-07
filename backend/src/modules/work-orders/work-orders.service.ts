@@ -427,11 +427,7 @@ export class WorkOrdersService {
     // Defesa em profundidade: hoje só a gestão chega aqui (o técnico foi barrado acima e o
     // financeiro não tem work-orders:write), mas a regra não depende disso.
     if (!canEditItems(actor.role)) {
-      throw new AppError(
-        403,
-        "FORBIDDEN",
-        "Só o dono, o administrador ou o gestor abrem OS.",
-      );
+      throw new AppError(403, "FORBIDDEN", "Só o dono, o administrador ou o gestor abrem OS.");
     }
     const orgId = actor.organizationId;
     if (input.technicianId && !this.canAssign(actor)) {

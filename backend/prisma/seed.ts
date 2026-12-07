@@ -37,10 +37,9 @@ async function ensureDemoAdminPassword(prisma: PrismaClient) {
   );
 }
 
-/** Amanhã às `hour` horas no horário de Brasília (UTC-3). */
-function tomorrowAt(hour: number): Date {
-  const d = new Date(Date.now() + 86_400_000);
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), hour + 3));
+/** Amanhã ("AAAA-MM-DD") no horário de Brasília (UTC-3): a data da OS não tem hora. */
+function tomorrowDay(): string {
+  return new Date(Date.now() + 86_400_000 - 3 * 3_600_000).toISOString().slice(0, 10);
 }
 
 async function main() {
@@ -114,9 +113,8 @@ async function main() {
       unitPriceCents: service.basePriceCents,
       totalCents: service.basePriceCents * qty,
     });
-    // Orçamento coerente com o status: a OS em andamento e a agendada já têm o orçamento
-    // aprovado (sem isso não poderiam ter sido iniciada/agendada); a OS aberta fica em
-    // rascunho, com itens, para mostrar o orçamento esperando aprovação.
+    // Fase F: a OS em andamento foi aberta direto (nasce aprovada); a agendada veio do
+    // orçamento ORC-00001 (aprovado); o ORC-00002 fica em rascunho, esperando o cliente.
     const approved = {
       quoteStatus: "APPROVED",
       quoteApprovedAt: new Date(),
@@ -132,6 +130,7 @@ async function main() {
         status: "IN_PROGRESS",
         ...approved,
         items: [itemOf(preventiva!, 2)],
+        fromQuote: false,
       },
       {
         customerId: clinica!.id,
@@ -140,29 +139,61 @@ async function main() {
         title: "Instalação elétrica",
         priority: "MEDIUM",
         status: "SCHEDULED",
-        // Agendada exige data: amanhã, 14h-17h (horário de Brasília).
-        scheduledStart: tomorrowAt(14),
-        scheduledEnd: tomorrowAt(17),
+        // Agendada exige data: amanhã (só o dia, sem hora).
+        scheduledDate: tomorrowDay(),
         ...approved,
         items: [itemOf(eletrica!)],
-      },
-      {
-        customerId: padaria!.id,
-        serviceId: null,
-        technicianId: null,
-        title: "Refrigerador não está gelando",
-        priority: "LOW",
-        status: "OPEN",
-        quoteStatus: "DRAFT",
-        items: [itemOf(refrigerador!)],
+        // Veio do orçamento ORC-00001 (criado logo abaixo, já aprovado).
+        fromQuote: true,
       },
     ];
-    for (const { items, ...order } of orders) {
+    // Orçamentos (cadastro próprio): ORC-00001 aprovado (virou a OS agendada) e ORC-00002 em
+    // rascunho. O contador da empresa acompanha (quoteSeq).
+    const quoteItems = (items: ReturnType<typeof itemOf>[]) => ({
+      create: items.map((item, position) => ({ ...item, position, organizationId: org.id })),
+    });
+    const approvedQuote = await prisma.quote.create({
+      data: {
+        organizationId: org.id,
+        number: 1,
+        customerId: clinica!.id,
+        status: "APPROVED",
+        approvedAt: new Date(),
+        totalCents: eletrica!.basePriceCents,
+        items: quoteItems([itemOf(eletrica!)]),
+        events: {
+          create: [
+            { organizationId: org.id, userId: admin.id, userName: admin.name, type: "CREATED" },
+            { organizationId: org.id, userId: admin.id, userName: admin.name, type: "APPROVED" },
+          ],
+        },
+      },
+    });
+    await prisma.quote.create({
+      data: {
+        organizationId: org.id,
+        number: 2,
+        customerId: padaria!.id,
+        status: "DRAFT",
+        notes: "Refrigerador não está gelando",
+        totalCents: refrigerador!.basePriceCents,
+        items: quoteItems([itemOf(refrigerador!)]),
+        events: {
+          create: [
+            { organizationId: org.id, userId: admin.id, userName: admin.name, type: "CREATED" },
+          ],
+        },
+      },
+    });
+    await prisma.organization.update({ where: { id: org.id }, data: { quoteSeq: 2 } });
+
+    for (const { items, fromQuote, ...order } of orders) {
       await prisma.$transaction(async (tx) => {
         const number = await nextWorkOrderNumber(tx, org.id);
         await tx.workOrder.create({
           data: {
             ...order,
+            ...(fromQuote ? { quoteId: approvedQuote.id } : {}),
             number,
             organizationId: org.id,
             // Total da OS = soma dos itens (como o servidor calcula).

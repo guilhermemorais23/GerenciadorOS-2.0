@@ -166,9 +166,13 @@ describe("regras de status (tabela)", () => {
     expect(isOverdue({ status: "SCHEDULED", ...day("2026-12-05") }, now)).toBe(true);
     expect(isOverdue({ status: "COMPLETED", ...day("2026-12-05") }, now)).toBe(false);
     // 01:30 UTC do dia 7 ainda é dia 6 em Brasília.
-    expect(isOverdue({ status: "OPEN", ...day("2026-12-06") }, new Date("2026-12-07T01:30:00Z"))).toBe(false);
+    expect(
+      isOverdue({ status: "OPEN", ...day("2026-12-06") }, new Date("2026-12-07T01:30:00Z")),
+    ).toBe(false);
     // Dia marcado: o gravado ou, na OS antiga, o dia local do início.
-    expect(scheduledDayOf({ scheduledDate: "2027-01-02", scheduledStart: null })).toBe("2027-01-02");
+    expect(scheduledDayOf({ scheduledDate: "2027-01-02", scheduledStart: null })).toBe(
+      "2027-01-02",
+    );
     expect(
       scheduledDayOf({ scheduledDate: null, scheduledStart: new Date("2027-01-03T01:00:00Z") }),
     ).toBe("2027-01-02");
@@ -737,12 +741,18 @@ describe("agenda", () => {
   it("mostra as OS do dia (sem hora), inclusive as antigas com hora, e filtra por técnico", async () => {
     const c = await company();
     const first = await approvedOrder(c, { technicianId: c.techA.id, scheduledDate: "2027-02-01" });
-    const second = await approvedOrder(c, { technicianId: c.techA.id, scheduledDate: "2027-02-01" });
+    const second = await approvedOrder(c, {
+      technicianId: c.techA.id,
+      scheduledDate: "2027-02-01",
+    });
     const otherTech = await approvedOrder(c, {
       technicianId: c.techB.id,
       scheduledDate: "2027-02-01",
     });
-    const nextDay = await approvedOrder(c, { technicianId: c.techA.id, scheduledDate: "2027-02-02" });
+    const nextDay = await approvedOrder(c, {
+      technicianId: c.techA.id,
+      scheduledDate: "2027-02-02",
+    });
     // OS antiga (antes da Fase F): agendada com hora, 23h30 de Brasília do dia 1 (02h30 UTC
     // do dia 2). Aparece no dia 1, o dia local do início.
     const legacy = await approvedOrder(c, { technicianId: c.techA.id });
@@ -810,7 +820,9 @@ describe("agenda", () => {
     expect(moved.statusCode).toBe(200);
     expect(moved.json()).toMatchObject({ scheduledDate: "2027-02-04", scheduledStart: null });
     const events = moved.json().events.filter((e: { type: string }) => e.type === "RESCHEDULED");
-    expect(events.map((e: { fromValue: string; toValue: string }) => [e.fromValue, e.toValue])).toEqual([
+    expect(
+      events.map((e: { fromValue: string; toValue: string }) => [e.fromValue, e.toValue]),
+    ).toEqual([
       [null, "2027-02-03"],
       ["2027-02-03", "2027-02-04"],
     ]);
