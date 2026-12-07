@@ -1298,7 +1298,7 @@ const RENDERERS: Record<ReportTemplate, (c: Canvas, data: ReportData) => void> =
 export async function renderReportPdf(
   data: ReportData,
 ): Promise<{ pdf: Buffer; pageCount: number }> {
-  const canvas = new Canvas(`Relatório de atendimento ${data.code}`);
+  const canvas = new Canvas(`Relatório de atendimento ${data.code}`, data.code);
   RENDERERS[data.template](canvas, data);
   const pageCount = canvas.pageCount;
   const pdf = await canvas.finish();

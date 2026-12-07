@@ -95,13 +95,18 @@ export class Canvas {
   /** Desenha o topo de uma página de continuação e devolve o y onde o conteúdo começa. */
   continuation: (canvas: Canvas) => number = () => 40;
 
-  constructor(title: string) {
+  constructor(title: string, subject: string) {
     this.doc = new PDFDocument({
       size: "A4",
       margin: 0,
       autoFirstPage: false,
       bufferPages: true,
-      info: { Title: title, Producer: "Gerenciador OS", Creator: "Gerenciador OS" },
+      info: {
+        Title: title,
+        Subject: subject,
+        Producer: "Gerenciador OS",
+        Creator: "Gerenciador OS",
+      },
     });
     for (const [name, data] of Object.entries(fonts())) this.doc.registerFont(name, data);
     this.addPage();

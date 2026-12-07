@@ -12,13 +12,13 @@ export type CompletionContext = {
  * Ponto ÚNICO de "OS concluída". Roda DENTRO da transação que grava o status COMPLETED,
  * então só acontece se a conclusão foi de fato gravada.
  *
- * Hoje: avisa dono, administradores e gestores no sino.
+ * Aqui: avisa dono, administradores e gestores no sino.
  *
- * Próxima fase (já desenhada, não implementada aqui): gerar o PDF da OS no modelo escolhido
- * pela empresa e enviar ao cliente por e-mail (WhatsApp depois). Como gerar PDF e mandar
- * e-mail são lentos e podem falhar, eles NÃO devem rodar dentro desta transação: a ideia
- * é gravar aqui um pedido de envio (fila) e um job processar depois, chamando
- * notifyWorkOrderSent quando o envio der certo.
+ * Depois que a transação termina, o WorkOrdersService chama o gancho afterCompleted, que
+ * gera o PDF da OS (ReportsService.generateAfterCompletion). Gerar PDF é lento e pode
+ * falhar, por isso fica FORA desta transação: a conclusão vale mesmo se o PDF falhar (fica
+ * uma versão FAILED e a tela oferece "Gerar de novo"). O envio ao cliente é feito por quem
+ * concluiu, na janela de envio (e chama notifyWorkOrderSent).
  */
 export async function onWorkOrderCompleted(
   tx: Prisma.TransactionClient,

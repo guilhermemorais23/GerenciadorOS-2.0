@@ -2,6 +2,7 @@ import { z } from "zod";
 import { WORK_ORDER_PRIORITIES, WORK_ORDER_STATUSES } from "../../shared/constants.js";
 import { paginationQuerySchema } from "../../shared/pagination.js";
 import { optionalText } from "../../shared/registry.js";
+import { PAYMENT_METHODS, PAYMENT_STATUSES } from "../reports/report-data.js";
 import { toQuantityMilli } from "./work-order-rules.js";
 
 /** Limites da OS (repetidos no frontend em lib/ordens.ts para avisar antes de enviar). */
@@ -14,6 +15,7 @@ export const WORK_ORDER_LIMITS = {
   minQuantity: 0.001,
   maxQuantity: 10_000,
   reopenReason: 500,
+  maxWarrantyDays: 3650,
   maxUnitPriceCents: 100_000_000, // R$ 1.000.000,00 por unidade
   maxScheduleMinutes: 7 * 24 * 60, // um agendamento dura no máximo 7 dias
   maxAgendaDays: 42, // a agenda busca no máximo 6 semanas (visão de mês)
@@ -134,6 +136,25 @@ export const updateWorkOrderSchema = z
     scheduledEnd: optionalIsoDate,
     // Lista COMPLETA de itens: o que não vier é removido.
     items: items.optional(),
+    // Relatório de conclusão (PDF): todos opcionais; null apaga.
+    workPerformed: optionalText(WORK_ORDER_LIMITS.description),
+    technicianNotes: optionalText(WORK_ORDER_LIMITS.description),
+    paymentMethod: z
+      .union([z.enum(PAYMENT_METHODS, { error: "Forma de pagamento inválida." }), z.null()])
+      .optional(),
+    paymentStatus: z
+      .union([z.enum(PAYMENT_STATUSES, { error: "Situação do pagamento inválida." }), z.null()])
+      .optional(),
+    warrantyDays: z
+      .union([
+        z
+          .number()
+          .int("Informe dias inteiros.")
+          .min(0, "Garantia inválida.")
+          .max(WORK_ORDER_LIMITS.maxWarrantyDays, "Garantia de no máximo 10 anos."),
+        z.null(),
+      ])
+      .optional(),
   })
   .superRefine(checkSchedule)
   .refine((value) => Object.keys(value).length > 0, "Nada para alterar.");

@@ -3,9 +3,14 @@ import type { PrismaClient } from "../../database.js";
 import { AppError } from "../../errors/app-error.js";
 import type { WorkOrderStatus } from "../../shared/constants.js";
 import { paginate } from "../../shared/pagination.js";
-import type { Permission } from "../../shared/permissions.js";
 import { searchTerms } from "../../shared/registry.js";
 import { notifyWorkOrderAssigned } from "../notifications/notifications.service.js";
+import {
+  recordWorkOrderEvent,
+  workOrderScope,
+  type Actor,
+  type WorkOrderEventType,
+} from "./work-order-access.js";
 import { onWorkOrderCompleted } from "./work-order-completion.js";
 import { formatWorkOrderNumber, nextWorkOrderNumber } from "./work-order-number.js";
 import {
@@ -31,24 +36,6 @@ import type {
   UpdateWorkOrderInput,
   WorkOrderItemInput,
 } from "./work-orders.schemas.js";
-
-/** Tipos de linha do histórico da OS. */
-export type WorkOrderEventType =
-  | "CREATED"
-  | "STATUS_CHANGED"
-  | "ASSIGNED"
-  | "RESCHEDULED"
-  | "UPDATED"
-  | "REOPENED";
-
-/** Quem está agindo. Vem SEMPRE da sessão (nunca do corpo da requisição). */
-export type Actor = {
-  organizationId: string;
-  userId: string;
-  userName: string;
-  role: string;
-  permissions: readonly Permission[];
-};
 
 /** Máximo de OS lidas para montar a série diária do painel. */
 const SUMMARY_MAX_ROWS = 20_000;
@@ -79,6 +66,18 @@ const listSelect = {
 const detailSelect = {
   ...listSelect,
   description: true,
+  // Relatório de conclusão (PDF).
+  workPerformed: true,
+  technicianNotes: true,
+  paymentMethod: true,
+  paymentStatus: true,
+  warrantyDays: true,
+  // Última versão do PDF (a tela mostra "Ver PDF", "Enviar" ou "Gerar de novo").
+  reports: {
+    select: { id: true, version: true, status: true, supersededAt: true, createdAt: true },
+    orderBy: { version: "desc" },
+    take: 1,
+  },
   customer: {
     select: {
       id: true,
@@ -201,8 +200,17 @@ function priceLocked() {
  * - Quantidade pode ser fracionada (guardada em milésimos).
  * - OS concluída só volta a andar por reabertura da gestão, com motivo no histórico.
  */
+/** Ganchos chamados DEPOIS de gravar (fora da transação). */
+export type WorkOrderHooks = {
+  /** OS concluída: gera o PDF. Não deve lançar erro (a conclusão já valeu). */
+  afterCompleted?: (actor: Actor, workOrderId: string) => Promise<unknown>;
+};
+
 export class WorkOrdersService {
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly hooks: WorkOrderHooks = {},
+  ) {}
 
   /* ------------------------------------------------------------------ escopo */
 
@@ -216,9 +224,7 @@ export class WorkOrdersService {
 
   /** Filtro base de toda consulta: a empresa e, para o técnico, só as OS dele. */
   private scope(actor: Actor): Prisma.WorkOrderWhereInput {
-    return this.isTechnician(actor)
-      ? { organizationId: actor.organizationId, technician: { is: { userId: actor.userId } } }
-      : { organizationId: actor.organizationId };
+    return workOrderScope(actor);
   }
 
   /* ------------------------------------------------------------------ leitura */
@@ -284,8 +290,11 @@ export class WorkOrdersService {
     const isTechnician = this.isTechnician(actor);
     const canWrite = actor.permissions.includes("work-orders:write");
     const final = isFinalStatus(row.status);
+    const { reports, ...rest } = row;
+    const latestReport = reports[0] ?? null;
     return {
-      ...toListItem(row, new Date()),
+      ...toListItem(rest, new Date()),
+      latestReport,
       // A API fala em quantidade normal (1.5); o banco guarda milésimos (1500).
       items: row.items.map(({ quantityMilli, ...item }) => ({
         ...item,
@@ -297,6 +306,12 @@ export class WorkOrdersService {
         // Preço dos itens: só a gestão (o técnico vê, mas não muda).
         canEditPrices: canWrite && !final && canSetPrices(actor.role),
         canReopen: canWrite && canReopen(actor.role, row.status),
+        // Fotos e assinatura: quem edita a OS (técnico nas dele), enquanto não concluída.
+        canCollect: canWrite && !final,
+        // Envio do PDF: quem tem escrita na OS (financeiro só consulta e baixa).
+        canSendReport: canWrite && row.status === "COMPLETED" && latestReport?.status === "READY",
+        canRegenerateReport:
+          canWrite && row.status === "COMPLETED" && latestReport?.status !== "READY",
         // Técnico edita só itens e descrição; a gestão edita tudo.
         canEditAll: canWrite && !final && !isTechnician,
         canAssign: this.canAssign(actor) && !final && !isTechnician,
@@ -398,6 +413,11 @@ export class WorkOrdersService {
         description: true,
         priority: true,
         address: true,
+        workPerformed: true,
+        technicianNotes: true,
+        paymentMethod: true,
+        paymentStatus: true,
+        warrantyDays: true,
         scheduledStart: true,
         scheduledEnd: true,
         technician: { select: { name: true } },
@@ -416,12 +436,14 @@ export class WorkOrdersService {
     }
 
     if (this.isTechnician(actor)) {
-      const blocked = Object.keys(input).filter((key) => !["items", "description"].includes(key));
+      // Técnico: itens, descrição e o que preenche em campo (serviço realizado e observações).
+      const allowed = ["items", "description", "workPerformed", "technicianNotes"];
+      const blocked = Object.keys(input).filter((key) => !allowed.includes(key));
       if (blocked.length > 0) {
         throw new AppError(
           403,
           "FORBIDDEN",
-          "Técnico pode alterar só os itens e a descrição da OS. Fale com o gestor para o resto.",
+          "Técnico pode alterar só os itens, a descrição, o serviço realizado e as observações. Fale com o gestor para o resto.",
         );
       }
     }
@@ -440,12 +462,21 @@ export class WorkOrdersService {
       description: input.description,
       priority: input.priority,
       address: input.address,
+      workPerformed: input.workPerformed,
+      technicianNotes: input.technicianNotes,
+      paymentMethod: input.paymentMethod,
+      paymentStatus: input.paymentStatus,
     };
     for (const [key, value] of Object.entries(texts) as [keyof typeof texts, string | null][]) {
       if (value !== undefined && value !== current[key]) {
         Object.assign(data, { [key]: value });
         changedOther = true;
       }
+    }
+
+    if (input.warrantyDays !== undefined && input.warrantyDays !== current.warrantyDays) {
+      data.warrantyDays = input.warrantyDays;
+      changedOther = true;
     }
 
     let service: { id: string; estimatedMinutes: number | null } | null = null;
@@ -648,6 +679,7 @@ export class WorkOrdersService {
         });
       }
     });
+    if (status === "COMPLETED") await this.hooks.afterCompleted?.(actor, id);
     return this.get(actor, id);
   }
 
@@ -1060,18 +1092,7 @@ export class WorkOrdersService {
     toValue: string | null,
     note: string | null = null,
   ) {
-    await tx.workOrderEvent.create({
-      data: {
-        organizationId: actor.organizationId,
-        workOrderId,
-        userId: actor.userId,
-        userName: actor.userName,
-        type,
-        fromValue,
-        toValue,
-        note,
-      },
-    });
+    await recordWorkOrderEvent(tx, actor, workOrderId, type, fromValue, toValue, note);
   }
 }
 

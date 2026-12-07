@@ -1,6 +1,6 @@
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance } from "fastify";
 import type { PrismaClient } from "../../database.js";
-import { requireOrganizationAuth, requirePermission } from "../../plugins/auth.js";
+import { requirePermission } from "../../plugins/auth.js";
 import { idParamsSchema } from "../../shared/registry.js";
 import { parse } from "../../shared/validation.js";
 import {
@@ -13,19 +13,9 @@ import {
   summaryQuerySchema,
   updateWorkOrderSchema,
 } from "./work-orders.schemas.js";
-import { WorkOrdersService, type Actor } from "./work-orders.service.js";
-
-/** Monta o "quem está agindo" a partir da sessão do servidor. */
-function actorOf(request: FastifyRequest): Actor {
-  const auth = requireOrganizationAuth(request);
-  return {
-    organizationId: auth.organizationId,
-    userId: auth.userId,
-    userName: auth.user.name,
-    role: auth.role,
-    permissions: auth.permissions,
-  };
-}
+import type { ReportsService } from "../reports/reports.service.js";
+import { actorOf } from "./work-order-access.js";
+import { WorkOrdersService } from "./work-orders.service.js";
 
 /**
  * Prefixo: /api/v1/work-orders
@@ -33,8 +23,14 @@ function actorOf(request: FastifyRequest): Actor {
  * status exigem work-orders:write. As regras finas (técnico só nas OS dele, atribuir
  * só com work-orders:assign, transições de status) ficam no WorkOrdersService.
  */
-export async function workOrdersRoutes(app: FastifyInstance, opts: { prisma: PrismaClient }) {
-  const service = new WorkOrdersService(opts.prisma);
+export async function workOrdersRoutes(
+  app: FastifyInstance,
+  opts: { prisma: PrismaClient; reports: ReportsService },
+) {
+  // Depois de concluir (já gravado), gera o PDF — falha vira versão "FAILED", nunca erro.
+  const service = new WorkOrdersService(opts.prisma, {
+    afterCompleted: (actor, id) => opts.reports.generateAfterCompletion(actor, id),
+  });
   const canRead = { preHandler: requirePermission("work-orders:read") };
   const canWrite = { preHandler: requirePermission("work-orders:write") };
 

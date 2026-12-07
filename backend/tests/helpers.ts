@@ -3,6 +3,7 @@ import { buildApp } from "../src/app.js";
 import { loadConfig, type AppConfig } from "../src/config/env.js";
 import { createPrismaClient, type PrismaClient } from "../src/database.js";
 import type { Mailer } from "../src/modules/alerts/mailer.js";
+import { MemoryStorage, type FileStorage } from "../src/modules/storage/file-storage.js";
 
 export const TEST_DATABASE_URL = "file:./prisma/test.db";
 
@@ -24,9 +25,11 @@ export async function testApp(
   overrides: Record<string, string> = {},
   prisma: PrismaClient = testPrisma(),
   mailer?: Mailer,
-): Promise<{ app: FastifyInstance; prisma: PrismaClient }> {
-  const app = await buildApp({ config: testConfig(overrides), prisma, mailer });
-  return { app, prisma };
+  // Arquivos em memória: os testes nunca gravam na pasta storage/ de verdade.
+  storage: FileStorage = new MemoryStorage(),
+): Promise<{ app: FastifyInstance; prisma: PrismaClient; storage: FileStorage }> {
+  const app = await buildApp({ config: testConfig(overrides), prisma, mailer, storage });
+  return { app, prisma, storage };
 }
 
 /** Cria uma empresa isolada para o teste (slug único evita colisão entre testes). */

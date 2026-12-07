@@ -1,7 +1,18 @@
 import type { FastifyBaseLogger } from "fastify";
 
+/** Arquivo anexado ao e-mail (ex.: PDF da OS). */
+export type MailAttachment = { filename: string; content: Buffer; contentType: string };
+
 /** E-mail a ser enviado. */
-export type MailMessage = { to: string; subject: string; text: string; html: string };
+export type MailMessage = {
+  to: string;
+  /** Cópia (ex.: "enviar uma cópia para mim"). */
+  cc?: string[];
+  subject: string;
+  text: string;
+  html: string;
+  attachments?: MailAttachment[];
+};
 
 /** Quem envia e-mails. Trocável nos testes por um que só guarda em memória. */
 export interface Mailer {
@@ -22,12 +33,22 @@ export class ResendMailer implements Mailer {
       body: JSON.stringify({
         from: this.from,
         to: [message.to],
+        ...(message.cc?.length ? { cc: message.cc } : {}),
         subject: message.subject,
         text: message.text,
         html: message.html,
+        // O Resend recebe o anexo em base64.
+        ...(message.attachments?.length
+          ? {
+              attachments: message.attachments.map((a) => ({
+                filename: a.filename,
+                content: a.content.toString("base64"),
+              })),
+            }
+          : {}),
       }),
-      // Nunca deixa um envio travado segurando recursos.
-      signal: AbortSignal.timeout(10_000),
+      // Com anexo o envio demora mais; nunca deixa um envio travado segurando recursos.
+      signal: AbortSignal.timeout(message.attachments?.length ? 30_000 : 10_000),
     });
     if (!response.ok) {
       // Não inclui o corpo inteiro: pode ecoar dados do e-mail.
@@ -42,7 +63,15 @@ export class LogMailer implements Mailer {
 
   async send(message: MailMessage) {
     this.log.info(
-      { subject: message.subject, text: message.text },
+      {
+        subject: message.subject,
+        text: message.text,
+        // Do anexo, só nome e tamanho (nunca o conteúdo no log).
+        attachments: message.attachments?.map((a) => ({
+          filename: a.filename,
+          bytes: a.content.length,
+        })),
+      },
       "E-mail de alerta NÃO enviado (RESEND_API_KEY vazio) — conteúdo abaixo",
     );
   }
