@@ -1,0 +1,98 @@
+# Testes automáticos: o GitHub roda esta bateria a cada push e a cada PR.
+# É a mesma conferência feita localmente antes de abrir um PR.
+# Não usa nenhum segredo: o backend testa com um banco SQLite temporário
+# (criado pelo tests/global-setup.ts) e um e-mail de mentira (MemoryMailer).
+name: Testes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Permite rodar na mão pela aba Actions.
+  workflow_dispatch:
+
+# Se chegar um push novo no mesmo PR/branch, cancela a rodada antiga (economiza minutos).
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+
+# Só leitura do código: o workflow não precisa escrever nada no repositório.
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (API)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      # Node 24 (LTS) com cache das dependências do backend.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      # Instala exatamente o que está no package-lock.json.
+      - run: npm ci
+
+      # Gera o cliente do Prisma (garantia extra caso o postinstall não rode).
+      - run: npx prisma generate
+
+      - name: Formatação (Prettier)
+        run: npm run format:check
+
+      - name: Lint (ESLint)
+        run: npm run lint
+
+      - name: Tipos (TypeScript)
+        run: npm run typecheck
+
+      - name: Testes (Vitest)
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  frontend:
+    name: Frontend (telas)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      # Mesmo valor do .env.example; o build precisa da URL da API.
+      NEXT_PUBLIC_API_URL: http://localhost:3333
+      # Não envia telemetria do Next durante o build.
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+
+      - name: Formatação (Prettier)
+        run: npm run format:check
+
+      - name: Lint (ESLint)
+        run: npm run lint
+
+      - name: Tipos (TypeScript)
+        run: npm run typecheck
+
+      - name: Testes (Vitest)
+        run: npm test
+
+      - name: Build
+        run: npm run build
