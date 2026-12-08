@@ -31,6 +31,7 @@ import { financeRoutes } from "./modules/finance/finance.routes.js";
 import { searchRoutes } from "./modules/search/search.routes.js";
 import { equipmentRoutes } from "./modules/equipment/equipment.routes.js";
 import { contractsRoutes } from "./modules/contracts/contracts.routes.js";
+import { analyticsRoutes } from "./modules/analytics/analytics.routes.js";
 import { LocalDiskStorage, type FileStorage } from "./modules/storage/file-storage.js";
 import { registerAuth, registerOriginCheck } from "./plugins/auth.js";
 import { registerCors } from "./plugins/cors.js";
@@ -130,6 +131,8 @@ export async function buildApp({
   await app.register(equipmentRoutes, { prefix: "/api/v1/equipment", prisma });
   // Contratos de manutenção e preventivas (Fase G).
   await app.register(contractsRoutes, { prefix: "/api/v1/contracts", prisma });
+  // Relatórios com os números reais da empresa (Fase G).
+  await app.register(analyticsRoutes, { prefix: "/api/v1/analytics", prisma });
   // PDF da OS (Fase E): fotos, assinaturas, versões do PDF, envio e verificação pública.
   const files = storage ?? new LocalDiskStorage(resolveFromBackend(config.STORAGE_DIR));
   const reports = new ReportsService(prisma, files, appMailer, config.APP_URL, app.log);
