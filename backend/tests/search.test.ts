@@ -257,7 +257,13 @@ describe("GET /api/v1/search", () => {
     expect(group((await search(c.cookies.tech, c.verifyCode)).json(), "workOrders")).toEqual([]);
     // Orçamento exige quotes:read (o técnico não tem); clientes e serviços ele consulta.
     const body = (await search(c.cookies.tech, "padaria")).json() as Body;
-    expect(body.groups.map((g) => g.key)).toEqual(["workOrders", "customers", "services"]);
+    // Equipamentos: só os das OS dele (Fase G). Contratos: o técnico não vê.
+    expect(body.groups.map((g) => g.key)).toEqual([
+      "workOrders",
+      "customers",
+      "services",
+      "equipment",
+    ]);
     expect(group(body, "customers")!.map((i) => i.id)).toEqual([c.padaria.id]);
   });
 
@@ -273,7 +279,7 @@ describe("GET /api/v1/search", () => {
     expect(group(body, "workOrders")!.map((i) => i.id)).toEqual([c.notMine.id]);
   });
 
-  it("plano Básico: o dono pesquisa os 4 grupos (OS, orçamentos, clientes e serviços)", async () => {
+  it("plano Básico: o dono pesquisa os 6 grupos (OS, orçamentos, clientes, serviços, equipamentos e contratos)", async () => {
     const c = await company("BASIC");
     const body = (await search(c.cookies.owner, "padaria")).json() as Body;
     expect(body.groups.map((g) => g.key)).toEqual([
@@ -281,6 +287,8 @@ describe("GET /api/v1/search", () => {
       "quotes",
       "customers",
       "services",
+      "equipment",
+      "contracts",
     ]);
     expect(group(body, "quotes")!.map((i) => i.id)).toEqual([c.quote.id]);
   });
@@ -362,9 +370,16 @@ describe("regras puras da busca", () => {
 
   it("grupos seguem a permissão efetiva (papel ∩ plano)", () => {
     const tech = effectivePermissions(permissionsFor("TECHNICIAN"), "TEAM", []);
-    expect(allowedGroups(tech)).toEqual(["workOrders", "customers", "services"]);
+    expect(allowedGroups(tech)).toEqual(["workOrders", "customers", "services", "equipment"]);
     const owner = effectivePermissions(permissionsFor("OWNER"), "BASIC", []);
-    expect(allowedGroups(owner)).toEqual(["workOrders", "quotes", "customers", "services"]);
+    expect(allowedGroups(owner)).toEqual([
+      "workOrders",
+      "quotes",
+      "customers",
+      "services",
+      "equipment",
+      "contracts",
+    ]);
     // Plano desconhecido não libera nada.
     expect(allowedGroups(effectivePermissions(permissionsFor("OWNER"), "XYZ", []))).toEqual([]);
   });

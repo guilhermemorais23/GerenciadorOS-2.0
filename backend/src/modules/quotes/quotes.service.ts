@@ -4,6 +4,14 @@ import { AppError } from "../../errors/app-error.js";
 import { paginate } from "../../shared/pagination.js";
 import { isUniqueViolation, searchTerms } from "../../shared/registry.js";
 import { notifyWorkOrderAssigned } from "../notifications/notifications.service.js";
+import {
+  equipmentSummarySelect,
+  replaceQuoteEquipment,
+  replaceWorkOrderEquipment,
+  resolveEquipmentIds,
+  sameIds,
+  sortedSummaries,
+} from "../equipment/equipment-links.js";
 import { formatMoney } from "../reports/report-data.js";
 import { recordWorkOrderEvent, type Actor } from "../work-orders/work-order-access.js";
 import { formatWorkOrderNumber, nextWorkOrderNumber } from "../work-orders/work-order-number.js";
@@ -85,6 +93,8 @@ const detailSelect = {
     select: { id: true, type: true, note: true, userName: true, createdAt: true },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   },
+  // Equipamentos do cliente marcados no orçamento (Fase G).
+  equipment: { select: { equipment: { select: equipmentSummarySelect } } },
 } as const satisfies Prisma.QuoteSelect;
 
 type ListRow = Prisma.QuoteGetPayload<{ select: typeof listSelect }>;
@@ -256,6 +266,7 @@ export class QuotesService {
         ...item,
         quantity: fromQuantityMilli(quantityMilli),
       })),
+      equipment: sortedSummaries(row.equipment),
       // O que ESTE usuário pode fazer (a tela só mostra os botões permitidos).
       permissions: {
         canEdit: canWrite && editable && MANAGEMENT_ROLES.includes(actor.role),
@@ -275,6 +286,12 @@ export class QuotesService {
     await this.ensureActiveCustomer(orgId, input.customerId);
     const items = await this.resolveItems(orgId, input.items, new Set());
     const totalCents = sumItems(items);
+    const equipmentIds = await resolveEquipmentIds(
+      this.prisma,
+      orgId,
+      input.customerId,
+      input.equipmentIds ?? [],
+    );
     const created = await this.prisma.$transaction(async (tx) => {
       const number = await nextQuoteNumber(tx, orgId);
       const quote = await tx.quote.create({
@@ -290,6 +307,7 @@ export class QuotesService {
         select: { id: true },
       });
       await writeItems(tx, orgId, quote.id, items);
+      await replaceQuoteEquipment(tx, orgId, quote.id, equipmentIds);
       await recordQuoteEvent(tx, actor, quote.id, "CREATED", `Total ${formatMoney(totalCents)}`);
       return quote;
     });
@@ -313,6 +331,7 @@ export class QuotesService {
         totalCents: true,
         customer: { select: { name: true } },
         workOrder: { select: { id: true } },
+        equipment: { select: { equipmentId: true } },
         items: {
           select: {
             kind: true,
@@ -351,6 +370,24 @@ export class QuotesService {
       }
     }
 
+    // Equipamentos (Fase G): validados contra o cliente final; trocar o cliente sem mandar a
+    // lista tira os do cliente anterior.
+    const currentEquipment = current.equipment.map((link) => link.equipmentId);
+    const targetCustomer = (data.customerId as string | undefined) ?? current.customerId;
+    let equipmentIds: string[] | undefined;
+    if (input.equipmentIds !== undefined) {
+      const resolved = await resolveEquipmentIds(
+        this.prisma,
+        orgId,
+        targetCustomer,
+        input.equipmentIds,
+        targetCustomer === current.customerId ? currentEquipment : [],
+      );
+      if (!sameIds(resolved, currentEquipment)) equipmentIds = resolved;
+    } else if (data.customerId !== undefined && currentEquipment.length > 0) {
+      equipmentIds = [];
+    }
+
     const changes = describeQuoteChanges({
       customer: customerChange,
       address: addressChanged,
@@ -363,6 +400,7 @@ export class QuotesService {
           }
         : undefined,
     });
+    if (equipmentIds) changes.push("Equipamentos");
     // Nada mudou (a tela manda o formulário inteiro): não grava nem registra histórico.
     if (changes.length === 0) return this.get(actor, id);
 
@@ -378,6 +416,7 @@ export class QuotesService {
         await tx.quoteItem.deleteMany({ where: { quoteId: id, organizationId: orgId } });
         await writeItems(tx, orgId, id, items);
       }
+      if (equipmentIds) await replaceQuoteEquipment(tx, orgId, id, equipmentIds);
       await recordQuoteEvent(tx, actor, id, "UPDATED", changes.join(" · "));
     });
     return this.get(actor, id);
@@ -404,6 +443,7 @@ export class QuotesService {
         notes: true,
         totalCents: true,
         workOrder: { select: { id: true } },
+        equipment: { select: { equipmentId: true } },
         items: {
           select: {
             kind: true,
@@ -497,6 +537,13 @@ export class QuotesService {
             position,
           })),
         });
+        // Os equipamentos do orçamento vão para a OS (Fase G).
+        await replaceWorkOrderEquipment(
+          tx,
+          orgId,
+          order.id,
+          quote.equipment.map((link) => link.equipmentId),
+        );
         const code = formatQuoteNumber(quote.number);
         await recordWorkOrderEvent(
           tx,

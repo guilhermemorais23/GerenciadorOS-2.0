@@ -3,6 +3,7 @@ import { WORK_ORDER_PRIORITIES, WORK_ORDER_STATUSES } from "../../shared/constan
 import { paginationQuerySchema } from "../../shared/pagination.js";
 import { dayKeySchema } from "../../shared/day.js";
 import { optionalText } from "../../shared/registry.js";
+import { equipmentIdsSchema } from "../equipment/equipment-links.js";
 import { PAYMENT_METHODS, PAYMENT_STATUSES } from "../reports/report-data.js";
 import { toQuantityMilli } from "./work-order-rules.js";
 
@@ -89,6 +90,8 @@ const workOrderFields = {
   technicianId: optionalRef,
   scheduledDate: optionalScheduledDate,
   items,
+  // Equipamentos do cliente atendidos nesta OS (Fase G, opcional).
+  equipmentIds: equipmentIdsSchema.optional(),
 };
 
 /** Motivo de mudar os itens de um orçamento já aprovado (fica no histórico). */
@@ -124,6 +127,8 @@ export const updateWorkOrderSchema = z
     serviceId: optionalRef,
     technicianId: optionalRef,
     scheduledDate: optionalScheduledDate,
+    // Lista COMPLETA de equipamentos (Fase G): o que não vier sai da OS. Só a gestão.
+    equipmentIds: equipmentIdsSchema.optional(),
     // Lista COMPLETA de itens: o que não vier é removido. Só a gestão.
     items: items.optional(),
     // Obrigatório quando os itens de um orçamento APROVADO mudam (aditivo).

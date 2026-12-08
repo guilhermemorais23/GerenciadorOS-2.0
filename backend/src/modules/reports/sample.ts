@@ -85,6 +85,12 @@ export async function sampleReportData(input: {
       unitPrice: formatMoney(unit),
       total: formatMoney(line),
     })),
+    equipment: [
+      {
+        name: "Split Hi Wall 12.000 BTUs",
+        details: "LG Dual Inverter · Série LG12INV-88421 · Local: Quarto do casal",
+      },
+    ],
     total: formatMoney(total),
     payment: "Pix — pago",
     warranty: "90 dias para o serviço, até 05/03/2027",

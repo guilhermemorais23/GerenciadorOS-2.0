@@ -37,7 +37,8 @@ export type ReportImage = { data: Buffer; caption: string };
  * Interruptores sim/não do PDF (Configurações › Relatório PDF), por empresa. Desligado, o
  * bloco some do PDF — nem rótulo, nem "não informado" — e os outros se reorganizam.
  * A garantia não está aqui: é por OS (warrantyEnabled).
- * Não há interruptor de equipamento: a OS ainda não guarda dados de equipamento.
+ * "equipment" (Fase G): equipamentos atendidos (marca, modelo, série, local). Sem
+ * equipamento na OS, o bloco some mesmo ligado.
  */
 export const REPORT_OPTIONS = [
   "prices", // valores e totais (sem ele, a tabela de itens fica só com descrição e quantidade)
@@ -47,6 +48,7 @@ export const REPORT_OPTIONS = [
   "technicianNotes", // observações do técnico
   "customerDocument", // CPF/CNPJ do cliente
   "times", // horário de início e fim do atendimento
+  "equipment", // equipamentos atendidos
 ] as const;
 export type ReportOption = (typeof REPORT_OPTIONS)[number];
 export type ReportOptions = Record<ReportOption, boolean>;
@@ -60,6 +62,7 @@ export const ALL_REPORT_OPTIONS: ReportOptions = {
   technicianNotes: true,
   customerDocument: true,
   times: true,
+  equipment: true,
 };
 
 /** Colunas da empresa (Organization.reportShow*) -> opções do PDF. */
@@ -71,6 +74,7 @@ export const REPORT_OPTION_COLUMNS = {
   technicianNotes: "reportShowTechnicianNotes",
   customerDocument: "reportShowCustomerDocument",
   times: "reportShowTimes",
+  equipment: "reportShowEquipment",
 } as const satisfies Record<ReportOption, string>;
 
 type OptionColumns = { [K in ReportOption as (typeof REPORT_OPTION_COLUMNS)[K]]: boolean };
@@ -108,7 +112,18 @@ export function applyReportOptions(data: ReportData): ReportData {
     photosBefore: show.photos ? data.photosBefore : [],
     photosAfter: show.photos ? data.photosAfter : [],
     technicianSignature: show.technicianSignature ? data.technicianSignature : null,
+    equipment: show.equipment ? data.equipment : [],
   };
+}
+
+/**
+ * Equipamentos em texto, um por linha: "Split 12.000 BTUs — LG Dual Inverter · Série X ·
+ * Local: Sala 2". Lista vazia -> "" (o modelo não desenha o bloco).
+ */
+export function equipmentText(data: Pick<ReportData, "equipment" | "show">): string {
+  // Interruptor desligado: nada (defesa extra além de applyReportOptions).
+  if (!data.show.equipment) return "";
+  return data.equipment.map((e) => (e.details ? `${e.name} — ${e.details}` : e.name)).join("\n");
 }
 
 export type ReportData = {
@@ -139,6 +154,8 @@ export type ReportData = {
   problem: string; // título + descrição
   workPerformed: string | null;
   items: { description: string; quantity: string; unitPrice: string; total: string }[];
+  /** Equipamentos atendidos (Fase G). Vazio = bloco não aparece. */
+  equipment: { name: string; details: string }[];
   total: string;
   payment: string | null; // "Pix — pago"
   warranty: string | null; // "90 dias, até 05/03/2027"; null = OS sem garantia (bloco some)

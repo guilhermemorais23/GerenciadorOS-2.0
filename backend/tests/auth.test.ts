@@ -157,6 +157,8 @@ describe("sessão: /me e /logout", () => {
         "customers:read",
         "technicians:read",
         "services:read",
+        // Fase G: técnico consulta os equipamentos das OS dele.
+        "equipment:read",
         "work-orders:read",
         "work-orders:write",
       ],

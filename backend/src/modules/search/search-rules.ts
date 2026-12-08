@@ -17,7 +17,13 @@ export const SCAN_LIMIT = 2000;
 export const MIN_QUERY_LENGTH = 2;
 export const MAX_QUERY_LENGTH = 100;
 
-export type SearchGroupKey = "workOrders" | "quotes" | "customers" | "services";
+export type SearchGroupKey =
+  | "workOrders"
+  | "quotes"
+  | "customers"
+  | "services"
+  | "equipment"
+  | "contracts";
 
 /** Ordem e nome dos grupos na lista suspensa. */
 export const SEARCH_GROUPS: readonly { key: SearchGroupKey; permission: Permission }[] = [
@@ -25,6 +31,9 @@ export const SEARCH_GROUPS: readonly { key: SearchGroupKey; permission: Permissi
   { key: "quotes", permission: "quotes:read" },
   { key: "customers", permission: "customers:read" },
   { key: "services", permission: "services:read" },
+  // Fase G: equipamentos (código, série, modelo) e contratos (código e cliente).
+  { key: "equipment", permission: "equipment:read" },
+  { key: "contracts", permission: "contracts:read" },
 ];
 
 /**

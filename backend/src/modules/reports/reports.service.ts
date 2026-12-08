@@ -43,6 +43,7 @@ import {
   type ReportTemplate,
 } from "./report-data.js";
 import { sampleReportData } from "./sample.js";
+import { equipmentDetails } from "../equipment/equipment-rules.js";
 import { formatVerifyCode, newVerifyCode, normalizeVerifyCode, verifyUrl } from "./verify-code.js";
 
 /** Limites de envio por e-mail (evita usar o sistema para mandar spam). */
@@ -341,6 +342,21 @@ export class ReportsService {
           select: { description: true, quantityMilli: true, unitPriceCents: true },
           orderBy: { position: "asc" },
         },
+        // Equipamentos atendidos (Fase G), na ordem do código.
+        equipment: {
+          select: {
+            equipment: {
+              select: {
+                code: true,
+                name: true,
+                brand: true,
+                model: true,
+                serialNumber: true,
+                location: true,
+              },
+            },
+          },
+        },
         events: {
           where: { type: "STATUS_CHANGED", toValue: "IN_PROGRESS" },
           select: { createdAt: true },
@@ -435,6 +451,10 @@ export class ReportsService {
       problem: order.description ? `${order.title}\n${order.description}` : order.title,
       workPerformed: order.workPerformed,
       items,
+      equipment: order.equipment
+        .map((link) => link.equipment)
+        .sort((a, b) => a.code - b.code)
+        .map((e) => ({ name: e.name, details: equipmentDetails(e) })),
       total: formatMoney(order.totalCents),
       payment: formatPayment(order.paymentMethod, order.paymentStatus),
       // Garantia desligada na OS: o bloco de garantia não aparece no PDF.

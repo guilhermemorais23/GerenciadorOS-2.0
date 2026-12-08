@@ -5,6 +5,14 @@ import type { Prisma } from "../../generated/prisma/client.js";
 import type { PrismaClient } from "../../database.js";
 import { foldText, searchTerms } from "../../shared/registry.js";
 import { formatQuoteNumber } from "../quotes/quote-rules.js";
+import {
+  CONTRACT_SITUATION_LABELS,
+  contractSituation,
+  formatContractNumber,
+  parseContractNumber,
+} from "../contracts/contract-rules.js";
+import { formatEquipmentCode, parseEquipmentCode } from "../equipment/equipment-rules.js";
+import { localDayKey } from "../../shared/day.js";
 import { normalizeVerifyCode, formatVerifyCode } from "../reports/verify-code.js";
 import { formatWorkOrderNumber } from "../work-orders/work-order-number.js";
 import { workOrderScope, type Actor } from "../work-orders/work-order-access.js";
@@ -28,7 +36,7 @@ import {
 
 /** Um resultado da busca: o suficiente para mostrar na lista e abrir a tela certa. */
 export type SearchItem = {
-  type: "workOrder" | "quote" | "customer" | "service";
+  type: "workOrder" | "quote" | "customer" | "service" | "equipment" | "contract";
   id: string;
   /** Código exibido (OS-00012, ORC-00003); null em cliente e serviço. */
   code: string | null;
@@ -66,6 +74,25 @@ const customerSelect = {
 
 const serviceSelect = { id: true, name: true, category: true } satisfies Prisma.ServiceSelect;
 
+const equipmentSelect = {
+  id: true,
+  code: true,
+  name: true,
+  brand: true,
+  model: true,
+  serialNumber: true,
+  customer: { select: { name: true } },
+} satisfies Prisma.EquipmentSelect;
+
+const contractSelect = {
+  id: true,
+  number: true,
+  title: true,
+  endDate: true,
+  canceledAt: true,
+  customer: { select: { name: true } },
+} satisfies Prisma.ContractSelect;
+
 /** Termo já preparado: `like` para o banco (sem % e _) e `folded` para comparar sem acento. */
 type Terms = { like: string; folded: string };
 
@@ -87,6 +114,8 @@ export class SearchService {
       quotes: () => this.quotes(actor.organizationId, terms),
       customers: () => this.customers(actor.organizationId, terms),
       services: () => this.services(actor.organizationId, terms),
+      equipment: () => this.equipment(actor, terms),
+      contracts: () => this.contracts(actor.organizationId, terms),
     };
     const items = await Promise.all(groups.map((key) => runners[key]()));
     return { groups: groups.map((key, i) => ({ key, items: items[i]! })) };
@@ -279,6 +308,99 @@ export class SearchService {
       label: s.name,
       detail: s.category ?? "",
       href: `/servicos/${toId(s.id)}`,
+    }));
+  }
+
+  /* ------------------------------------------------------------------ equipamentos */
+
+  /**
+   * Equipamentos ativos: pelo código (EQ-0007), número de série, modelo ou nome. O técnico
+   * só acha os equipamentos das OS dele (mesmo escopo da tela de Equipamentos).
+   */
+  private async equipment(actor: Actor, terms: Terms): Promise<SearchItem[]> {
+    const base: Prisma.EquipmentWhereInput = {
+      organizationId: actor.organizationId,
+      archivedAt: null,
+      ...(actor.role === "TECHNICIAN"
+        ? { workOrders: { some: { workOrder: workOrderScope(actor) } } }
+        : {}),
+    };
+    const code = parseEquipmentCode(terms.like);
+    const [byCode, byLike, recent] = await Promise.all([
+      code === null
+        ? null
+        : this.prisma.equipment.findFirst({ where: { ...base, code }, select: equipmentSelect }),
+      this.prisma.equipment.findMany({
+        where: {
+          ...base,
+          OR: [
+            { serialNumber: { contains: terms.like } },
+            { model: { contains: terms.like } },
+            { name: { contains: terms.like } },
+          ],
+        },
+        select: equipmentSelect,
+        orderBy: { code: "desc" },
+        take: MAX_PER_GROUP,
+      }),
+      this.prisma.equipment.findMany({
+        where: base,
+        select: equipmentSelect,
+        orderBy: { code: "desc" },
+        take: SCAN_LIMIT,
+      }),
+    ]);
+    const scanned = recent.filter((e) =>
+      matchesFolded(terms.folded, e.serialNumber, e.model, e.name),
+    );
+    return mergeById(byCode ? [byCode] : [], [...scanned, ...byLike]).map((e) => ({
+      type: "equipment" as const,
+      id: e.id,
+      code: formatEquipmentCode(e.code),
+      label: e.name,
+      detail: joinDetail(
+        [e.brand, e.model].filter(Boolean).join(" "),
+        e.serialNumber ? `Série ${e.serialNumber}` : null,
+        e.customer.name,
+      ),
+      href: `/equipamentos/${toId(e.id)}`,
+    }));
+  }
+
+  /* ------------------------------------------------------------------ contratos */
+
+  /** Contratos pelo código (CT-0003) ou pelo nome do cliente (inclusive cancelados). */
+  private async contracts(organizationId: string, terms: Terms): Promise<SearchItem[]> {
+    const number = parseContractNumber(terms.like);
+    const [byNumber, byLike, recent] = await Promise.all([
+      number === null
+        ? null
+        : this.prisma.contract.findFirst({
+            where: { organizationId, number },
+            select: contractSelect,
+          }),
+      this.prisma.contract.findMany({
+        where: { organizationId, customer: { is: { name: { contains: terms.like } } } },
+        select: contractSelect,
+        orderBy: { number: "desc" },
+        take: MAX_PER_GROUP,
+      }),
+      this.prisma.contract.findMany({
+        where: { organizationId },
+        select: contractSelect,
+        orderBy: { number: "desc" },
+        take: SCAN_LIMIT,
+      }),
+    ]);
+    const today = localDayKey(new Date());
+    const scanned = recent.filter((c) => matchesFolded(terms.folded, c.customer.name));
+    return mergeById(byNumber ? [byNumber] : [], [...scanned, ...byLike]).map((c) => ({
+      type: "contract" as const,
+      id: c.id,
+      code: formatContractNumber(c.number),
+      label: c.customer.name,
+      detail: joinDetail(c.title, CONTRACT_SITUATION_LABELS[contractSituation(c, today)]),
+      href: `/contratos/${toId(c.id)}`,
     }));
   }
 }
