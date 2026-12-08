@@ -581,7 +581,7 @@ model Notification {
   userId         String
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  // Evento que gerou o aviso. Hoje: WORK_ORDER_SENT (OS enviada ao cliente).
+  // Evento que gerou o aviso (ver NOTIFICATION_TYPES): WORK_ORDER_SENT, WORK_ORDER_SEND_FAILED...
   type    String
   // Cor no sino: SUCCESS (verde) | ERROR (vermelho).
   level   String

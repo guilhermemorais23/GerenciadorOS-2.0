@@ -20,7 +20,10 @@
 //   respeitar a validade (e ter dono por envio) antes de rodar em paralelo.
 import type { FastifyBaseLogger } from "fastify";
 import type { PrismaClient } from "../../database.js";
-import { notifyWorkOrderSent } from "../notifications/notifications.service.js";
+import {
+  notifyWorkOrderSendFailed,
+  notifyWorkOrderSent,
+} from "../notifications/notifications.service.js";
 import { recordWorkOrderEvent } from "../work-orders/work-order-access.js";
 import { isPermanentDeliveryError, shortDeliveryError } from "./delivery-rules.js";
 
@@ -339,7 +342,7 @@ export class ReportDeliveryQueue {
     }
   }
 
-  /** Falhou: agenda nova tentativa ou, se acabaram (ou não adianta), FAILED + histórico. */
+  /** Falhou: agenda nova tentativa ou, se acabaram (ou não adianta), FAILED + histórico + sino. */
   private async failed(
     delivery: QueuedDelivery,
     attempt: number,
@@ -383,6 +386,14 @@ export class ReportDeliveryQueue {
         delivery.destination,
         reason,
       );
+      // Sino da gestão (vermelho): a falha não fica escondida só no histórico da OS.
+      await notifyWorkOrderSendFailed(tx, {
+        organizationId: delivery.organizationId,
+        workOrderId: delivery.workOrderId,
+        channel: delivery.channel,
+        destination: delivery.destination,
+        reason,
+      });
     });
     this.log.error({ ...context, reason }, "Envio do PDF falhou de vez");
   }

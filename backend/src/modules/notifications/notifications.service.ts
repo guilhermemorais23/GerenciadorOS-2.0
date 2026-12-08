@@ -6,6 +6,8 @@ import { formatWorkOrderNumber } from "../work-orders/work-order-number.js";
 /** Eventos que geram aviso no sino. Novos eventos entram aqui. */
 export const NOTIFICATION_TYPES = [
   "WORK_ORDER_SENT",
+  // Envio do PDF que falhou de vez (depois das tentativas): só para a gestão.
+  "WORK_ORDER_SEND_FAILED",
   "WORK_ORDER_ASSIGNED",
   "WORK_ORDER_COMPLETED",
 ] as const;
@@ -85,6 +87,54 @@ export async function notifyWorkOrderSent(
       level: "SUCCESS",
       title: `${number} enviada para o cliente`,
       message: `"${workOrder.title}" foi enviada para ${workOrder.customer.name}.`,
+      workOrderId: workOrder.id,
+    })),
+  });
+  return result.count;
+}
+
+/** Canal do envio em português, para o texto do aviso. */
+const CHANNEL_LABELS: Record<string, string> = { EMAIL: "E-mail", WHATSAPP: "WhatsApp" };
+
+/**
+ * Aviso "Falha ao enviar a OS" (vermelho) para dono, administradores e gestores ativos da
+ * empresa. O técnico não recebe: o envio é da gestão.
+ *
+ * Texto: canal, destino e o motivo CURTO já guardado no envio (shortDeliveryError, sem
+ * dado pessoal nem detalhe técnico). O destino (e-mail do cliente) aparece por inteiro: a
+ * gestão já o vê no histórico da OS, e um e-mail digitado errado é a causa mais comum da
+ * falha — cortado, ninguém veria o erro de digitação.
+ *
+ * Chamar DENTRO da transação que grava o FAILED (mesmo padrão de notifyWorkOrderSent).
+ */
+export async function notifyWorkOrderSendFailed(
+  tx: Prisma.TransactionClient,
+  input: {
+    organizationId: string;
+    workOrderId: string;
+    channel: string;
+    destination: string;
+    reason: string;
+  },
+): Promise<number> {
+  const workOrder = await workOrderForNotice(tx, input);
+  const recipients = await tx.user.findMany({
+    where: { organizationId: input.organizationId, archivedAt: null, role: { in: MANAGER_ROLES } },
+    select: { id: true },
+  });
+  if (recipients.length === 0) return 0;
+  const channel = CHANNEL_LABELS[input.channel] ?? input.channel;
+  // Motivo e destino com teto: o aviso é curto (o detalhe fica no histórico da OS).
+  const reason = input.reason.slice(0, 120);
+  const destination = input.destination.slice(0, 254);
+  const result = await tx.notification.createMany({
+    data: recipients.map((user) => ({
+      organizationId: input.organizationId,
+      userId: user.id,
+      type: "WORK_ORDER_SEND_FAILED",
+      level: "ERROR",
+      title: `Falha ao enviar a ${formatWorkOrderNumber(workOrder.number)}`,
+      message: `${channel} para ${destination} não saiu (${reason}). Confira o destino e tente de novo.`,
       workOrderId: workOrder.id,
     })),
   });

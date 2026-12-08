@@ -544,7 +544,7 @@ export function sendErrorMessage(err: {
   message?: string;
 }): string {
   if (err.code === "SEND_LIMIT" || err.status === 429) {
-    return "Limite de envios atingido (até 5 por OS em 24 horas). Tente mais tarde ou baixe o PDF e mande por conta própria.";
+    return "Limite de envios atingido (até 10 por OS em 24 horas). Tente mais tarde ou baixe o PDF e mande por conta própria.";
   }
   if (err.code === "CHANNEL_UNAVAILABLE" || err.status === 422) {
     return "O envio por WhatsApp chega em breve. Por enquanto, envie por e-mail.";
