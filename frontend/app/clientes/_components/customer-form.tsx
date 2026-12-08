@@ -30,6 +30,13 @@ import {
 } from "@/lib/cadastros";
 import { formatPhone, maskDocument, maskPhone, onlyDigits } from "@/lib/format";
 import { useApiQuery } from "@/lib/use-api";
+import { customerReturnHref } from "@/lib/chamados";
+
+/**
+ * Vindo de outra tela (ex.: "Cadastrar cliente" no chamado avulso): nome e telefone já
+ * preenchidos e, depois de salvar, volta para lá com o id do cliente criado.
+ */
+export type CustomerPrefill = { name: string; phone: string; returnTo: string | null };
 
 const LIST_HREF = "/clientes";
 /** Campos que têm lugar para mostrar erro embaixo. */
@@ -39,7 +46,7 @@ const SHOWN_FIELDS = ["name", "document", "phone", "email", "city", "address", "
  * Tela de cadastro de cliente, usada em /clientes/novo (sem id) e /clientes/[id] (edição).
  * Cuida da permissão e do carregamento; o formulário em si fica em CustomerForm.
  */
-export function CustomerFormPage({ id }: { id?: string }) {
+export function CustomerFormPage({ id, prefill }: { id?: string; prefill?: CustomerPrefill }) {
   const { can } = useAuth();
   const canWrite = can("customers:write");
   // Na edição, busca o cliente (só se a pessoa puder editar).
@@ -53,7 +60,11 @@ export function CustomerFormPage({ id }: { id?: string }) {
   } else {
     // key: ao trocar de cliente o formulário começa de novo com os dados certos.
     body = (
-      <CustomerForm key={query.data?.id ?? "novo"} initial={editing ? query.data : undefined} />
+      <CustomerForm
+        key={query.data?.id ?? "novo"}
+        initial={editing ? query.data : undefined}
+        prefill={editing ? undefined : prefill}
+      />
     );
   }
 
@@ -70,12 +81,12 @@ export function CustomerFormPage({ id }: { id?: string }) {
 }
 
 /** Valores iniciais do formulário: vazio (novo) ou com máscara a partir do que o servidor guardou. */
-function initialValues(customer?: Customer): CustomerInput {
+function initialValues(customer?: Customer, prefill?: CustomerPrefill): CustomerInput {
   const type = customer?.type ?? "COMPANY";
   return {
     type,
-    name: customer?.name ?? "",
-    phone: formatPhone(customer?.phone),
+    name: customer?.name ?? prefill?.name ?? "",
+    phone: formatPhone(customer?.phone ?? prefill?.phone),
     document: maskDocument(type, customer?.document ?? ""),
     email: customer?.email ?? "",
     city: customer?.city ?? "",
@@ -84,9 +95,11 @@ function initialValues(customer?: Customer): CustomerInput {
   };
 }
 
-function CustomerForm({ initial }: { initial?: Customer }) {
+function CustomerForm({ initial, prefill }: { initial?: Customer; prefill?: CustomerPrefill }) {
   const router = useRouter();
-  const [values, setValues] = useState<CustomerInput>(() => initialValues(initial));
+  const [values, setValues] = useState<CustomerInput>(() => initialValues(initial, prefill));
+  // Para onde o "Cancelar" e o "Salvar" levam (a tela de origem, quando veio de outra).
+  const returnTo = prefill?.returnTo ?? null;
   const [errors, setErrors] = useState<FieldErrors>({});
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [formError, setFormError] = useState("");
@@ -137,9 +150,14 @@ function CustomerForm({ initial }: { initial?: Customer }) {
     };
     setSaving(true);
     try {
-      if (initial) await customersApi.update(initial.id, body);
-      else await customersApi.create(body);
-      router.push(LIST_HREF);
+      if (initial) {
+        await customersApi.update(initial.id, body);
+        router.push(LIST_HREF);
+      } else {
+        const created = await customersApi.create(body);
+        // Veio do chamado: volta para ele levando o id do cliente novo.
+        router.push(returnTo ? customerReturnHref(returnTo, created.id) : LIST_HREF);
+      }
     } catch (err) {
       setSaving(false);
       const fromServer = fieldErrorsFromApi(err);
@@ -303,7 +321,7 @@ function CustomerForm({ initial }: { initial?: Customer }) {
         {formError && <FormError message={formError} />}
 
         <div className="new-os-actions">
-          <Link className="btn-secondary" href={LIST_HREF}>
+          <Link className="btn-secondary" href={returnTo ?? LIST_HREF}>
             Cancelar
           </Link>
           <button type="submit" className="btn-primary" disabled={saving}>

@@ -825,3 +825,43 @@
 :root[data-theme="light"] {
   --busca-ativo-bg: #e5efff;
 }
+
+/*
+ * Relatórios (Fase G): cores dos gráficos. Paleta categórica validada para daltonismo
+ * (script do guia de visualização) contra o fundo do painel de cada tema:
+ *  - escuro (#101c2d): azul #338ced e laranja #e76624 — separação CVD 27,5; ambos >= 3:1;
+ *  - claro (#ffffff): azul #257de0 e laranja #f47230 — separação CVD 26,6; o laranja fica
+ *    em 2,9:1, por isso o gráfico sempre tem legenda, dica e "Ver tabela".
+ * Grade e eixo são finos e discretos (um passo acima do fundo); texto do gráfico usa --muted.
+ */
+:root {
+  --grafico-serie-1: #338ced;
+  --grafico-serie-2: #e76624;
+  --grafico-grade: #1e2e44;
+  --grafico-eixo: #3a5070;
+  --grafico-guia: #5a7494;
+  --grafico-trilho: #1a2a3e;
+}
+
+:root[data-theme="light"] {
+  --grafico-serie-1: #257de0;
+  --grafico-serie-2: #f47230;
+  --grafico-grade: #e6ebf1;
+  --grafico-eixo: #b4c0cf;
+  --grafico-guia: #8a99ad;
+  --grafico-trilho: #eef2f7;
+}
+
+/*
+ * Chamados (Fase G, etapa 5): selo "Urgente" cheio em vermelho (com ícone, não só a cor) e a
+ * faixa vermelha da linha urgente na lista. Branco sobre #c62828 = 5,6:1 nos dois temas.
+ */
+:root {
+  --chamado-urgente: #c62828;
+  --chamado-urgente-texto: #ffffff;
+}
+
+:root[data-theme="light"] {
+  --chamado-urgente: #c62828;
+  --chamado-urgente-texto: #ffffff;
+}
