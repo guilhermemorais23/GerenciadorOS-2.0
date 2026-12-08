@@ -189,8 +189,11 @@ export function buildListQuery(params: ListParams): string {
   return `?${query.toString()}`;
 }
 
-/** As três APIs de cadastro têm o mesmo formato; esta fábrica cria as chamadas de cada uma. */
-function crudApi<T, Input>(base: string) {
+/**
+ * As APIs de cadastro têm o mesmo formato; esta fábrica cria as chamadas de cada uma
+ * (também usada por Equipamentos, em lib/equipamentos.ts).
+ */
+export function crudApi<T, Input>(base: string) {
   const one = (id: string) => `${base}/${encodeURIComponent(id)}`;
   return {
     /** Caminho da lista (usado pelo hook de carregamento, que faz o GET). */

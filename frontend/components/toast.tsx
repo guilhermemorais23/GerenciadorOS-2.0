@@ -8,11 +8,14 @@
  * - Sucesso e informação somem sozinhos; erro fica até a pessoa fechar.
  * - Funciona nos dois temas (cores de tema-cores.css) e no celular (ocupa a largura).
  */
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
 
 export type ToastTone = "success" | "error" | "info";
-export type Toast = { id: number; tone: ToastTone; text: string };
+/** Link opcional no fim do aviso (ex.: "Abrir OS" depois de gerar a preventiva). */
+export type ToastLink = { href: string; label: string };
+export type Toast = { id: number; tone: ToastTone; text: string; link?: ToastLink };
 
 /** Quanto tempo o aviso de sucesso/informação fica na tela. */
 const AUTO_CLOSE_MS = 7_000;
@@ -30,10 +33,10 @@ export function useToasts() {
   }, []);
 
   const show = useCallback(
-    (tone: ToastTone, text: string) => {
+    (tone: ToastTone, text: string, link?: ToastLink) => {
       const id = ++nextId.current;
       // No máximo 3 avisos ao mesmo tempo (os mais antigos saem).
-      setToasts((list) => [...list.slice(-2), { id, tone, text }]);
+      setToasts((list) => [...list.slice(-2), { id, tone, text, link }]);
       if (tone !== "error") {
         timers.current.set(
           id,
@@ -78,7 +81,15 @@ export function ToastViewport({
           ) : (
             <Info size={18} aria-hidden />
           )}
-          <p>{toast.text}</p>
+          <p>
+            {toast.text}
+            {toast.link && (
+              <>
+                {" "}
+                <Link href={toast.link.href}>{toast.link.label}</Link>
+              </>
+            )}
+          </p>
           <button
             type="button"
             className="toast-close"

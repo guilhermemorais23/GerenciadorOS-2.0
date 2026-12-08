@@ -35,6 +35,11 @@ model Organization {
   workOrderSeq Int @default(0)
   // Último número de orçamento emitido nesta empresa (ORC-00001), mesma ideia do workOrderSeq.
   quoteSeq     Int @default(0)
+  // Último código de equipamento (EQ-0001) e de contrato (CT-0001) da empresa (Fase G).
+  equipmentSeq Int @default(0)
+  contractSeq  Int @default(0)
+  // Último código de chamado (CH-0001) da empresa (Fase G, Etapa 5).
+  ticketSeq    Int @default(0)
 
   // Dados que saem no cabeçalho do PDF da OS (todos opcionais).
   document String? // CNPJ ou CPF, somente dígitos
@@ -60,6 +65,7 @@ model Organization {
   reportShowTechnicianNotes     Boolean @default(true) // observações do técnico
   reportShowCustomerDocument    Boolean @default(true) // CPF/CNPJ do cliente
   reportShowTimes               Boolean @default(true) // horário de início e fim do atendimento
+  reportShowEquipment           Boolean @default(true) // equipamentos atendidos (Fase G)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -77,6 +83,9 @@ model Organization {
   reports       WorkOrderReport[]
   deliveries    ReportDelivery[]
   quotes        Quote[]
+  equipment     Equipment[]
+  contracts     Contract[]
+  tickets       Ticket[]
 }
 
 model User {
@@ -106,6 +115,7 @@ model User {
   reportDeliveries   ReportDelivery[]
   approvedQuotes     WorkOrder[]      @relation("QuoteApprover")
   quoteEvents        QuoteEvent[]
+  ticketEvents       TicketEvent[]
 
   @@index([organizationId])
 }
@@ -182,6 +192,9 @@ model Customer {
 
   workOrders WorkOrder[]
   quotes     Quote[]
+  equipment  Equipment[]
+  contracts  Contract[]
+  tickets    Ticket[]
 
   @@unique([organizationId, document])
   @@index([organizationId, name])
@@ -232,6 +245,8 @@ model Service {
   workOrders     WorkOrder[]
   workOrderItems WorkOrderItem[]
   quoteItems     QuoteItem[]
+  // Contratos que usam este serviço como padrão da preventiva.
+  contracts      Contract[]
 
   @@unique([organizationId, name])
 }
@@ -289,6 +304,11 @@ model WorkOrder {
   // orçamento gera UMA OS só (o banco barra a segunda, mesmo com clique duplo).
   quoteId           String?   @unique
   quote             Quote?    @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+  // Preventiva gerada por um contrato (Fase G): o contrato e o período ("AAAA-MM-DD" da
+  // preventiva). Único por contrato + período: clique duplo ou corrida gera UMA OS só.
+  contractId        String?
+  contract          Contract? @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  contractPeriod    String?
 
   // Garantia: ligada = dias obrigatórios (1 a 3650); desligada = sem dias e sem bloco no PDF.
   warrantyEnabled Boolean @default(false)
@@ -304,8 +324,12 @@ model WorkOrder {
   signatures    WorkOrderSignature[]
   reports       WorkOrderReport[]
   deliveries    ReportDelivery[]
+  equipment     WorkOrderEquipment[]
+  // Chamado que virou esta OS (Etapa 5).
+  ticket        Ticket?
 
   @@unique([organizationId, number])
+  @@unique([contractId, contractPeriod])
   @@index([organizationId, status])
   @@index([organizationId, technicianId, scheduledStart])
   @@index([organizationId, scheduledStart])
@@ -404,6 +428,9 @@ model Quote {
 
   items     QuoteItem[]
   events    QuoteEvent[]
+  equipment QuoteEquipment[]
+  // Chamado que virou este orçamento (Etapa 5).
+  ticket    Ticket?
   // OS criada na aprovação (nula em rascunho e recusado).
   workOrder WorkOrder?
 
@@ -454,6 +481,194 @@ model QuoteEvent {
   createdAt DateTime @default(now())
 
   @@index([quoteId, createdAt])
+  @@index([organizationId])
+}
+
+// Equipamento do cliente (Fase G): ar-condicionado, freezer, quadro elétrico... Código
+// sequencial por empresa (EQ-0001). Arquivar em vez de apagar (as OS antigas continuam com ele).
+model Equipment {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  // Número exibido (EQ-0001), sequencial por empresa (Organization.equipmentSeq).
+  code Int
+
+  // Cliente dono do equipamento (obrigatório).
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  name          String // nome/tipo: "Split Hi Wall 12.000 BTUs"
+  brand         String?
+  model         String?
+  serialNumber  String?
+  location      String? // local de instalação: "Sala 2"
+  // Datas sem hora, "AAAA-MM-DD" (como a data do atendimento da OS).
+  installedOn   String?
+  warrantyUntil String?
+  status        String  @default("OPERATIONAL") // OPERATIONAL | MAINTENANCE | INACTIVE
+  notes         String?
+
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  workOrders WorkOrderEquipment[]
+  quotes     QuoteEquipment[]
+  contracts  ContractEquipment[]
+  tickets    Ticket[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, customerId])
+  @@index([organizationId, name])
+}
+
+// Equipamentos atendidos numa OS (vários por OS; opcional).
+model WorkOrderEquipment {
+  organizationId String
+  workOrderId    String
+  workOrder      WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  equipmentId    String
+  equipment      Equipment @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
+  createdAt      DateTime  @default(now())
+
+  @@id([workOrderId, equipmentId])
+  @@index([equipmentId])
+  @@index([organizationId])
+}
+
+// Equipamentos do orçamento (copiados para a OS na aprovação).
+model QuoteEquipment {
+  organizationId String
+  quoteId        String
+  quote          Quote     @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  equipmentId    String
+  equipment      Equipment @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
+  createdAt      DateTime  @default(now())
+
+  @@id([quoteId, equipmentId])
+  @@index([equipmentId])
+  @@index([organizationId])
+}
+
+// Contrato de manutenção com o cliente (Fase G). Código CT-0001 por empresa. A situação
+// (Ativo, Vencendo, Vencido, Cancelado) é CALCULADA pelas datas (ver contract-rules.ts).
+// Preventivas: sem tarefa automática; a tela mostra as que vencem e o botão "Gerar OS".
+model Contract {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  number Int
+
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  title        String // "Manutenção preventiva"
+  // Vigência: datas sem hora, "AAAA-MM-DD".
+  startDate    String
+  endDate      String
+  monthlyCents Int     @default(0)
+  frequency    String // MONTHLY | BIMONTHLY | QUARTERLY | SEMIANNUAL | ANNUAL
+  // Serviço padrão da preventiva (vira o item da OS gerada).
+  serviceId    String
+  service      Service @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  notes        String?
+
+  canceledAt   DateTime?
+  cancelReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  equipment  ContractEquipment[]
+  workOrders WorkOrder[]
+
+  @@unique([organizationId, number])
+  @@index([organizationId, endDate])
+  @@index([customerId])
+  @@index([serviceId])
+}
+
+// Equipamentos cobertos pelo contrato.
+model ContractEquipment {
+  organizationId String
+  contractId     String
+  contract       Contract  @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  equipmentId    String
+  equipment      Equipment @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
+  createdAt      DateTime  @default(now())
+
+  @@id([contractId, equipmentId])
+  @@index([equipmentId])
+  @@index([organizationId])
+}
+
+// Chamado (Etapa 5): pedido do cliente registrado pela gestão em segundos (telefone,
+// WhatsApp...). Código CH-0001 por empresa. Vira orçamento OU OS (uma vez só).
+model Ticket {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  number Int
+
+  // Cliente do cadastro. Sem cadastro: nome e telefone avulsos (contactName/contactPhone),
+  // e depois "Cadastrar cliente" liga o chamado ao cliente novo.
+  customerId   String?
+  customer     Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  contactName  String?
+  contactPhone String? // só dígitos
+  address      String?
+
+  description String
+  urgency     String // LOW | NORMAL | HIGH | URGENT
+  // Ordem da urgência para a lista (URGENT = 0 ... LOW = 3), gravada para ordenar no banco.
+  urgencyRank Int
+  channel     String // PHONE | WHATSAPP | IN_PERSON | EMAIL | OTHER
+
+  equipmentId String?
+  equipment   Equipment? @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
+
+  status       String // NEW | ANALYZING | CONVERTED | CANCELED
+  cancelReason String?
+
+  // O que o chamado virou (um ou outro, uma vez só: únicos).
+  quoteId     String?    @unique
+  quote       Quote?     @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+  workOrderId String?    @unique
+  workOrder   WorkOrder? @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
+  convertedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  events        TicketEvent[]
+  notifications Notification[]
+
+  @@unique([organizationId, number])
+  @@index([organizationId, status, urgencyRank, createdAt])
+  @@index([customerId])
+  @@index([equipmentId])
+}
+
+// Histórico do chamado: quem criou, quem mudou a situação, quando e para o quê. Só cresce.
+model TicketEvent {
+  id             String  @id @default(cuid())
+  organizationId String
+  ticketId       String
+  ticket         Ticket  @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userName       String
+
+  type      String // CREATED | STATUS_CHANGED | UPDATED | CONVERTED | CANCELED
+  fromValue String?
+  toValue   String?
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@index([ticketId, createdAt])
   @@index([organizationId])
 }
 
@@ -581,7 +796,7 @@ model Notification {
   userId         String
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  // Evento que gerou o aviso. Hoje: WORK_ORDER_SENT (OS enviada ao cliente).
+  // Evento que gerou o aviso (ver NOTIFICATION_TYPES): WORK_ORDER_SENT, WORK_ORDER_SEND_FAILED...
   type    String
   // Cor no sino: SUCCESS (verde) | ERROR (vermelho).
   level   String
@@ -591,6 +806,9 @@ model Notification {
   // OS relacionada (se a OS for apagada, o aviso fica sem vínculo).
   workOrderId String?
   workOrder   WorkOrder? @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+  // Chamado relacionado (aviso de chamado urgente, Etapa 5).
+  ticketId    String?
+  ticket      Ticket?    @relation(fields: [ticketId], references: [id], onDelete: SetNull)
 
   readAt    DateTime?
   createdAt DateTime  @default(now())
@@ -598,6 +816,7 @@ model Notification {
   @@index([userId, createdAt])
   @@index([organizationId])
   @@index([workOrderId])
+  @@index([ticketId])
 }
 
 // Erro inesperado (500) agrupado por "impressão digital" (método + rota + tipo + mensagem).

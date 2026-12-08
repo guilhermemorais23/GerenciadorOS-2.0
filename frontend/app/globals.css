@@ -1,6 +1,8 @@
 @import "tailwindcss";
 /* Cores dos temas escuro e claro (variáveis --bg, --fundo-*, --texto-*...). */
 @import "./tema-cores.css";
+/* Fase G: equipamentos e contratos (seletor de equipamentos, calendário das preventivas). */
+@import "./fase-g.css";
 * {
   box-sizing: border-box;
   /* Barra de rolagem fina e discreta (Firefox e Chrome/Edge recentes). */
@@ -7487,5 +7489,638 @@ label.btn-secondary:focus-within {
     right: 8px;
     top: 64px;
     max-height: calc(100dvh - 80px);
+  }
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Relatórios (Fase G): filtro do período, números do topo, blocos e gráficos feitos à mão.
+ * Cores dos gráficos em tema-cores.css (--grafico-*). Celular: tudo em uma coluna.
+ * ---------------------------------------------------------------------------------------- */
+.rel-filterbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.rel-period {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.rel-period select {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel2);
+  color: var(--text);
+  font-size: 14px;
+}
+.rel-custom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+.rel-custom label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.rel-custom .form-input {
+  min-height: 44px;
+}
+.rel-custom .btn-primary {
+  min-height: 44px;
+}
+.rel-range {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.rel-range-error {
+  width: 100%;
+}
+.rel-body > .cad-notice {
+  margin-bottom: 14px;
+}
+.rel-empty {
+  margin-bottom: 14px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+}
+.rel-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.rel-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.rel-kpi-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-bottom: 4px;
+  border-radius: 8px;
+  background: var(--panel2);
+  color: var(--blue2);
+}
+.rel-kpi-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.rel-kpi small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.rel-kpi strong {
+  font-size: 22px;
+  font-weight: 650;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.rel-kpi em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--muted);
+}
+.rel-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.rel-block {
+  min-width: 0;
+}
+.rel-block.wide {
+  grid-column: 1 / -1;
+}
+.rel-block .panel-header {
+  gap: 10px;
+}
+.rel-export {
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.rel-block-empty {
+  margin: 6px 0;
+  padding: 18px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+.rel-note {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.rel-note b {
+  color: var(--text);
+}
+.rel-note a {
+  color: var(--blue2);
+  font-weight: 600;
+}
+/* Legenda: o texto na cor do texto; a cor vai só no traço ao lado. */
+.rel-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--text);
+}
+.rel-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rel-key {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+.rel-key.serie-1 {
+  background: var(--grafico-serie-1);
+}
+.rel-key.serie-2 {
+  background: var(--grafico-serie-2);
+}
+/* Gráfico de linhas (SVG no tamanho real do quadro). */
+.rel-chart {
+  position: relative;
+  width: 100%;
+  min-height: 220px;
+}
+.rel-chart svg {
+  display: block;
+  overflow: visible;
+  touch-action: pan-y;
+}
+.rel-chart svg:focus-visible {
+  outline: 2px solid var(--blue2);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.rel-gridline {
+  stroke: var(--grafico-grade);
+  stroke-width: 1;
+}
+.rel-axis {
+  stroke: var(--grafico-eixo);
+  stroke-width: 1;
+}
+.rel-tick {
+  fill: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.rel-crosshair {
+  stroke: var(--grafico-guia);
+  stroke-width: 1;
+}
+.rel-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.rel-line.serie-1 {
+  stroke: var(--grafico-serie-1);
+}
+.rel-line.serie-2 {
+  stroke: var(--grafico-serie-2);
+}
+/* Ponto com anel da cor do fundo (fica visível por cima da linha). */
+.rel-dot {
+  stroke: var(--panel);
+  stroke-width: 2;
+}
+.rel-dot.serie-1 {
+  fill: var(--grafico-serie-1);
+}
+.rel-dot.serie-2 {
+  fill: var(--grafico-serie-2);
+}
+.rel-hit {
+  fill: transparent;
+  cursor: crosshair;
+}
+.rel-tooltip {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 130px;
+  padding: 8px 10px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px var(--toast-shadow);
+  font-size: 12px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.rel-tooltip b {
+  color: var(--text);
+  font-weight: 600;
+}
+.rel-tooltip span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rel-tooltip strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.rel-table {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.rel-table summary {
+  cursor: pointer;
+  color: var(--blue2);
+  font-weight: 600;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+.rel-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.rel-table th,
+.rel-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  color: var(--text);
+}
+.rel-table th:first-child,
+.rel-table td:first-child {
+  text-align: left;
+}
+.rel-table th {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.rel-table .table-scroll {
+  max-height: 320px;
+  overflow: auto;
+}
+/* Barras em ranking: barra fina, ponta arredondada, valor escrito ao lado. */
+.rel-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.rel-bars-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 5px;
+}
+.rel-bars-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.rel-bars-label b {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.rel-bars-label small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.rel-bars-value {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.rel-bars-track {
+  height: 10px;
+  border-radius: 0 4px 4px 0;
+  background: var(--grafico-trilho);
+}
+.rel-bars-track > div {
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: var(--grafico-serie-1);
+}
+/* Faturamento: valores lado a lado + barra dividida (2 px de fundo entre as partes). */
+.rel-money {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.rel-money.rel-contracts {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 0;
+}
+.rel-money > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel2);
+}
+.rel-money span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.rel-money b {
+  font-size: 18px;
+  font-weight: 650;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.rel-money small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.rel-split {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--grafico-trilho);
+}
+.rel-split .serie-1 {
+  background: var(--grafico-serie-1);
+}
+.rel-split .serie-2 {
+  background: var(--grafico-serie-2);
+}
+@media (max-width: 900px) {
+  .rel-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rel-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 520px) {
+  .rel-range {
+    margin-left: 0;
+    width: 100%;
+  }
+  .rel-period,
+  .rel-period select {
+    width: 100%;
+  }
+  .rel-custom {
+    width: 100%;
+  }
+  .rel-custom label {
+    flex: 1;
+  }
+  .rel-kpi strong {
+    font-size: 18px;
+  }
+  .rel-money.rel-contracts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Chamados (Fase G, etapa 5): caixa de entrada, registro rápido e detalhe.
+ * ---------------------------------------------------------------------------------------- */
+.ticket-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0 18px 14px;
+  list-style: none;
+}
+.ticket-row {
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: 10px;
+  background: var(--panel);
+}
+/* Urgente em aberto: faixa vermelha na lateral (além do selo com ícone). */
+.ticket-row.urgent {
+  border-left-color: var(--chamado-urgente);
+}
+.ticket-row-link {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  color: inherit;
+  text-decoration: none;
+}
+.ticket-row-link:hover .ticket-requester,
+.ticket-row-link:focus-visible .ticket-requester {
+  text-decoration: underline;
+}
+.ticket-row-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.ticket-code {
+  color: var(--blue2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.ticket-requester {
+  color: var(--text);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.ticket-phone {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ticket-desc {
+  font-size: 13px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.ticket-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ticket-meta > span:not(.badge) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ticket-date {
+  margin-left: auto;
+}
+.ticket-urgent-badge {
+  gap: 4px;
+  background: var(--chamado-urgente);
+  color: var(--chamado-urgente-texto);
+  font-weight: 700;
+}
+.ticket-waiting {
+  gap: 4px;
+}
+.ticket-status-bar .badge {
+  gap: 4px;
+}
+.ticket-status-bar.converted {
+  border-color: var(--ok-line);
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+.ticket-status-bar.canceled {
+  background: var(--panel2);
+  color: var(--muted);
+}
+.ticket-needs-customer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.ticket-needs-customer p {
+  margin: 0;
+}
+.ticket-needs-customer svg {
+  vertical-align: -2px;
+}
+.ticket-needs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ticket-needs-actions .btn-primary,
+.ticket-needs-actions .btn-secondary {
+  min-height: 44px;
+}
+.ticket-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 520px;
+  color: var(--text);
+}
+.ticket-pick .cad-act {
+  align-self: flex-start;
+}
+.ticket-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 820px;
+}
+/* Botões grandes de escolha (quem pediu, urgência, canal): fáceis de tocar no celular. */
+.ticket-who,
+.ticket-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.ticket-choices {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.ticket-choices.channels {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.ticket-who button,
+.ticket-choices button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel2);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+}
+.ticket-who button.chosen,
+.ticket-choices button.chosen {
+  border-color: var(--pdf-selected-line);
+  background: var(--pdf-selected-bg);
+  color: var(--text);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px var(--pdf-selected-line);
+}
+.ticket-choices button.urgency-urgent.chosen {
+  border-color: var(--chamado-urgente);
+  background: var(--chamado-urgente);
+  color: var(--chamado-urgente-texto);
+  box-shadow: none;
+}
+@media (max-width: 640px) {
+  .ticket-list {
+    padding: 0 12px 12px;
+  }
+  .ticket-choices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ticket-choices.channels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ticket-date {
+    margin-left: 0;
   }
 }

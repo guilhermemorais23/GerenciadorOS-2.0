@@ -3,7 +3,7 @@
 // Todos recebem o MESMO ReportData; só muda o desenho. Medidas em "px" do desenho (794 de
 // largura), convertidas para pontos pelo Canvas.
 import type { ReportData, ReportTemplate } from "../report-data.js";
-import { shortUrl } from "../report-data.js";
+import { equipmentText, shortUrl } from "../report-data.js";
 import {
   CONFIRMATION_TEXT,
   companyLines,
@@ -226,6 +226,16 @@ function classic(c: Canvas, data: ReportData) {
   c.text(texts.problem, X, c.y + titleH + 6, half, para);
   c.text(texts.work, X + half + 14, c.y + titleH + 6, half, para);
   c.y += titleH + 6 + textH + 20;
+
+  // ---------- equipamentos atendidos (só se houver)
+  const equipment = equipmentText(data);
+  if (equipment) {
+    const eqH = c.measure(equipment, W, para);
+    c.ensure(titleH + 6 + eqH);
+    title("EQUIPAMENTOS ATENDIDOS", X, c.y);
+    c.text(equipment, X, c.y + titleH + 6, W, para);
+    c.y += titleH + 6 + eqH + 20;
+  }
 
   // ---------- itens e total
   c.ensure(titleH + 6 + 80);
@@ -562,9 +572,12 @@ function band(c: Canvas, data: ReportData) {
 
   // ---------- relato e serviço
   const texts = problemFields(data);
+  const bandEquipment = equipmentText(data);
   for (const [name, text] of [
     ["O que o cliente relatou", texts.problem],
     ["O que foi feito", texts.work],
+    // Equipamentos atendidos: só se houver (sem linha vazia).
+    ...(bandEquipment ? ([["Equipamentos atendidos", bandEquipment]] as const) : []),
   ] as const) {
     const h = c.lineHeight(heading) + 4 + c.measure(text, W, para);
     c.ensure(h);
@@ -805,6 +818,8 @@ function minimal(c: Canvas, data: ReportData) {
   textRow("Técnico", data.technicianName ?? DASH, serviceLine || undefined);
   textRow("Relato", texts.problem);
   textRow("Serviço", texts.work);
+  const minimalEquipment = equipmentText(data);
+  if (minimalEquipment) textRow("Equipamentos", minimalEquipment);
 
   // Itens: descrição (com quantidade x valor embaixo) e total à direita. Sem preços: a
   // descrição ocupa a linha toda e embaixo vai só a quantidade.
@@ -1062,6 +1077,16 @@ function compact(c: Canvas, data: ReportData) {
   c.text(texts.problem, X, c.y + h2H, half, para);
   c.text(texts.work, X + half + 16, c.y + h2H, half, para);
   c.y += h2H + th + 16;
+
+  // ---------- equipamentos (só se houver)
+  const compactEquipment = equipmentText(data);
+  if (compactEquipment) {
+    const eh = c.measure(compactEquipment, W, para);
+    c.ensure(h2H + eh);
+    c.line("EQUIPAMENTOS", X, c.y, W, h2);
+    c.text(compactEquipment, X, c.y + h2H, W, para);
+    c.y += h2H + eh + 16;
+  }
 
   // ---------- itens
   itemsTable(
@@ -1327,6 +1352,10 @@ function form(c: Canvas, data: ReportData) {
       ...approvedField(data, "Orçamento aprovado em", 2),
       { label: "Defeito relatado", value: texts.problem, span: 4 },
       { label: "Serviço executado", value: texts.work, span: 4 },
+      // Equipamentos atendidos: só se houver.
+      ...(equipmentText(data)
+        ? [{ label: "Equipamentos atendidos", value: equipmentText(data), span: 4 }]
+        : []),
     ],
     X,
     W,

@@ -147,7 +147,9 @@ describe("caminhos da API", () => {
     expect(query.get("showPhotos")).toBe("false");
     expect(query.get("showPayment")).toBe("true");
     expect(query.get("showTimes")).toBe("true");
-    // Os 7 interruptores vão (o que não for mandado usaria o salvo).
+    expect(query.get("showEquipment")).toBe("true");
+    // Os 8 interruptores vão (o que não for mandado usaria o salvo).
+    expect(REPORT_OPTIONS).toHaveLength(8);
     expect(REPORT_OPTIONS.every(({ key }) => query.has(key))).toBe(true);
   });
 
@@ -497,6 +499,23 @@ describe("Configurações › Relatório PDF", () => {
         saved,
       ),
     ).toEqual({ showPayment: true, showPhotos: false });
+  });
+
+  it("equipamentos atendidos: ligado por padrão e vai no PATCH quando muda", () => {
+    // Servidor antigo (sem showEquipment na resposta): conta como ligado.
+    const { showEquipment: _omit, ...old } = settings;
+    void _omit;
+    const saved = settingsDraftFrom(old as typeof settings);
+    expect(saved.options.showEquipment).toBe(true);
+    expect(
+      reportSettingsPayload(
+        { ...saved, options: { ...saved.options, showEquipment: false } },
+        saved,
+      ),
+    ).toEqual({ showEquipment: false });
+    expect(REPORT_OPTIONS.find((o) => o.key === "showEquipment")?.label).toBe(
+      "Equipamentos atendidos",
+    );
   });
 
   it("tem um texto curto para cada interruptor", () => {

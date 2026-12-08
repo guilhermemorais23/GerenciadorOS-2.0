@@ -754,7 +754,8 @@ describe("Configurações › Relatório PDF: interruptores sim/não", () => {
     const c = await company();
     const got = (await call(c.cookies.owner, "GET", "/settings/report")).json();
     for (const option of OPTIONS) expect(got[option], option).toBe(true);
-    expect(got).not.toHaveProperty("showEquipment");
+    // Fase G: o interruptor dos equipamentos existe e começa ligado.
+    expect(got.showEquipment).toBe(true);
     const off = await call(c.cookies.owner, "PATCH", "/settings/report", {
       showPrices: false,
       showTimes: false,

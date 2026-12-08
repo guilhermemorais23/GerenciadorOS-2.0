@@ -24,8 +24,10 @@ import {
 } from "lucide-react";
 import { PageHeader, Panel, StatusBadge } from "@/components/ui";
 import { LoadState } from "@/components/cadastros";
+import { EquipmentPanel } from "@/components/equipamentos";
 import { SimpleDialog } from "@/components/simple-dialog";
 import { ApiError } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { techniciansApi, type Paginated, type Technician } from "@/lib/cadastros";
 import { formatMoney, formatPhone } from "@/lib/format";
 import {
@@ -59,6 +61,7 @@ const EVENT_TONES: Record<QuoteEventType, "ok" | "danger" | "done"> = {
 
 export default function QuoteDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const { can } = useAuth();
   const query = useApiQuery<QuoteDetail>(quotePath(id));
   const [dialog, setDialog] = useState<null | "approve" | "reject">(null);
   const quote = query.data && query.data.id === id ? query.data : undefined;
@@ -132,6 +135,19 @@ export default function QuoteDetailPage() {
             {quote.rejectionReason ? ` · Motivo: ${quote.rejectionReason}` : ""}
           </span>
         )}
+        {/* Orçamento criado a partir de um chamado (Fase G). */}
+        {quote.ticket && (
+          <span className="quote-ticket-ref">
+            Veio do chamado{" "}
+            {can("tickets:read") ? (
+              <Link href={`/chamados/${encodeURIComponent(quote.ticket.id)}`}>
+                {quote.ticket.code}
+              </Link>
+            ) : (
+              quote.ticket.code
+            )}
+          </span>
+        )}
       </div>
 
       <div className="detail-grid">
@@ -174,6 +190,8 @@ export default function QuoteDetailPage() {
               </ul>
             )}
           </Panel>
+          {/* Equipamentos do orçamento (Fase G). Some quando não tem nenhum. */}
+          <EquipmentPanel items={quote.equipment} />
           <Panel>
             <div className="detail-panel-title">
               <h2>Observações</h2>

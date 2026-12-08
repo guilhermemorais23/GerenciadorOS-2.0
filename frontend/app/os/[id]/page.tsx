@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { PageHeader, Panel, StatusBadge } from "@/components/ui";
 import { LoadState } from "@/components/cadastros";
+import { EquipmentPanel } from "@/components/equipamentos";
 import { ToastViewport, useToasts } from "@/components/toast";
 import { ApiError } from "@/lib/api";
 import { initials, useAuth } from "@/lib/auth";
@@ -34,6 +35,7 @@ import {
   formatDateTime,
   formatQuantity,
   formatDay,
+  formatDayShort,
   orderPath,
   ordersApi,
   pendingPriceCount,
@@ -565,6 +567,40 @@ export default function OrderDetailsPage() {
                   </b>
                 </div>
               )}
+              {/* Preventiva gerada por um contrato (Fase G): link para o contrato. */}
+              {order.contract && (
+                <div>
+                  <small>
+                    Preventiva do contrato
+                    {order.contractPeriod ? ` · ${formatDayShort(order.contractPeriod)}` : ""}
+                  </small>
+                  <b>
+                    {can("contracts:read") ? (
+                      <Link href={`/contratos/${encodeURIComponent(order.contract.id)}`}>
+                        {order.contract.code}
+                      </Link>
+                    ) : (
+                      order.contract.code
+                    )}{" "}
+                    · {order.contract.title}
+                  </b>
+                </div>
+              )}
+              {/* OS aberta a partir de um chamado (Fase G). */}
+              {order.ticket && (
+                <div>
+                  <small>Veio do chamado</small>
+                  <b>
+                    {can("tickets:read") ? (
+                      <Link href={`/chamados/${encodeURIComponent(order.ticket.id)}`}>
+                        {order.ticket.code}
+                      </Link>
+                    ) : (
+                      order.ticket.code
+                    )}
+                  </b>
+                </div>
+              )}
               {/* Pagamento: só para quem vê o financeiro (o técnico não vê valores a receber). */}
               {can("finance:read") && order.status !== "CANCELED" && (
                 <div>
@@ -588,6 +624,9 @@ export default function OrderDetailsPage() {
               <p>{order.description || "Sem descrição."}</p>
             </div>
           </Panel>
+
+          {/* Equipamentos atendidos (Fase G). Some quando a OS não tem nenhum. */}
+          <EquipmentPanel items={order.equipment} />
 
           <Panel>
             <div className="detail-panel-title">

@@ -10,6 +10,7 @@ import {
   ChevronRight,
   ClipboardList,
   Clock3,
+  Headset,
   Plus,
   RefreshCw,
   Users,
@@ -29,6 +30,7 @@ import {
 } from "@/lib/ordens";
 import type { Paginated } from "@/lib/cadastros";
 import { useApiQuery } from "@/lib/use-api";
+import { ticketListPath, type TicketList } from "@/lib/chamados";
 
 const PERIODS = [7, 30, 90] as const;
 
@@ -46,6 +48,12 @@ export default function Dashboard() {
   const canCreate = canOpenOrders(session?.user.role, session?.permissions ?? []);
   const isTeamView = can("work-orders:assign");
   const [days, setDays] = useState<(typeof PERIODS)[number]>(30);
+  // Chamados novos (só quem vê chamados): pageSize=1 basta, o número vem em counts.NEW.
+  const canReadTickets = can("tickets:read");
+  const tickets = useApiQuery<TicketList>(
+    canReadTickets ? ticketListPath({ page: 1, pageSize: 1, status: "NEW" }) : null,
+  );
+  const newTickets = tickets.data ? (tickets.data.counts.NEW ?? 0) : undefined;
 
   const summary = useApiQuery<DashboardSummary>(canReadOrders ? summaryPath(days) : null);
   const recent = useApiQuery<Paginated<WorkOrderSummaryRow>>(
@@ -59,7 +67,9 @@ export default function Dashboard() {
   const labelIdx = series.length
     ? [...new Set([0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(f * (series.length - 1))))]
     : [];
-  const alerts = s ? [s.overdue > 0, s.upcoming > 0, isTeamView && s.unassigned > 0] : [];
+  const alerts = s
+    ? [s.overdue > 0, s.upcoming > 0, isTeamView && s.unassigned > 0, (newTickets ?? 0) > 0]
+    : [];
   const alertCount = alerts.filter(Boolean).length;
 
   if (!canReadOrders) {
@@ -315,6 +325,20 @@ export default function Dashboard() {
               : "Tudo em dia"}
           </span>
         </div>
+        {canReadTickets && (
+          <AlertItem
+            tone="blue"
+            icon={<Headset size={16} />}
+            title="Chamados novos"
+            text={
+              tickets.error
+                ? "Não foi possível carregar os chamados"
+                : "Pedidos registrados que ainda ninguém analisou"
+            }
+            value={newTickets}
+            href="/chamados"
+          />
+        )}
         <AlertItem
           tone="red"
           icon={<AlertTriangle size={16} />}

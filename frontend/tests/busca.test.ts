@@ -57,6 +57,24 @@ describe("visibleGroups", () => {
   it("sem resposta = nada", () => {
     expect(visibleGroups(undefined)).toEqual([]);
   });
+
+  it("dá título aos grupos da Fase G (equipamentos, contratos e chamados)", () => {
+    const groups = visibleGroups({
+      groups: [
+        { key: "services", items: [item("s1", "service")] },
+        { key: "equipment", items: [item("e1", "equipment")] },
+        { key: "contracts", items: [item("k1", "contract")] },
+        { key: "tickets", items: [item("t1", "ticket")] },
+      ],
+    });
+    expect(groups.map((g) => g.label)).toEqual([
+      "Serviços",
+      "Equipamentos",
+      "Contratos",
+      "Chamados",
+    ]);
+    expect(groups.flatMap((g) => g.items.map((i) => i.index))).toEqual([0, 1, 2, 3]);
+  });
 });
 
 describe("moveSelection", () => {

@@ -2,7 +2,18 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ClipboardList, FileText, Loader2, Search, Users, Wrench, X } from "lucide-react";
+import {
+  BriefcaseBusiness,
+  ClipboardList,
+  FileSignature,
+  FileText,
+  Headset,
+  Loader2,
+  Search,
+  Users,
+  Wrench,
+  X,
+} from "lucide-react";
 import { useApiQuery, useDebouncedValue } from "@/lib/use-api";
 import {
   countItems,
@@ -24,10 +35,15 @@ const TYPE_ICONS: Record<SearchItem["type"], typeof Search> = {
   quote: FileText,
   customer: Users,
   service: Wrench,
+  // Mesmos ícones do menu lateral (Equipamentos e Contratos); chamado = atendimento.
+  equipment: BriefcaseBusiness,
+  contract: FileSignature,
+  ticket: Headset,
 };
 
 /**
- * Busca global da barra do topo: OS, orçamentos, clientes, serviços e protocolo do PDF.
+ * Busca global da barra do topo: OS, orçamentos, clientes, serviços, equipamentos,
+ * contratos, chamados e protocolo do PDF.
  * - chama a API só depois que a pessoa para de digitar (250 ms) e com 2+ letras;
  * - lista suspensa agrupada, com setas, Enter (abre) e Esc (fecha);
  * - Ctrl+K / Cmd+K leva o foco para cá de qualquer tela; clique fora fecha.

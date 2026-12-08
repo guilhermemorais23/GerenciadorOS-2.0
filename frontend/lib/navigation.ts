@@ -1,5 +1,4 @@
 import {
-  Activity,
   BriefcaseBusiness,
   CalendarDays,
   ChartNoAxesCombined,
@@ -8,6 +7,7 @@ import {
   ClipboardList,
   FileSignature,
   FileText,
+  Headset,
   LayoutDashboard,
   MapPin,
   Settings,
@@ -41,6 +41,8 @@ export const navGroups: NavGroup[] = [
     section: "PRINCIPAL",
     items: [
       { label: "Dashboard", icon: LayoutDashboard, href: "/" },
+      // Chamados logo depois do Dashboard: é a porta de entrada dos pedidos (Fase G).
+      { label: "Chamados", icon: Headset, href: "/chamados", permission: "tickets:read" },
       {
         label: "Ordens de Serviço",
         icon: ClipboardList,
@@ -50,7 +52,6 @@ export const navGroups: NavGroup[] = [
       // Orçamento vem antes da Agenda: é por onde o serviço começa (Fase F).
       { label: "Orçamentos", icon: FileText, href: "/orcamentos", permission: "quotes:read" },
       { label: "Agenda", icon: CalendarDays, href: "/agenda", permission: "work-orders:read" },
-      { label: "Atendimentos", icon: Activity },
     ],
   },
   {

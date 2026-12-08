@@ -5,6 +5,7 @@
  * Quem decide de verdade é sempre o servidor — aqui é conforto (avisar antes de enviar).
  */
 import { apiFetch } from "./api";
+import type { EquipmentRef } from "./equipamentos";
 import { parseMoneyToCents } from "./format";
 import {
   PAYMENT_METHOD_LABELS,
@@ -140,6 +141,14 @@ export type WorkOrderDetail = Omit<WorkOrderSummaryRow, "customer" | "technician
   technician: (LinkedRef & { phone: string | null; specialty: string | null }) | null;
   items: WorkOrderItem[];
   events: WorkOrderEvent[];
+  /** Equipamentos atendidos (Fase G); vazio = nenhum. Pode ter arquivado já ligado. */
+  equipment: EquipmentRef[];
+  /** OS de preventiva gerada por um contrato (Fase G). */
+  contract: { id: string; code: string; title: string } | null;
+  /** Dia da preventiva ("AAAA-MM-DD") que esta OS atende; null fora de contrato. */
+  contractPeriod: string | null;
+  /** Chamado que virou esta OS (Fase G). */
+  ticket: { id: string; code: string } | null;
   /** O que ESTE usuário pode fazer nesta OS (decidido pelo servidor). */
   permissions: {
     canEdit: boolean;
@@ -353,6 +362,11 @@ export type OrderPayload = CompletionPayload & {
   }[];
   /** Motivo da mudança nos itens de um orçamento já aprovado (aditivo, 3 a 500 letras). */
   itemsChangeReason?: string;
+  /**
+   * Equipamentos atendidos (Fase G), do mesmo cliente, até 20. Na edição, a lista completa
+   * substitui a anterior. O técnico nunca manda (403).
+   */
+  equipmentIds?: string[];
 };
 
 export const ordersApi = {

@@ -26,6 +26,9 @@ export const PERMISSIONS = [
   // Orçamentos (Fase F): cadastro próprio da gestão; aprovar cria a OS.
   "quotes:read",
   "quotes:write",
+  // Chamados (Fase G, Etapa 5): caixa de entrada dos pedidos dos clientes (só a gestão).
+  "tickets:read",
+  "tickets:write",
   "finance:read",
   "finance:write",
   "settings:manage",
@@ -45,12 +48,13 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
   // e lançamentos financeiros.
   MANAGER: all.filter((p) => !["users:manage", "settings:manage", "finance:write"].includes(p)),
   // Técnico de campo: consulta cadastros (clientes, serviços e equipe) e atualiza OS.
-  // A restrição "apenas OS atribuídas a ele" é aplicada no módulo de OS. Não vê orçamentos
-  // nem o financeiro (valores e preços são da gestão).
+  // A restrição "apenas OS atribuídas a ele" é aplicada no módulo de OS (e nos equipamentos:
+  // só os das OS dele). Não vê orçamentos, contratos, relatórios nem o financeiro.
   TECHNICIAN: [
     "customers:read",
     "technicians:read",
     "services:read",
+    "equipment:read",
     "work-orders:read",
     "work-orders:write",
   ],

@@ -4,6 +4,7 @@
  * Quem decide de verdade é sempre o servidor — aqui é conforto (avisar antes de enviar).
  */
 import { apiFetch } from "./api";
+import type { EquipmentRef } from "./equipamentos";
 import { parseMoneyToCents } from "./format";
 import {
   isDraftPricePending,
@@ -86,6 +87,10 @@ export type QuoteDetail = Omit<QuoteListRow, "customer" | "workOrder"> & {
   } | null;
   items: QuoteItem[];
   events: QuoteEvent[];
+  /** Equipamentos do orçamento (Fase G); ao aprovar, vão para a OS. */
+  equipment: EquipmentRef[];
+  /** Chamado que virou este orçamento (Fase G). */
+  ticket: { id: string; code: string } | null;
   /** O que ESTE usuário pode fazer (decidido pelo servidor). */
   permissions: {
     canEdit: boolean;
@@ -184,6 +189,8 @@ export type QuotePayload = {
   address: string;
   notes: string;
   items: QuoteItemPayload[];
+  /** Equipamentos do mesmo cliente (Fase G, até 20). Na edição, a lista completa substitui. */
+  equipmentIds?: string[];
 };
 
 /** Aprovar: técnico (só plano Equipe) e data do atendimento, os dois opcionais. */

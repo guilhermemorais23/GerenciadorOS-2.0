@@ -7,6 +7,15 @@ import { paginate } from "../../shared/pagination.js";
 import { searchTerms } from "../../shared/registry.js";
 import { notifyWorkOrderAssigned } from "../notifications/notifications.service.js";
 import {
+  equipmentSummarySelect,
+  replaceWorkOrderEquipment,
+  resolveEquipmentIds,
+  sameIds,
+  sortedSummaries,
+} from "../equipment/equipment-links.js";
+import { formatContractNumber } from "../contracts/contract-rules.js";
+import { formatTicketNumber } from "../tickets/ticket-rules.js";
+import {
   recordWorkOrderEvent,
   workOrderScope,
   type Actor,
@@ -79,6 +88,12 @@ const listSelect = {
 const detailSelect = {
   ...listSelect,
   description: true,
+  // Equipamentos atendidos (Fase G) e o contrato da preventiva (se veio de um contrato).
+  equipment: { select: { equipment: { select: equipmentSummarySelect } } },
+  contract: { select: { id: true, number: true, title: true } },
+  contractPeriod: true,
+  // Chamado que virou esta OS (Etapa 5).
+  ticket: { select: { id: true, number: true } },
   quoteApprovedAt: true,
   quoteApprovedBy: { select: { name: true } },
   // Relatório de conclusão (PDF).
@@ -365,11 +380,23 @@ export class WorkOrdersService {
     const isTechnician = this.isTechnician(actor);
     const canWrite = actor.permissions.includes("work-orders:write");
     const final = isFinalStatus(row.status);
-    const { reports, quoteApprovedBy, ...rest } = row;
+    const { reports, quoteApprovedBy, equipment, contract, ticket, ...rest } = row;
     const latestReport = reports[0] ?? null;
     const management = canEditItems(actor.role);
     return {
       ...toListItem(rest, new Date()),
+      equipment: sortedSummaries(equipment),
+      // Preventiva gerada por contrato: o vínculo (código CT-0001) e o período.
+      // Só para quem vê contratos (o técnico não vê nem o código do contrato).
+      contract:
+        contract && actor.permissions.includes("contracts:read")
+          ? { id: contract.id, code: formatContractNumber(contract.number), title: contract.title }
+          : null,
+      // "Veio do chamado CH-0001" (só para quem vê chamados).
+      ticket:
+        ticket && actor.permissions.includes("tickets:read")
+          ? { id: ticket.id, code: formatTicketNumber(ticket.number) }
+          : null,
       // Nome de quem aprovou o orçamento (null em rascunho e nas OS antigas).
       quoteApprovedBy: quoteApprovedBy?.name ?? null,
       latestReport,
@@ -439,6 +466,13 @@ export class WorkOrdersService {
       ? await this.ensureActiveTechnician(orgId, input.technicianId)
       : null;
     const service = input.serviceId ? await this.ensureActiveService(orgId, input.serviceId) : null;
+    // Equipamentos: do mesmo cliente, ativos (opcional).
+    const equipmentIds = await resolveEquipmentIds(
+      this.prisma,
+      orgId,
+      input.customerId,
+      input.equipmentIds ?? [],
+    );
 
     // Sem itens e com serviço escolhido: o serviço entra como primeiro item, com o preço
     // sugerido do cadastro.
@@ -478,6 +512,7 @@ export class WorkOrdersService {
         select: { id: true },
       });
       await this.writeItems(tx, orgId, order.id, items);
+      await replaceWorkOrderEquipment(tx, orgId, order.id, equipmentIds);
       await this.event(tx, actor, order.id, "CREATED", null, status);
       await this.event(tx, actor, order.id, "QUOTE_APPROVED", null, formatMoney(totalCents));
       if (technician) {
@@ -521,6 +556,7 @@ export class WorkOrdersService {
         totalCents: true,
         quoteStatus: true,
         technician: { select: { name: true } },
+        equipment: { select: { equipmentId: true } },
         items: {
           select: {
             id: true,
@@ -632,6 +668,26 @@ export class WorkOrdersService {
     if (schedule?.to && isQuoteDraft(current.quoteStatus)) {
       throw quoteNotApproved("agendar a OS");
     }
+    // Equipamentos (Fase G): lista nova validada contra o cliente final da OS. Trocar o
+    // cliente sem mandar a lista tira os equipamentos do cliente anterior.
+    const currentEquipment = current.equipment.map((link) => link.equipmentId);
+    const targetCustomer = (data.customerId as string | undefined) ?? current.customerId;
+    let equipmentIds: string[] | undefined;
+    if (input.equipmentIds !== undefined) {
+      const resolved = await resolveEquipmentIds(
+        this.prisma,
+        orgId,
+        targetCustomer,
+        input.equipmentIds,
+        // Já vinculado e arquivado depois continua valendo (só no mesmo cliente).
+        targetCustomer === current.customerId ? currentEquipment : [],
+      );
+      if (!sameIds(resolved, currentEquipment)) equipmentIds = resolved;
+    } else if (data.customerId !== undefined && currentEquipment.length > 0) {
+      equipmentIds = [];
+    }
+    if (equipmentIds) changedOther = true;
+
     let nextStatus: WorkOrderStatus | undefined;
     if (schedule?.to && current.status === "OPEN") nextStatus = "SCHEDULED";
     if (schedule && !schedule.to && current.status === "SCHEDULED") nextStatus = "OPEN";
@@ -664,7 +720,9 @@ export class WorkOrdersService {
 
     // Nada mudou (ex.: a tela mandou o formulário inteiro igual ao gravado): não grava nem
     // registra histórico. Sem isso o updateMany vazio contaria 0 e daria WORK_ORDER_CHANGED.
-    if (Object.keys(data).length === 0) return this.get(actor, id);
+    if (Object.keys(data).length === 0 && !equipmentIds) return this.get(actor, id);
+    // Só os equipamentos mudaram: toca o updatedAt para o updateMany conferir a OS.
+    if (Object.keys(data).length === 0) data.updatedAt = new Date();
 
     await this.prisma.$transaction(async (tx) => {
       // Atualiza só se ainda está no mesmo status: se alguém concluiu a OS no meio do
@@ -693,6 +751,7 @@ export class WorkOrdersService {
         await tx.workOrderItem.deleteMany({ where: { workOrderId: id, organizationId: orgId } });
         await this.writeItems(tx, orgId, id, items);
       }
+      if (equipmentIds) await replaceWorkOrderEquipment(tx, orgId, id, equipmentIds);
       if (assigned !== undefined) {
         await this.event(
           tx,

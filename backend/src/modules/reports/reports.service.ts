@@ -43,12 +43,13 @@ import {
   type ReportTemplate,
 } from "./report-data.js";
 import { sampleReportData } from "./sample.js";
+import { equipmentDetails } from "../equipment/equipment-rules.js";
 import { formatVerifyCode, newVerifyCode, normalizeVerifyCode, verifyUrl } from "./verify-code.js";
 
 /** Limites de envio por e-mail (evita usar o sistema para mandar spam). */
 export const SEND_LIMITS = {
   /** Envios da MESMA OS em 24 horas. */
-  perWorkOrderPerDay: 5,
+  perWorkOrderPerDay: 10,
   /** Envios da empresa inteira em 24 horas. */
   perOrganizationPerDay: 100,
   messageMax: 1000,
@@ -341,6 +342,21 @@ export class ReportsService {
           select: { description: true, quantityMilli: true, unitPriceCents: true },
           orderBy: { position: "asc" },
         },
+        // Equipamentos atendidos (Fase G), na ordem do código.
+        equipment: {
+          select: {
+            equipment: {
+              select: {
+                code: true,
+                name: true,
+                brand: true,
+                model: true,
+                serialNumber: true,
+                location: true,
+              },
+            },
+          },
+        },
         events: {
           where: { type: "STATUS_CHANGED", toValue: "IN_PROGRESS" },
           select: { createdAt: true },
@@ -435,6 +451,10 @@ export class ReportsService {
       problem: order.description ? `${order.title}\n${order.description}` : order.title,
       workPerformed: order.workPerformed,
       items,
+      equipment: order.equipment
+        .map((link) => link.equipment)
+        .sort((a, b) => a.code - b.code)
+        .map((e) => ({ name: e.name, details: equipmentDetails(e) })),
       total: formatMoney(order.totalCents),
       payment: formatPayment(order.paymentMethod, order.paymentStatus),
       // Garantia desligada na OS: o bloco de garantia não aparece no PDF.
@@ -512,7 +532,7 @@ export class ReportsService {
    * - WhatsApp (e "Ambos") ainda não existe: 422 CHANNEL_UNAVAILABLE.
    * - Mesmo pedido com um envio ainda pendente, enviando ou já enviado: devolve o existente
    *   (`deduplicated: true`) — é o clique duplo. Reenviar de propósito: `resend: true`.
-   * - Limites (5 por OS e 100 por empresa em 24 h) contam os envios pedidos que não
+   * - Limites (10 por OS, somando as versões do PDF, e 100 por empresa em 24 h) contam os envios pedidos que não
    *   falharam; o pedido deduplicado não conta como envio novo.
    */
   async send(
@@ -609,7 +629,7 @@ export class ReportsService {
   }
 
   /**
-   * 5 por OS e 100 por empresa em 24 h. Contam os pedidos na fila, enviados e também os que
+   * 10 por OS (qualquer versão do PDF) e 100 por empresa em 24 h. Contam os pedidos na fila, enviados e também os que
    * FALHARAM depois de tentar (attempts > 0): cada tentativa chegou a falar com o provedor,
    * e sem isso e-mails recusados (4xx) poderiam ser repetidos sem limite. Só não conta o
    * FAILED que nem chegou a ser tentado.

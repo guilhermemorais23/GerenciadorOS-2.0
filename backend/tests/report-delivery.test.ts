@@ -20,6 +20,7 @@ import {
   PermanentDeliveryError,
   shortDeliveryError,
 } from "../src/modules/reports/delivery-rules.js";
+import { SEND_LIMITS } from "../src/modules/reports/reports.service.js";
 import { MemoryStorage } from "../src/modules/storage/file-storage.js";
 import { createTestOrganization, createTestUser, loginAs, testApp } from "./helpers.js";
 
@@ -403,6 +404,24 @@ describe("envio pela fila", () => {
       toValue: "cliente@exemplo.com",
       note: "Resend respondeu 500",
     });
+    // Sino: só a gestão (dono e gestor) recebe o aviso vermelho, com destino e motivo curto;
+    // o técnico da OS não recebe.
+    const failNotices = await prisma.notification.findMany({
+      where: { workOrderId: os.id, type: "WORK_ORDER_SEND_FAILED" },
+      select: { userId: true, level: true, title: true, message: true, organizationId: true },
+    });
+    expect(failNotices.map((n) => n.userId).sort()).toEqual([c.owner.id, c.manager.id].sort());
+    for (const notice of failNotices) {
+      expect(notice).toMatchObject({ level: "ERROR", organizationId: c.org.id });
+      expect(notice.title).toBe(`Falha ao enviar a ${os.code}`);
+      expect(notice.message).toContain("cliente@exemplo.com");
+      expect(notice.message).toContain("Resend respondeu 500");
+    }
+    // Aparece no sino do dono (GET /notifications), com o link da OS.
+    const bell = (await call(c.cookies.owner, "GET", "/notifications")).json();
+    expect(
+      bell.items.find((n: { type: string }) => n.type === "WORK_ORDER_SEND_FAILED"),
+    ).toMatchObject({ level: "ERROR", workOrderId: os.id });
     // O anterior falhou: o mesmo pedido cria outro, sem precisar de resend.
     const retry = await send(c.cookies.owner, os.id);
     expect(retry.statusCode).toBe(202);
@@ -509,17 +528,43 @@ describe("reinício do servidor", () => {
 
 // ------------------------------------------------------------------ limites
 describe("limites de envio", () => {
-  it("5 por OS em 24 h; o pedido repetido (deduplicado) não conta; o que falhou depois de tentar conta", async () => {
+  it("10 por OS em 24 h (somando as versões do PDF); o pedido repetido (deduplicado) não conta; o que falhou depois de tentar conta", async () => {
     const c = await company();
     const os = await completedOrder(c);
-    for (let i = 0; i < 5; i++) {
+    expect(SEND_LIMITS.perWorkOrderPerDay).toBe(10);
+    // 4 envios de uma versão ANTIGA do PDF (mesma OS) contam no limite da OS.
+    const oldVersion = await prisma.workOrderReport.create({
+      data: {
+        organizationId: c.org.id,
+        workOrderId: os.id,
+        version: 0, // anterior à versão atual (1)
+        status: "READY",
+        template: "CLASSIC",
+        verifyCode: `OLDV${Math.random().toString(36).slice(2, 10)}`,
+        supersededAt: new Date(),
+      },
+    });
+    await prisma.reportDelivery.createMany({
+      data: Array.from({ length: 4 }, (_, i) => ({
+        organizationId: c.org.id,
+        workOrderId: os.id,
+        reportId: oldVersion.id,
+        channel: "EMAIL",
+        destination: `antigo-${i}@x.com`,
+        status: "SENT",
+        attempts: 1,
+        idempotencyKey: `${os.id}:${oldVersion.id}:EMAIL:antigo-${i}@x.com#1`,
+        requestedByName: "Dona Ana",
+      })),
+    });
+    for (let i = 4; i < SEND_LIMITS.perWorkOrderPerDay; i++) {
       const res = await send(c.cookies.owner, os.id, { resend: true });
       expect(res.statusCode).toBe(202);
       await drain();
     }
-    const sixth = await send(c.cookies.owner, os.id, { to: "outro@exemplo.com" });
-    expect(sixth.statusCode).toBe(429);
-    expect(sixth.json().error.code).toBe("SEND_LIMIT");
+    const overLimit = await send(c.cookies.owner, os.id, { to: "outro@exemplo.com" });
+    expect(overLimit.statusCode).toBe(429);
+    expect(overLimit.json().error.code).toBe("SEND_LIMIT");
     // Repetir o último pedido devolve o envio existente (não é envio novo).
     const repeated = await send(c.cookies.owner, os.id);
     expect(repeated.statusCode).toBe(200);

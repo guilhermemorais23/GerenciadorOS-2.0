@@ -13,6 +13,8 @@ type AppNotification = {
   title: string;
   message: string;
   workOrderId: string | null;
+  /** Chamado ligado ao aviso (ex.: TICKET_URGENT, chamado urgente registrado). */
+  ticketId?: string | null;
   readAt: string | null;
   createdAt: string;
 };
@@ -35,7 +37,8 @@ function timeAgo(iso: string) {
 /**
  * Sino do topo: busca os avisos do usuário na API, mostra o ponto vermelho quando há
  * não lidos e abre a lista ao clicar. Verde = deu certo, vermelho = erro, azul = informação
- * (ex.: OS atribuída a você). Aviso ligado a uma OS abre a OS ao ser clicado.
+ * (ex.: OS atribuída a você). Aviso ligado a uma OS abre a OS ao ser clicado; aviso de
+ * chamado (ex.: chamado urgente) abre o chamado.
  * `enabled` fica falso para o dono da plataforma, que não tem avisos de empresa.
  */
 export function NotificationMenu({ enabled = true }: { enabled?: boolean }) {
@@ -157,6 +160,9 @@ export function NotificationMenu({ enabled = true }: { enabled?: boolean }) {
                         if (item.workOrderId) {
                           setOpen(false);
                           router.push(`/os/${encodeURIComponent(item.workOrderId)}`);
+                        } else if (item.ticketId) {
+                          setOpen(false);
+                          router.push(`/chamados/${encodeURIComponent(item.ticketId)}`);
                         }
                       }}
                     >

@@ -1,0 +1,363 @@
+/*
+ * Fase G — Equipamentos e Contratos.
+ * Só usa variáveis de cor que já existem nos dois temas (tema-cores.css e o bloco de
+ * --ok-*, --warn-*, --danger-*, --info-* do globals.css), então funciona no claro e no escuro
+ * sem cor nova. Celular (390 px): chips e botões com pelo menos 44 px de altura.
+ */
+
+/* ------------------------------------------------------------ formulários */
+
+/* Bloco que ocupa a linha inteira na grade do formulário (cliente, seletor). */
+.eq-form-wide {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+/* Seletor de equipamentos (OS, orçamento e contrato). */
+.eq-picker {
+  gap: 8px;
+}
+.eq-picker-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.eq-picker-line a {
+  color: var(--blue2);
+  font-weight: 600;
+}
+.eq-link-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--blue2);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.eq-chips {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+.eq-chip {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.eq-chip:hover:not(:disabled) {
+  border-color: var(--info-line);
+}
+.eq-chip:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.eq-chip.on {
+  border-color: var(--info-line);
+  background: var(--info-bg);
+}
+.eq-chip-box {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--muted);
+  border-radius: 5px;
+}
+/* Marcado: caixa azul com o "v" branco (cor de botão, igual nos dois temas). */
+.eq-chip.on .eq-chip-box {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: #fff;
+}
+.eq-chip-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.eq-chip-text b {
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.eq-chip-text small {
+  font-size: 11px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------ listas e detalhe */
+
+.eq-code {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+a.eq-code,
+.eq-row-name {
+  color: var(--text);
+  text-decoration: none;
+}
+a.eq-code:hover,
+.eq-row-name:hover {
+  text-decoration: underline;
+}
+.eq-row-name + small {
+  display: block;
+}
+.eq-filter-customer {
+  max-width: 220px;
+}
+
+/* Detalhe sem a coluna lateral (perfil que não vê contratos). */
+.detail-grid.eq-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Bloco "Equipamentos" do detalhe da OS, do orçamento e do contrato. */
+.eq-list,
+.eq-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.eq-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.eq-list li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.eq-list-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--muted);
+}
+.eq-list b,
+.eq-history b {
+  font-size: 13px;
+  color: var(--text);
+}
+.eq-list a,
+.eq-history a {
+  color: var(--blue2);
+  text-decoration: none;
+}
+.eq-list a:hover,
+.eq-history a:hover {
+  text-decoration: underline;
+}
+.eq-list small,
+.eq-history small {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Histórico de OS do equipamento e listas curtas do contrato. */
+.eq-history li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--text);
+}
+.eq-history li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.eq-history li > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.eq-history .cad-tag {
+  margin-left: 6px;
+}
+
+/* Título do painel com ícone. */
+.ct-due h2,
+.detail-panel-title h2 svg {
+  vertical-align: -2px;
+}
+.ct-due h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ------------------------------------------------------------ contratos */
+
+.ct-due {
+  margin-bottom: 16px;
+}
+.ct-due-row {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.ct-due-row .fin-row-status b {
+  font-size: 13px;
+  color: var(--text);
+}
+.ct-nowrap {
+  white-space: nowrap;
+}
+.ct-due-dot {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.ct-finance-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.ct-finance-hint {
+  display: block;
+  margin: 14px 0 0;
+}
+
+/* Próxima preventiva: data + selo, botão ao lado (embaixo no celular). */
+.ct-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ct-next > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.ct-next b {
+  font-size: 18px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.ct-next small {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Calendário das preventivas: grade de dias com a situação de cada um. */
+.ct-schedule {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 8px;
+}
+.ct-schedule li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 12px;
+}
+.ct-schedule-day {
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.ct-schedule-state {
+  font-size: 11px;
+  color: var(--muted);
+}
+.ct-schedule li a {
+  color: var(--blue2);
+  font-weight: 600;
+  text-decoration: none;
+}
+.ct-schedule li a:hover {
+  text-decoration: underline;
+}
+.ct-schedule .ct-schedule-generated {
+  border-color: var(--ok-line);
+  background: var(--ok-bg);
+}
+.ct-schedule .ct-schedule-generated .ct-schedule-state {
+  color: var(--ok-text);
+}
+.ct-schedule .ct-schedule-next {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+}
+.ct-schedule .ct-schedule-next .ct-schedule-state {
+  color: var(--warn-text);
+}
+.ct-schedule .ct-schedule-skipped {
+  border-style: dashed;
+}
+
+/* Orçamento: "Veio do chamado CH-0001" na barra de situação. */
+.quote-ticket-ref {
+  margin-left: auto;
+}
+
+@media (max-width: 760px) {
+  .eq-chips {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .eq-filter-customer {
+    max-width: none;
+    flex: 1;
+  }
+  .ct-due-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .ct-next .btn-primary {
+    width: 100%;
+    justify-content: center;
+    min-height: 44px;
+  }
+  .quote-ticket-ref {
+    margin-left: 0;
+  }
+}
+
+/* Link dentro do aviso do canto (ex.: "Abrir OS" depois de gerar a preventiva). */
+.toast p a {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+}

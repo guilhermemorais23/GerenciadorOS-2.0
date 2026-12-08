@@ -7,6 +7,7 @@ import {
   workOrderItemSchema,
 } from "../work-orders/work-orders.schemas.js";
 import { QUOTE_STATUSES } from "./quote-rules.js";
+import { equipmentIdsSchema } from "../equipment/equipment-links.js";
 
 /** Limites do orçamento (repetidos no frontend em lib/orcamentos.ts). */
 export const QUOTE_LIMITS = {
@@ -34,6 +35,8 @@ export const createQuoteSchema = z.object({
   notes: optionalText(QUOTE_LIMITS.notes),
   // O rascunho pode nascer vazio; para aprovar precisa de pelo menos 1 item.
   items: items.default([]),
+  // Equipamentos do cliente (Fase G, opcional). Vão para a OS na aprovação.
+  equipmentIds: equipmentIdsSchema.optional(),
 });
 export type CreateQuoteInput = z.infer<typeof createQuoteSchema>;
 
@@ -44,6 +47,8 @@ export const updateQuoteSchema = z
     notes: optionalText(QUOTE_LIMITS.notes),
     // Lista COMPLETA de itens: o que não vier sai do orçamento.
     items: items.optional(),
+    // Lista COMPLETA de equipamentos (Fase G).
+    equipmentIds: equipmentIdsSchema.optional(),
   })
   .refine((value) => Object.keys(value).length > 0, "Nada para alterar.");
 export type UpdateQuoteInput = z.infer<typeof updateQuoteSchema>;

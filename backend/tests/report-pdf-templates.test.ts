@@ -95,6 +95,7 @@ const OFF_MARKERS: Record<keyof ReportOptions, string[]> = {
   technicianNotes: ["Recomendada limpeza preventiva", "observaç"],
   customerDocument: ["CPF"],
   times: ["13:10", "15:40", "horário", "entrada / saída"],
+  equipment: ["Split Hi Wall", "Série LG12INV-88421", "Quarto do casal", "equipamentos"],
 };
 
 describe("interruptores sim/não do PDF", () => {
@@ -174,6 +175,44 @@ describe("interruptores sim/não do PDF", () => {
       customer: { document: null },
     });
     expect(data.items.every((i) => i.unitPrice === "" && i.total === "")).toBe(true);
+  });
+});
+
+describe("equipamentos no PDF (Fase G)", () => {
+  it.each(REPORT_TEMPLATES)(
+    "%s mostra marca, modelo, série e local do equipamento uma vez",
+    async (template) => {
+      const texts = await renderTexts(template);
+      expect(count(texts, "Série LG12INV-88421")).toBe(1);
+      expect(count(texts, "LG Dual Inverter")).toBe(1);
+      expect(count(texts, "Local: Quarto do casal")).toBe(1);
+    },
+  );
+
+  it.each(REPORT_TEMPLATES)(
+    "%s sem equipamento na OS: o bloco some (nem título, nem linha vazia)",
+    async (template) => {
+      const data = await sample(template);
+      data.equipment = [];
+      const { texts } = await renderData(data);
+      expect(count(texts, "equipamentos")).toBe(0);
+      expect(count(texts, "não informad")).toBe(0);
+      // O resto continua.
+      expect(count(texts, "a receber")).toBe(1);
+    },
+  );
+
+  it.each(REPORT_TEMPLATES)("%s com 3 equipamentos lista os 3", async (template) => {
+    const data = await sample(template);
+    data.equipment = [
+      { name: "Split Sala", details: "Gree G-Top · Série GR-1" },
+      { name: "Split Quarto", details: "" },
+      { name: "Freezer", details: "Consul CHB53 · Série CS-9 · Local: Cozinha" },
+    ];
+    const { texts } = await renderData(data);
+    for (const marker of ["Split Sala", "Série GR-1", "Split Quarto", "Local: Cozinha"]) {
+      expect(count(texts, marker), marker).toBe(1);
+    }
   });
 });
 
