@@ -23,7 +23,8 @@ export type SearchGroupKey =
   | "customers"
   | "services"
   | "equipment"
-  | "contracts";
+  | "contracts"
+  | "tickets";
 
 /** Ordem e nome dos grupos na lista suspensa. */
 export const SEARCH_GROUPS: readonly { key: SearchGroupKey; permission: Permission }[] = [
@@ -34,6 +35,8 @@ export const SEARCH_GROUPS: readonly { key: SearchGroupKey; permission: Permissi
   // Fase G: equipamentos (código, série, modelo) e contratos (código e cliente).
   { key: "equipment", permission: "equipment:read" },
   { key: "contracts", permission: "contracts:read" },
+  // Etapa 5: chamados (código e cliente).
+  { key: "tickets", permission: "tickets:read" },
 ];
 
 /**

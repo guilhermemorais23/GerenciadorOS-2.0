@@ -4,6 +4,7 @@ import { AppError } from "../../errors/app-error.js";
 import { paginate } from "../../shared/pagination.js";
 import { isUniqueViolation, searchTerms } from "../../shared/registry.js";
 import { notifyWorkOrderAssigned } from "../notifications/notifications.service.js";
+import { formatTicketNumber } from "../tickets/ticket-rules.js";
 import {
   equipmentSummarySelect,
   replaceQuoteEquipment,
@@ -95,6 +96,8 @@ const detailSelect = {
   },
   // Equipamentos do cliente marcados no orçamento (Fase G).
   equipment: { select: { equipment: { select: equipmentSummarySelect } } },
+  // Chamado que virou este orçamento (Etapa 5).
+  ticket: { select: { id: true, number: true } },
 } as const satisfies Prisma.QuoteSelect;
 
 type ListRow = Prisma.QuoteGetPayload<{ select: typeof listSelect }>;
@@ -267,6 +270,11 @@ export class QuotesService {
         quantity: fromQuantityMilli(quantityMilli),
       })),
       equipment: sortedSummaries(row.equipment),
+      // "Veio do chamado CH-0001" (só para quem vê chamados).
+      ticket:
+        row.ticket && actor.permissions.includes("tickets:read")
+          ? { id: row.ticket.id, code: formatTicketNumber(row.ticket.number) }
+          : null,
       // O que ESTE usuário pode fazer (a tela só mostra os botões permitidos).
       permissions: {
         canEdit: canWrite && editable && MANAGEMENT_ROLES.includes(actor.role),
@@ -686,7 +694,7 @@ export class QuotesService {
 /* -------------------------------------------------------------------- funções de apoio */
 
 /** Reserva o próximo número de orçamento da empresa (dentro da transação que cria). */
-async function nextQuoteNumber(tx: Prisma.TransactionClient, organizationId: string) {
+export async function nextQuoteNumber(tx: Prisma.TransactionClient, organizationId: string) {
   const org = await tx.organization.update({
     where: { id: organizationId },
     data: { quoteSeq: { increment: 1 } },

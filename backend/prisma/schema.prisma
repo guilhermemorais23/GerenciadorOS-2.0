@@ -38,6 +38,8 @@ model Organization {
   // Último código de equipamento (EQ-0001) e de contrato (CT-0001) da empresa (Fase G).
   equipmentSeq Int @default(0)
   contractSeq  Int @default(0)
+  // Último código de chamado (CH-0001) da empresa (Fase G, Etapa 5).
+  ticketSeq    Int @default(0)
 
   // Dados que saem no cabeçalho do PDF da OS (todos opcionais).
   document String? // CNPJ ou CPF, somente dígitos
@@ -83,6 +85,7 @@ model Organization {
   quotes        Quote[]
   equipment     Equipment[]
   contracts     Contract[]
+  tickets       Ticket[]
 }
 
 model User {
@@ -112,6 +115,7 @@ model User {
   reportDeliveries   ReportDelivery[]
   approvedQuotes     WorkOrder[]      @relation("QuoteApprover")
   quoteEvents        QuoteEvent[]
+  ticketEvents       TicketEvent[]
 
   @@index([organizationId])
 }
@@ -190,6 +194,7 @@ model Customer {
   quotes     Quote[]
   equipment  Equipment[]
   contracts  Contract[]
+  tickets    Ticket[]
 
   @@unique([organizationId, document])
   @@index([organizationId, name])
@@ -320,6 +325,8 @@ model WorkOrder {
   reports       WorkOrderReport[]
   deliveries    ReportDelivery[]
   equipment     WorkOrderEquipment[]
+  // Chamado que virou esta OS (Etapa 5).
+  ticket        Ticket?
 
   @@unique([organizationId, number])
   @@unique([contractId, contractPeriod])
@@ -422,6 +429,8 @@ model Quote {
   items     QuoteItem[]
   events    QuoteEvent[]
   equipment QuoteEquipment[]
+  // Chamado que virou este orçamento (Etapa 5).
+  ticket    Ticket?
   // OS criada na aprovação (nula em rascunho e recusado).
   workOrder WorkOrder?
 
@@ -507,6 +516,7 @@ model Equipment {
   workOrders WorkOrderEquipment[]
   quotes     QuoteEquipment[]
   contracts  ContractEquipment[]
+  tickets    Ticket[]
 
   @@unique([organizationId, code])
   @@index([organizationId, customerId])
@@ -591,6 +601,74 @@ model ContractEquipment {
 
   @@id([contractId, equipmentId])
   @@index([equipmentId])
+  @@index([organizationId])
+}
+
+// Chamado (Etapa 5): pedido do cliente registrado pela gestão em segundos (telefone,
+// WhatsApp...). Código CH-0001 por empresa. Vira orçamento OU OS (uma vez só).
+model Ticket {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  number Int
+
+  // Cliente do cadastro. Sem cadastro: nome e telefone avulsos (contactName/contactPhone),
+  // e depois "Cadastrar cliente" liga o chamado ao cliente novo.
+  customerId   String?
+  customer     Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  contactName  String?
+  contactPhone String? // só dígitos
+  address      String?
+
+  description String
+  urgency     String // LOW | NORMAL | HIGH | URGENT
+  // Ordem da urgência para a lista (URGENT = 0 ... LOW = 3), gravada para ordenar no banco.
+  urgencyRank Int
+  channel     String // PHONE | WHATSAPP | IN_PERSON | EMAIL | OTHER
+
+  equipmentId String?
+  equipment   Equipment? @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
+
+  status       String // NEW | ANALYZING | CONVERTED | CANCELED
+  cancelReason String?
+
+  // O que o chamado virou (um ou outro, uma vez só: únicos).
+  quoteId     String?    @unique
+  quote       Quote?     @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+  workOrderId String?    @unique
+  workOrder   WorkOrder? @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
+  convertedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  events        TicketEvent[]
+  notifications Notification[]
+
+  @@unique([organizationId, number])
+  @@index([organizationId, status, urgencyRank, createdAt])
+  @@index([customerId])
+  @@index([equipmentId])
+}
+
+// Histórico do chamado: quem criou, quem mudou a situação, quando e para o quê. Só cresce.
+model TicketEvent {
+  id             String  @id @default(cuid())
+  organizationId String
+  ticketId       String
+  ticket         Ticket  @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userName       String
+
+  type      String // CREATED | STATUS_CHANGED | UPDATED | CONVERTED | CANCELED
+  fromValue String?
+  toValue   String?
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@index([ticketId, createdAt])
   @@index([organizationId])
 }
 
@@ -728,6 +806,9 @@ model Notification {
   // OS relacionada (se a OS for apagada, o aviso fica sem vínculo).
   workOrderId String?
   workOrder   WorkOrder? @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+  // Chamado relacionado (aviso de chamado urgente, Etapa 5).
+  ticketId    String?
+  ticket      Ticket?    @relation(fields: [ticketId], references: [id], onDelete: SetNull)
 
   readAt    DateTime?
   createdAt DateTime  @default(now())
@@ -735,6 +816,7 @@ model Notification {
   @@index([userId, createdAt])
   @@index([organizationId])
   @@index([workOrderId])
+  @@index([ticketId])
 }
 
 // Erro inesperado (500) agrupado por "impressão digital" (método + rota + tipo + mensagem).

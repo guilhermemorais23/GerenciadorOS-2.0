@@ -8,6 +8,8 @@ export const NOTIFICATION_TYPES = [
   "WORK_ORDER_SENT",
   // Envio do PDF que falhou de vez (depois das tentativas): só para a gestão.
   "WORK_ORDER_SEND_FAILED",
+  // Chamado Urgente registrado (Etapa 5): para a gestão.
+  "TICKET_URGENT",
   "WORK_ORDER_ASSIGNED",
   "WORK_ORDER_COMPLETED",
 ] as const;
@@ -27,6 +29,7 @@ const publicFields = {
   title: true,
   message: true,
   workOrderId: true,
+  ticketId: true,
   readAt: true,
   createdAt: true,
 } as const;
@@ -88,6 +91,53 @@ export async function notifyWorkOrderSent(
       title: `${number} enviada para o cliente`,
       message: `"${workOrder.title}" foi enviada para ${workOrder.customer.name}.`,
       workOrderId: workOrder.id,
+    })),
+  });
+  return result.count;
+}
+
+/**
+ * Aviso "Chamado urgente" (vermelho) para dono, administradores e gestores ativos, menos
+ * quem registrou. Texto curto: código, quem pediu e o começo da descrição.
+ * Chamar DENTRO da transação que cria o chamado.
+ */
+export async function notifyTicketUrgent(
+  tx: Prisma.TransactionClient,
+  input: { organizationId: string; ticketId: string; actorUserId: string },
+): Promise<number> {
+  const ticket = await tx.ticket.findFirst({
+    where: { id: input.ticketId, organizationId: input.organizationId },
+    select: {
+      id: true,
+      number: true,
+      description: true,
+      contactName: true,
+      customer: { select: { name: true } },
+    },
+  });
+  if (!ticket) throw new AppError(404, "TICKET_NOT_FOUND", "Chamado não encontrado.");
+  const recipients = await tx.user.findMany({
+    where: {
+      organizationId: input.organizationId,
+      archivedAt: null,
+      role: { in: MANAGER_ROLES },
+      id: { not: input.actorUserId },
+    },
+    select: { id: true },
+  });
+  if (recipients.length === 0) return 0;
+  const who = ticket.customer?.name ?? ticket.contactName ?? "cliente";
+  const summary =
+    ticket.description.length > 80 ? `${ticket.description.slice(0, 79)}…` : ticket.description;
+  const result = await tx.notification.createMany({
+    data: recipients.map((user) => ({
+      organizationId: input.organizationId,
+      userId: user.id,
+      type: "TICKET_URGENT",
+      level: "ERROR",
+      title: `Chamado urgente CH-${String(ticket.number).padStart(4, "0")}`,
+      message: `${who}: ${summary}`,
+      ticketId: ticket.id,
     })),
   });
   return result.count;

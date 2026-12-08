@@ -14,6 +14,7 @@ import {
   sortedSummaries,
 } from "../equipment/equipment-links.js";
 import { formatContractNumber } from "../contracts/contract-rules.js";
+import { formatTicketNumber } from "../tickets/ticket-rules.js";
 import {
   recordWorkOrderEvent,
   workOrderScope,
@@ -91,6 +92,8 @@ const detailSelect = {
   equipment: { select: { equipment: { select: equipmentSummarySelect } } },
   contract: { select: { id: true, number: true, title: true } },
   contractPeriod: true,
+  // Chamado que virou esta OS (Etapa 5).
+  ticket: { select: { id: true, number: true } },
   quoteApprovedAt: true,
   quoteApprovedBy: { select: { name: true } },
   // Relatório de conclusão (PDF).
@@ -377,7 +380,7 @@ export class WorkOrdersService {
     const isTechnician = this.isTechnician(actor);
     const canWrite = actor.permissions.includes("work-orders:write");
     const final = isFinalStatus(row.status);
-    const { reports, quoteApprovedBy, equipment, contract, ...rest } = row;
+    const { reports, quoteApprovedBy, equipment, contract, ticket, ...rest } = row;
     const latestReport = reports[0] ?? null;
     const management = canEditItems(actor.role);
     return {
@@ -387,6 +390,11 @@ export class WorkOrdersService {
       contract: contract
         ? { id: contract.id, code: formatContractNumber(contract.number), title: contract.title }
         : null,
+      // "Veio do chamado CH-0001" (só para quem vê chamados).
+      ticket:
+        ticket && actor.permissions.includes("tickets:read")
+          ? { id: ticket.id, code: formatTicketNumber(ticket.number) }
+          : null,
       // Nome de quem aprovou o orçamento (null em rascunho e nas OS antigas).
       quoteApprovedBy: quoteApprovedBy?.name ?? null,
       latestReport,

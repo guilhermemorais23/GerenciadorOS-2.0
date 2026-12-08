@@ -279,7 +279,7 @@ describe("GET /api/v1/search", () => {
     expect(group(body, "workOrders")!.map((i) => i.id)).toEqual([c.notMine.id]);
   });
 
-  it("plano Básico: o dono pesquisa os 6 grupos (OS, orçamentos, clientes, serviços, equipamentos e contratos)", async () => {
+  it("plano Básico: o dono pesquisa os 7 grupos (OS, orçamentos, clientes, serviços, equipamentos, contratos e chamados)", async () => {
     const c = await company("BASIC");
     const body = (await search(c.cookies.owner, "padaria")).json() as Body;
     expect(body.groups.map((g) => g.key)).toEqual([
@@ -289,6 +289,7 @@ describe("GET /api/v1/search", () => {
       "services",
       "equipment",
       "contracts",
+      "tickets",
     ]);
     expect(group(body, "quotes")!.map((i) => i.id)).toEqual([c.quote.id]);
   });
@@ -379,6 +380,7 @@ describe("regras puras da busca", () => {
       "services",
       "equipment",
       "contracts",
+      "tickets",
     ]);
     // Plano desconhecido não libera nada.
     expect(allowedGroups(effectivePermissions(permissionsFor("OWNER"), "XYZ", []))).toEqual([]);

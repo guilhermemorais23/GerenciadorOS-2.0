@@ -26,6 +26,9 @@ export const PERMISSIONS = [
   // Orçamentos (Fase F): cadastro próprio da gestão; aprovar cria a OS.
   "quotes:read",
   "quotes:write",
+  // Chamados (Fase G, Etapa 5): caixa de entrada dos pedidos dos clientes (só a gestão).
+  "tickets:read",
+  "tickets:write",
   "finance:read",
   "finance:write",
   "settings:manage",

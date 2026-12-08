@@ -33,6 +33,9 @@ const FEATURE_PERMISSIONS: Record<string, readonly Permission[]> = {
     "contracts:read",
     "contracts:write",
     "reports:read",
+    // Chamados existem nos dois planos.
+    "tickets:read",
+    "tickets:write",
   ],
   FINANCE: ["finance:read", "finance:write"],
   TEAM: [

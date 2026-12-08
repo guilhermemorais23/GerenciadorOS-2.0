@@ -12,6 +12,12 @@ import {
   parseContractNumber,
 } from "../contracts/contract-rules.js";
 import { formatEquipmentCode, parseEquipmentCode } from "../equipment/equipment-rules.js";
+import {
+  formatTicketNumber,
+  parseTicketNumber,
+  TICKET_STATUS_LABELS,
+  type TicketStatus,
+} from "../tickets/ticket-rules.js";
 import { localDayKey } from "../../shared/day.js";
 import { normalizeVerifyCode, formatVerifyCode } from "../reports/verify-code.js";
 import { formatWorkOrderNumber } from "../work-orders/work-order-number.js";
@@ -36,7 +42,7 @@ import {
 
 /** Um resultado da busca: o suficiente para mostrar na lista e abrir a tela certa. */
 export type SearchItem = {
-  type: "workOrder" | "quote" | "customer" | "service" | "equipment" | "contract";
+  type: "workOrder" | "quote" | "customer" | "service" | "equipment" | "contract" | "ticket";
   id: string;
   /** Código exibido (OS-00012, ORC-00003); null em cliente e serviço. */
   code: string | null;
@@ -116,6 +122,7 @@ export class SearchService {
       services: () => this.services(actor.organizationId, terms),
       equipment: () => this.equipment(actor, terms),
       contracts: () => this.contracts(actor.organizationId, terms),
+      tickets: () => this.tickets(actor.organizationId, terms),
     };
     const items = await Promise.all(groups.map((key) => runners[key]()));
     return { groups: groups.map((key, i) => ({ key, items: items[i]! })) };
@@ -401,6 +408,58 @@ export class SearchService {
       label: c.customer.name,
       detail: joinDetail(c.title, CONTRACT_SITUATION_LABELS[contractSituation(c, today)]),
       href: `/contratos/${toId(c.id)}`,
+    }));
+  }
+
+  /* ------------------------------------------------------------------ chamados */
+
+  /** Chamados pelo código (CH-0001) ou pelo cliente (do cadastro ou avulso). */
+  private async tickets(organizationId: string, terms: Terms): Promise<SearchItem[]> {
+    const number = parseTicketNumber(terms.like);
+    const select = {
+      id: true,
+      number: true,
+      status: true,
+      description: true,
+      contactName: true,
+      customer: { select: { name: true } },
+    } satisfies Prisma.TicketSelect;
+    const [byNumber, byLike, recent] = await Promise.all([
+      number === null
+        ? null
+        : this.prisma.ticket.findFirst({ where: { organizationId, number }, select }),
+      this.prisma.ticket.findMany({
+        where: {
+          organizationId,
+          OR: [
+            { contactName: { contains: terms.like } },
+            { customer: { is: { name: { contains: terms.like } } } },
+          ],
+        },
+        select,
+        orderBy: { number: "desc" },
+        take: MAX_PER_GROUP,
+      }),
+      this.prisma.ticket.findMany({
+        where: { organizationId },
+        select,
+        orderBy: { number: "desc" },
+        take: SCAN_LIMIT,
+      }),
+    ]);
+    const scanned = recent.filter((t) =>
+      matchesFolded(terms.folded, t.customer?.name, t.contactName),
+    );
+    return mergeById(byNumber ? [byNumber] : [], [...scanned, ...byLike]).map((t) => ({
+      type: "ticket" as const,
+      id: t.id,
+      code: formatTicketNumber(t.number),
+      label: t.customer?.name ?? t.contactName ?? "",
+      detail: joinDetail(
+        TICKET_STATUS_LABELS[t.status as TicketStatus] ?? t.status,
+        t.description.length > 60 ? `${t.description.slice(0, 59)}…` : t.description,
+      ),
+      href: `/chamados/${toId(t.id)}`,
     }));
   }
 }
