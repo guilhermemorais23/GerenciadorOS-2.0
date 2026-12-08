@@ -5,6 +5,7 @@ import { paginate } from "../../shared/pagination.js";
 import { archivedFilter, searchTerms } from "../../shared/registry.js";
 import { workOrderScope, type Actor } from "../work-orders/work-order-access.js";
 import { formatWorkOrderNumber } from "../work-orders/work-order-number.js";
+import { formatContractNumber } from "../contracts/contract-rules.js";
 import { formatEquipmentCode, parseEquipmentCode } from "./equipment-rules.js";
 import type {
   CreateEquipmentInput,
@@ -208,7 +209,7 @@ export class EquipmentService {
       historyTruncated: total > links.length,
       contracts: contracts.map((c) => ({
         id: c.id,
-        code: `CT-${String(c.number).padStart(4, "0")}`,
+        code: formatContractNumber(c.number),
         title: c.title,
         endDate: c.endDate,
         canceled: c.canceledAt !== null,
