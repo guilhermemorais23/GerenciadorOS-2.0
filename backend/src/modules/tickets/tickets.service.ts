@@ -8,6 +8,8 @@ import { notifyTicketUrgent } from "../notifications/notifications.service.js";
 import { formatQuoteNumber } from "../quotes/quote-rules.js";
 import { nextQuoteNumber } from "../quotes/quotes.service.js";
 import { formatMoney } from "../reports/report-data.js";
+import { assertTermsFit, createWorkOrderReceivables } from "../finance/receivable-sync.js";
+import type { PaymentTermsInput } from "../finance/receivable-rules.js";
 import { recordWorkOrderEvent, type Actor } from "../work-orders/work-order-access.js";
 import { formatWorkOrderNumber, nextWorkOrderNumber } from "../work-orders/work-order-number.js";
 import { MANAGEMENT_ROLES } from "../work-orders/work-order-rules.js";
@@ -433,7 +435,12 @@ export class TicketsService {
    * entra como item com o preço do cadastro; sem ele, a OS nasce sem itens (a gestão inclui
    * depois). Idempotente como o orçamento.
    */
-  async convertToWorkOrder(actor: Actor, id: string, serviceId: string | null | undefined) {
+  async convertToWorkOrder(
+    actor: Actor,
+    id: string,
+    serviceId: string | null | undefined,
+    paymentTerms?: PaymentTermsInput,
+  ) {
     this.ensureManagement(actor, "work-orders:write");
     const orgId = actor.organizationId;
     const ticket = await this.loadForConversion(orgId, id);
@@ -450,6 +457,7 @@ export class TicketsService {
     if (serviceId && !service) throw invalid("serviceId", "Serviço não encontrado ou arquivado.");
     const code = formatTicketNumber(ticket.number);
     const total = service?.basePriceCents ?? 0;
+    assertTermsFit(paymentTerms, total);
     const now = new Date();
     try {
       const order = await this.prisma.$transaction(async (tx) => {
@@ -514,6 +522,9 @@ export class TicketsService {
           null,
           formatMoney(total),
         );
+        // Cobranças pela condição de pagamento (Fase H). Sem serviço o total é zero: a
+        // condição fica gravada e as parcelas nascem quando a gestão incluir os itens.
+        await createWorkOrderReceivables(tx, orgId, created.id, paymentTerms);
         await this.markConverted(
           tx,
           actor,

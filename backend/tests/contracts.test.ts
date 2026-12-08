@@ -332,9 +332,10 @@ describe("preventivas", () => {
     expect(os.items).toHaveLength(1);
     expect(os.items[0]).toMatchObject({ serviceId: a.service.id, unitPriceCents: 0 });
     expect(os.equipment.map((e: { id: string }) => e.id)).toEqual([a.equipment.id]);
-    // Não entra em "A receber" (a preventiva é paga pela mensalidade).
-    const finance = (await call(a.cookies.owner, "GET", "/finance?view=receivable")).json();
-    expect(finance.data.map((r: { id: string }) => r.id)).not.toContain(os.id);
+    // Não gera cobrança (a preventiva é paga pela mensalidade, que é a cobrança do contrato).
+    const finance = (await call(a.cookies.owner, "GET", "/finance?source=WORK_ORDER")).json();
+    expect(finance.meta.total).toBe(0);
+    expect(await prisma.receivable.count({ where: { workOrderId: os.id } })).toBe(0);
 
     // A próxima preventiva anda um mês; a de agora sai da lista (vence em ~15 dias).
     const detail = (await call(a.cookies.owner, "GET", `/contracts/${contract.id}`)).json();

@@ -31,6 +31,8 @@ export type WorkOrderEventType =
   | "QUOTE_APPROVED"
   | "QUOTE_AMENDED"
   | "PAYMENT_UPDATED"
+  // Condição de pagamento trocada (Fase H): de -> para.
+  | "PAYMENT_TERMS_UPDATED"
   | "SIGNED";
 
 /**

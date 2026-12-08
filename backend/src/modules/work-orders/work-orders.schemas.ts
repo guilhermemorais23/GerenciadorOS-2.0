@@ -5,6 +5,7 @@ import { dayKeySchema } from "../../shared/day.js";
 import { optionalText } from "../../shared/registry.js";
 import { equipmentIdsSchema } from "../equipment/equipment-links.js";
 import { PAYMENT_METHODS, PAYMENT_STATUSES } from "../reports/report-data.js";
+import { paymentTermsSchema } from "../finance/receivable-rules.js";
 import { toQuantityMilli } from "./work-order-rules.js";
 
 /** Limites da OS (repetidos no frontend em lib/ordens.ts para avisar antes de enviar). */
@@ -114,6 +115,8 @@ export const createWorkOrderSchema = z.object({
   ...workOrderFields,
   priority: workOrderFields.priority.default("MEDIUM"),
   items: items.default([]),
+  // Condição de pagamento (Fase H). Sem ela: à vista.
+  paymentTerms: paymentTermsSchema.optional(),
 });
 export type CreateWorkOrderInput = z.infer<typeof createWorkOrderSchema>;
 

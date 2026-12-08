@@ -16,6 +16,8 @@ export const PAYMENT_METHODS = [
   "BOLETO",
   "OTHER",
 ] as const;
+// Situação que a tela da OS ainda pode marcar (Fase F). Desde a Fase H a situação gravada é
+// derivada das parcelas e também pode ser PARTIAL.
 export const PAYMENT_STATUSES = ["PAID", "PENDING"] as const;
 
 const PAYMENT_LABELS: Record<string, string> = {
@@ -272,6 +274,7 @@ export function formatPayment(method: string | null, status: string | null): str
   if (!method && !status) return null;
   const label = method ? (PAYMENT_LABELS[method] ?? method) : "Forma não informada";
   if (status === "PAID") return `${label} — pago`;
+  if (status === "PARTIAL") return `${label} — pago em parte`;
   if (status === "PENDING") return `${label} — a receber`;
   return label;
 }

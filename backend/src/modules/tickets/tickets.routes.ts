@@ -66,8 +66,8 @@ export async function ticketsRoutes(app: FastifyInstance, opts: { prisma: Prisma
 
   app.post("/:id/convert/work-order", convert, async (request, reply) => {
     const { id } = parse(idParamsSchema, request.params);
-    const { serviceId } = parse(convertToWorkOrderSchema, request.body);
-    const result = await service.convertToWorkOrder(actorOf(request), id, serviceId);
+    const { serviceId, paymentTerms } = parse(convertToWorkOrderSchema, request.body);
+    const result = await service.convertToWorkOrder(actorOf(request), id, serviceId, paymentTerms);
     return reply.status(result.created ? 201 : 200).send(result);
   });
 }

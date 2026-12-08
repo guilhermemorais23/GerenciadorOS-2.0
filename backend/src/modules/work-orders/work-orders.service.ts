@@ -26,6 +26,14 @@ import { formatWorkOrderNumber, nextWorkOrderNumber } from "./work-order-number.
 import { formatQuoteNumber } from "../quotes/quote-rules.js";
 import { formatMoney } from "../reports/report-data.js";
 import {
+  assertTermsFit,
+  cancelWorkOrderReceivables,
+  createWorkOrderReceivables,
+  dateWorkOrderReceivablesOnCompletion,
+  setWorkOrderPaidFlag,
+  syncWorkOrderReceivables,
+} from "../finance/receivable-sync.js";
+import {
   ACTIVE_STATUSES,
   allowedTransitions,
   canApproveQuote,
@@ -488,6 +496,8 @@ export class WorkOrdersService {
     const scheduledDate = input.scheduledDate ?? null;
     const status: WorkOrderStatus = scheduledDate ? "SCHEDULED" : "OPEN";
     const totalCents = sumItems(items);
+    // Condição de pagamento (Fase H): conferida antes de gravar (ex.: entrada maior que o total).
+    assertTermsFit(input.paymentTerms, totalCents);
 
     const created = await this.prisma.$transaction(async (tx) => {
       const number = await nextWorkOrderNumber(tx, orgId);
@@ -515,6 +525,8 @@ export class WorkOrdersService {
       await replaceWorkOrderEquipment(tx, orgId, order.id, equipmentIds);
       await this.event(tx, actor, order.id, "CREATED", null, status);
       await this.event(tx, actor, order.id, "QUOTE_APPROVED", null, formatMoney(totalCents));
+      // Cobranças pela condição de pagamento (à vista se não veio).
+      await createWorkOrderReceivables(tx, orgId, order.id, input.paymentTerms);
       if (technician) {
         await this.event(tx, actor, order.id, "ASSIGNED", null, technician.name);
         await notifyWorkOrderAssigned(tx, {
@@ -612,7 +624,6 @@ export class WorkOrdersService {
       workPerformed: input.workPerformed,
       technicianNotes: input.technicianNotes,
       paymentMethod: input.paymentMethod,
-      paymentStatus: input.paymentStatus,
     };
     for (const [key, value] of Object.entries(texts) as [keyof typeof texts, string | null][]) {
       if (value !== undefined && value !== current[key]) {
@@ -620,9 +631,16 @@ export class WorkOrdersService {
         changedOther = true;
       }
     }
-    // Pago agora: guarda quando (Financeiro › Recebidos). Deixou de ser pago: apaga a data.
-    if (data.paymentStatus !== undefined) {
-      data.paidAt = data.paymentStatus === "PAID" ? new Date() : null;
+    // Situação do pagamento (Fase H): derivada das parcelas. Marcar "Pago" pela OS dá baixa
+    // em todas as parcelas abertas; "A receber" desfaz as baixas (ver setWorkOrderPaidFlag).
+    // Dar baixa é do financeiro: exige finance:write.
+    const paidFlag = input.paymentStatus === undefined ? undefined : input.paymentStatus === "PAID";
+    const currentlyPaid = current.paymentStatus === "PAID";
+    const wantsPaymentChange =
+      paidFlag !== undefined &&
+      (paidFlag !== currentlyPaid || (!paidFlag && current.paymentStatus === "PARTIAL"));
+    if (wantsPaymentChange && !actor.permissions.includes("finance:write")) {
+      throw new AppError(403, "FORBIDDEN", "Seu perfil não dá baixa em pagamentos.");
     }
 
     const warranty = warrantyChange(current, input);
@@ -720,7 +738,9 @@ export class WorkOrdersService {
 
     // Nada mudou (ex.: a tela mandou o formulário inteiro igual ao gravado): não grava nem
     // registra histórico. Sem isso o updateMany vazio contaria 0 e daria WORK_ORDER_CHANGED.
-    if (Object.keys(data).length === 0 && !equipmentIds) return this.get(actor, id);
+    if (Object.keys(data).length === 0 && !equipmentIds && !wantsPaymentChange) {
+      return this.get(actor, id);
+    }
     // Só os equipamentos mudaram: toca o updatedAt para o updateMany conferir a OS.
     if (Object.keys(data).length === 0) data.updatedAt = new Date();
 
@@ -750,6 +770,10 @@ export class WorkOrdersService {
       if (items) {
         await tx.workOrderItem.deleteMany({ where: { workOrderId: id, organizationId: orgId } });
         await this.writeItems(tx, orgId, id, items);
+        // Total mudou (aditivo): as cobranças acompanham (recalcula, ajuste ou crédito).
+        if (data.totalCents !== undefined && data.totalCents !== current.totalCents) {
+          await syncWorkOrderReceivables(tx, orgId, id);
+        }
       }
       if (equipmentIds) await replaceWorkOrderEquipment(tx, orgId, id, equipmentIds);
       if (assigned !== undefined) {
@@ -789,17 +813,27 @@ export class WorkOrdersService {
         );
       }
       // Pagamento mudou pela tela da OS: mesma linha de histórico do Financeiro (antes/depois).
-      if (data.paymentStatus !== undefined) {
-        const label = (status: string | null) => (status === "PAID" ? "Pago" : "A receber");
-        await this.event(
-          tx,
-          actor,
-          id,
-          "PAYMENT_UPDATED",
-          label(current.paymentStatus),
-          label(data.paymentStatus as string | null),
-          (data.paymentMethod as string | null | undefined) ?? current.paymentMethod,
-        );
+      if (wantsPaymentChange && paidFlag !== undefined) {
+        const method =
+          (data.paymentMethod as string | null | undefined) ?? current.paymentMethod ?? null;
+        const changed = await setWorkOrderPaidFlag(tx, actor, id, paidFlag, method);
+        if (changed) {
+          const after = await tx.workOrder.findFirstOrThrow({
+            where: { id, organizationId: orgId },
+            select: { paymentStatus: true },
+          });
+          const label = (status: string | null) =>
+            status === "PAID" ? "Pago" : status === "PARTIAL" ? "Parcial" : "A receber";
+          await this.event(
+            tx,
+            actor,
+            id,
+            "PAYMENT_UPDATED",
+            label(current.paymentStatus),
+            label(after.paymentStatus),
+            method,
+          );
+        }
       }
       if (changedOther || items) await this.event(tx, actor, id, "UPDATED", null, null);
     });
@@ -898,6 +932,10 @@ export class WorkOrdersService {
         );
       }
       await this.event(tx, actor, id, "STATUS_CHANGED", current.status, status);
+      // Cobranças (Fase H): cancelada -> parcelas abertas canceladas; concluída -> o "vence
+      // na conclusão" vira data.
+      if (status === "CANCELED") await cancelWorkOrderReceivables(tx, orgId, id);
+      if (status === "COMPLETED") await dateWorkOrderReceivablesOnCompletion(tx, orgId, id, now);
       if (status === "COMPLETED") {
         await onWorkOrderCompleted(tx, {
           organizationId: orgId,
@@ -997,6 +1035,8 @@ export class WorkOrdersService {
         );
       }
       await this.event(tx, actor, id, "QUOTE_APPROVED", null, formatMoney(fresh.totalCents));
+      // Aprovado: nascem as cobranças (pela condição guardada no rascunho, ou à vista).
+      await syncWorkOrderReceivables(tx, orgId, id);
     });
     return this.get(actor, id);
   }

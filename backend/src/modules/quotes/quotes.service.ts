@@ -14,6 +14,7 @@ import {
   sortedSummaries,
 } from "../equipment/equipment-links.js";
 import { formatMoney } from "../reports/report-data.js";
+import { assertTermsFit, createWorkOrderReceivables } from "../finance/receivable-sync.js";
 import { recordWorkOrderEvent, type Actor } from "../work-orders/work-order-access.js";
 import { formatWorkOrderNumber, nextWorkOrderNumber } from "../work-orders/work-order-number.js";
 import {
@@ -494,6 +495,7 @@ export class QuotesService {
       throw invalid("technicianId", "Técnico não encontrado ou arquivado.");
     }
     const scheduledDate = input.scheduledDate ?? null;
+    assertTermsFit(input.paymentTerms, quote.totalCents);
     const now = new Date();
     // Serviço "principal" da OS (aparece na lista e na agenda): o do primeiro item de serviço.
     const mainServiceId = quote.items.find((i) => i.kind === "SERVICE" && i.serviceId)?.serviceId;
@@ -570,6 +572,8 @@ export class QuotesService {
           null,
           formatMoney(quote.totalCents),
         );
+        // Cobranças da OS pela condição de pagamento escolhida na aprovação (Fase H).
+        await createWorkOrderReceivables(tx, orgId, order.id, input.paymentTerms);
         if (technician) {
           await recordWorkOrderEvent(tx, actor, order.id, "ASSIGNED", null, technician.name);
           await notifyWorkOrderAssigned(tx, {

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { onlyDigits } from "../../shared/documents.js";
 import { paginationQuerySchema } from "../../shared/pagination.js";
 import { optionalText } from "../../shared/registry.js";
+import { paymentTermsSchema } from "../finance/receivable-rules.js";
 import {
   TICKET_CHANNELS,
   TICKET_LIMITS,
@@ -98,6 +99,7 @@ export const cancelTicketSchema = z.object({
 
 /** "Virar OS": serviço opcional (vira o primeiro item, com o preço do cadastro). */
 export const convertToWorkOrderSchema = z
-  .object({ serviceId: optionalRef })
+  // Condição de pagamento da OS (Fase H). Sem ela: à vista.
+  .object({ serviceId: optionalRef, paymentTerms: paymentTermsSchema.optional() })
   .nullish()
   .transform((value) => value ?? {});
