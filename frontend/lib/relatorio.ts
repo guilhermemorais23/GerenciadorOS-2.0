@@ -93,7 +93,8 @@ export type ReportOptionKey =
   | "showPhotos"
   | "showTechnicianNotes"
   | "showCustomerDocument"
-  | "showTimes";
+  | "showTimes"
+  | "showEquipment";
 export type ReportOptionFlags = Record<ReportOptionKey, boolean>;
 
 /** Configurações › Relatório PDF. */
@@ -227,6 +228,12 @@ export const REPORT_OPTIONS: { key: ReportOptionKey; label: string; hint: string
     label: "Horários do atendimento",
     hint: "Desligado: somem o horário de início e de fim.",
   },
+  {
+    // Fase G: marca, modelo, série e local dos equipamentos ligados à OS.
+    key: "showEquipment",
+    label: "Equipamentos atendidos",
+    hint: "Desligado: some o bloco com marca, modelo, número de série e local dos equipamentos da OS. Ligado, só aparece se a OS tiver equipamento.",
+  },
 ];
 
 /** Tudo ligado (padrão das empresas). */
@@ -238,6 +245,7 @@ export const ALL_REPORT_OPTIONS: ReportOptionFlags = {
   showTechnicianNotes: true,
   showCustomerDocument: true,
   showTimes: true,
+  showEquipment: true,
 };
 
 /** Cores sugeridas para a marca da empresa (a pessoa também pode escolher outra). */

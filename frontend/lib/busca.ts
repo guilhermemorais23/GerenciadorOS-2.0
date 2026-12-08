@@ -2,13 +2,20 @@
 // navegação por setas e o atalho Ctrl+K / Cmd+K. Sem React, para testar no Vitest.
 
 /** Grupos que a API pode devolver (só os que o usuário tem permissão de ler). */
-export type SearchGroupKey = "workOrders" | "quotes" | "customers" | "services";
+export type SearchGroupKey =
+  | "workOrders"
+  | "quotes"
+  | "customers"
+  | "services"
+  | "equipment"
+  | "contracts"
+  | "tickets";
 
 /** Um resultado, como vem de GET /api/v1/search?q=. */
 export type SearchItem = {
-  type: "workOrder" | "quote" | "customer" | "service";
+  type: "workOrder" | "quote" | "customer" | "service" | "equipment" | "contract" | "ticket";
   id: string;
-  /** OS-00012, ORC-00003; null em cliente e serviço. */
+  /** OS-00012, ORC-00003, EQ-0001, CT-0001, CH-0001; null em cliente e serviço. */
   code: string | null;
   label: string;
   detail: string;
@@ -24,6 +31,10 @@ export const SEARCH_GROUP_LABELS: Record<SearchGroupKey, string> = {
   quotes: "Orçamentos",
   customers: "Clientes",
   services: "Serviços",
+  // Fase G: depois de serviços, nesta ordem (a API só manda os que o perfil pode ler).
+  equipment: "Equipamentos",
+  contracts: "Contratos",
+  tickets: "Chamados",
 };
 
 /** Mínimo de letras para buscar (igual ao da API). */

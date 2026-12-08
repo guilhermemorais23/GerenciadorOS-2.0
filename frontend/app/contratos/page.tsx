@@ -1,204 +1,325 @@
 "use client";
-import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+
+/**
+ * /contratos — contratos de manutenção (Fase G):
+ * - topo com o resumo (ativos, vencendo, valor mensal somado);
+ * - "Preventivas a gerar": preventivas atrasadas ou dos próximos 7 dias, com "Gerar OS";
+ * - lista de contratos com abas por situação, busca e paginação.
+ * A mensalidade ainda não é lançada no Financeiro (pendência combinada).
+ */
+import Link from "next/link";
+import { useState } from "react";
 import {
-  Plus,
-  Search,
-  FileText,
-  CheckCircle2,
-  XCircle,
-  MoreHorizontal,
+  AlertTriangle,
   CalendarClock,
+  CheckCircle2,
+  CircleDollarSign,
+  ClipboardPlus,
+  FileSignature,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Search,
 } from "lucide-react";
-import { PageHeader, PrimaryButton, Panel, StatusBadge } from "@/components/ui";
-const records = [
-  {
-    id: "CT-0024",
-    client: "Clínica São Lucas",
-    type: "Manutenção preventiva",
-    scope: "Climatização · 4 equipamentos",
-    start: "01/01/2026",
-    end: "31/12/2026",
-    value: "R$ 890,00",
-    status: "Ativo",
-    tone: "green",
-  },
-  {
-    id: "CT-0023",
-    client: "Padaria Central",
-    type: "Manutenção mensal",
-    scope: "Refrigeração · 2 equipamentos",
-    start: "15/06/2026",
-    end: "15/12/2026",
-    value: "R$ 450,00",
-    status: "Vencendo",
-    tone: "amber",
-  },
-  {
-    id: "CT-0022",
-    client: "Mercado Bom Preço",
-    type: "Preventiva + corretiva",
-    scope: "Climatização · 6 equipamentos",
-    start: "01/03/2026",
-    end: "28/02/2027",
-    value: "R$ 1.250,00",
-    status: "Ativo",
-    tone: "green",
-  },
-  {
-    id: "CT-0021",
-    client: "Residencial Atlântico",
-    type: "Plano anual",
-    scope: "Climatização · 3 equipamentos",
-    start: "10/01/2025",
-    end: "10/01/2026",
-    value: "R$ 680,00",
-    status: "Vencido",
-    tone: "red",
-  },
-  {
-    id: "CT-0020",
-    client: "Escritório Alpha",
-    type: "Suporte técnico",
-    scope: "Elétrica · serviços contratados",
-    start: "01/09/2026",
-    end: "01/09/2027",
-    value: "R$ 300,00",
-    status: "Ativo",
-    tone: "green",
-  },
-  {
-    id: "CT-0019",
-    client: "Restaurante Sabor",
-    type: "Manutenção preventiva",
-    scope: "Refrigeração · 3 equipamentos",
-    start: "05/04/2026",
-    end: "05/04/2027",
-    value: "R$ 720,00",
-    status: "Cancelado",
-    tone: "gray",
-  },
-];
+import { PageHeader, StatusBadge } from "@/components/ui";
+import { Pagination } from "@/components/cadastros";
+import { ToastViewport, useToasts } from "@/components/toast";
+import { useAuth } from "@/lib/auth";
+import {
+  CONTRACT_SITUATION_LABELS,
+  CONTRACT_SITUATION_TONES,
+  CONTRACT_TABS,
+  FREQUENCY_LABELS,
+  PREVENTIVES_PATH,
+  contractListPath,
+  formatPeriodRange,
+  preventiveWhen,
+  type ContractList,
+  type ContractSituation,
+  type PreventivesResponse,
+} from "@/lib/contratos";
+import { formatMoney } from "@/lib/format";
+import { formatDayShort } from "@/lib/ordens";
+import { useApiQuery, useDebouncedValue } from "@/lib/use-api";
+import { useGeneratePreventive } from "./_components/use-generate";
+
 export default function ContractsPage() {
-  const router = useRouter();
-  const [q, setQ] = useState("");
-  const [filter, setFilter] = useState("Todos");
-  const filtered = useMemo(
-    () =>
-      records.filter(
-        (r) =>
-          [r.id, r.client, r.type, r.scope].join(" ").toLowerCase().includes(q.toLowerCase()) &&
-          (filter === "Todos" || r.status === filter),
-      ),
-    [q, filter],
-  );
+  const { can } = useAuth();
+  const canWrite = can("contracts:write");
+  const [searchInput, setSearchInput] = useState("");
+  const search = useDebouncedValue(searchInput.trim());
+  const [situation, setSituation] = useState<"" | ContractSituation>("");
+  const [page, setPage] = useState(1);
+
+  const list = useApiQuery<ContractList>(contractListPath({ page, search, situation }));
+  const preventives = useApiQuery<PreventivesResponse>(PREVENTIVES_PATH);
+  const toasts = useToasts();
+  // Depois de gerar: atualiza o topo (a preventiva sai da lista) e a lista (próxima data).
+  const { busyId, generate } = useGeneratePreventive(toasts.show, () => {
+    preventives.reload();
+    list.reload();
+  });
+  const rows = list.data?.data ?? [];
+  const summary = preventives.data?.summary;
+  const due = preventives.data?.due ?? [];
+  const today = preventives.data?.today;
+
   return (
     <div className="os-page">
       <PageHeader
-        eyebrow="GESTÃO DE CLIENTES"
+        eyebrow="COMERCIAL"
         title="Contratos"
-        description="Controle vigência, cobertura, valores e status dos contratos de serviço."
+        description="Contratos de manutenção com preventivas programadas."
         actions={
-          <PrimaryButton onClick={() => router.push("/contratos/novo")}>
-            <Plus size={16} /> Novo contrato
-          </PrimaryButton>
+          canWrite && (
+            <Link className="btn-primary" href="/contratos/novo">
+              <Plus size={16} /> Novo contrato
+            </Link>
+          )
         }
       />
-      <div className="contract-metrics">
+
+      <div className="fin-totals" aria-busy={!summary}>
         <div>
-          <FileText />
-          <small>Contratos registrados</small>
-          <b>32</b>
+          <span className="fin-total-icon green">
+            <CheckCircle2 size={18} aria-hidden />
+          </span>
+          <small>Contratos ativos</small>
+          <b>{summary ? summary.active : "–"}</b>
+          <span>Em vigência hoje</span>
         </div>
         <div>
-          <CheckCircle2 />
-          <small>Ativos</small>
-          <b className="stat-green">24</b>
+          <span className="fin-total-icon amber">
+            <AlertTriangle size={18} aria-hidden />
+          </span>
+          <small>Vencendo</small>
+          <b>{summary ? summary.expiring : "–"}</b>
+          <span>Terminam em até 30 dias</span>
         </div>
         <div>
-          <CalendarClock />
-          <small>Vencendo em 30 dias</small>
-          <b className="stat-yellow">5</b>
-        </div>
-        <div>
-          <XCircle />
-          <small>Vencidos</small>
-          <b className="stat-red">3</b>
+          <span className="fin-total-icon blue">
+            <CircleDollarSign size={18} aria-hidden />
+          </span>
+          <small>Valor mensal</small>
+          <b className="os-money">{summary ? formatMoney(summary.monthlyCents) : "–"}</b>
+          <span>Ainda não lançado no Financeiro</span>
         </div>
       </div>
-      <Panel
-        title="Contratos cadastrados"
-        subtitle="Acompanhe os contratos, valores e período de cobertura"
-      >
-        <div className="clients-toolbar">
-          <div className="searchbox">
-            <Search size={16} />
+
+      <section className="panel ct-due" aria-labelledby="ct-due-title">
+        <div className="detail-panel-title">
+          <h2 id="ct-due-title">
+            <CalendarClock size={16} aria-hidden /> Preventivas a gerar
+          </h2>
+          {preventives.data && (
+            <span className="detail-muted">
+              Atrasadas ou nos próximos {preventives.data.windowDays} dias
+            </span>
+          )}
+        </div>
+        {preventives.error ? (
+          <div className="cad-state" role="alert">
+            <b>Não foi possível carregar as preventivas.</b>
+            <p>{preventives.error.message}</p>
+            <button type="button" className="btn-secondary" onClick={preventives.reload}>
+              <RefreshCw size={15} /> Tentar de novo
+            </button>
+          </div>
+        ) : !preventives.data ? (
+          <div className="cad-state" role="status">
+            <Loader2 size={22} className="spin" />
+            <span>Carregando preventivas…</span>
+          </div>
+        ) : due.length === 0 ? (
+          <div className="detail-empty">
+            <CheckCircle2 size={18} /> Nenhuma preventiva para gerar agora.
+          </div>
+        ) : (
+          <ul className="fin-list">
+            {due.map((contract) => {
+              const when =
+                contract.nextPreventive && today
+                  ? preventiveWhen(contract.nextPreventive, today)
+                  : null;
+              const busy = busyId === contract.id;
+              return (
+                <li key={contract.id} className="fin-row ct-due-row">
+                  <div className="fin-row-main">
+                    <Link
+                      className="quote-row-link"
+                      href={`/contratos/${encodeURIComponent(contract.id)}`}
+                    >
+                      <b>{contract.code}</b> · {contract.customer.name}
+                    </Link>
+                    <span className="fin-row-refs">
+                      {contract.title} · {contract.service.name}
+                    </span>
+                  </div>
+                  <div className="fin-row-status">
+                    <b>{contract.nextPreventive ? formatDayShort(contract.nextPreventive) : "—"}</b>
+                    {when && <StatusBadge label={when.label} tone={when.late ? "red" : "amber"} />}
+                  </div>
+                  {canWrite && contract.nextPreventive && (
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      disabled={busyId !== null}
+                      aria-busy={busy}
+                      onClick={() => void generate(contract.id, contract.nextPreventive!)}
+                    >
+                      {busy ? (
+                        <Loader2 size={16} className="spin" aria-hidden />
+                      ) : (
+                        <ClipboardPlus size={16} aria-hidden />
+                      )}{" "}
+                      {busy ? "Gerando…" : "Gerar OS"}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <section className="panel os-list-panel">
+        <div className="os-tabs" role="tablist" aria-label="Filtrar por situação">
+          {CONTRACT_TABS.map((t) => (
+            <button
+              key={t.value || "all"}
+              role="tab"
+              aria-selected={situation === t.value}
+              className={situation === t.value ? "selected" : ""}
+              onClick={() => {
+                setSituation(t.value);
+                setPage(1);
+              }}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <div className="os-toolbar cad-filters">
+          <label className="searchbox os-search">
+            <Search size={17} aria-hidden />
             <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Buscar contrato, cliente ou tipo..."
+              type="search"
+              value={searchInput}
+              onChange={(e) => {
+                setSearchInput(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Buscar por código, título ou cliente"
+              aria-label="Buscar"
+            />
+          </label>
+        </div>
+
+        {list.error ? (
+          <div className="cad-state" role="alert">
+            <b>Não foi possível carregar os contratos.</b>
+            <p>{list.error.message}</p>
+            <button type="button" className="btn-secondary" onClick={list.reload}>
+              <RefreshCw size={15} /> Tentar de novo
+            </button>
+          </div>
+        ) : !list.data ? (
+          <div className="cad-state" role="status">
+            <Loader2 size={22} className="spin" />
+            <span>Carregando contratos…</span>
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="os-empty" role="status">
+            <FileSignature size={26} />
+            {search || situation ? (
+              <>
+                <b>Nenhum contrato encontrado</b>
+                <span>Tente outra busca ou outra aba.</span>
+              </>
+            ) : (
+              <>
+                <b>Nenhum contrato ainda</b>
+                <span>Cadastre um contrato para programar as preventivas do cliente.</span>
+                {canWrite && (
+                  <Link className="btn-primary" href="/contratos/novo">
+                    <Plus size={16} /> Criar contrato
+                  </Link>
+                )}
+              </>
+            )}
+          </div>
+        ) : (
+          <div
+            className={list.loading ? "cad-loading-overlay" : undefined}
+            aria-busy={list.loading}
+          >
+            <div className="os-table-scroll">
+              <table className="clients-table cad-table ct-table">
+                <thead>
+                  <tr>
+                    <th>CÓDIGO</th>
+                    <th>CLIENTE</th>
+                    <th>TÍTULO</th>
+                    <th>VIGÊNCIA</th>
+                    <th>SITUAÇÃO</th>
+                    <th className="num">VALOR MENSAL</th>
+                    <th>PRÓXIMA PREVENTIVA</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((c) => (
+                    <tr key={c.id}>
+                      <td>
+                        <Link className="eq-code" href={`/contratos/${encodeURIComponent(c.id)}`}>
+                          {c.code}
+                        </Link>
+                      </td>
+                      <td>
+                        {c.customer.name}
+                        {c.customer.archivedAt && (
+                          <span className="os-archived-tag">arquivado</span>
+                        )}
+                      </td>
+                      <td>
+                        <Link
+                          className="eq-row-name"
+                          href={`/contratos/${encodeURIComponent(c.id)}`}
+                        >
+                          <b>{c.title}</b>
+                        </Link>
+                        <small>
+                          {FREQUENCY_LABELS[c.frequency]} · {c.service.name}
+                        </small>
+                      </td>
+                      <td className="ct-nowrap">{formatPeriodRange(c.startDate, c.endDate)}</td>
+                      <td>
+                        <StatusBadge
+                          label={CONTRACT_SITUATION_LABELS[c.situation]}
+                          tone={CONTRACT_SITUATION_TONES[c.situation]}
+                        />
+                      </td>
+                      <td className="num os-money">{formatMoney(c.monthlyCents)}</td>
+                      <td className={c.nextPreventive ? "ct-nowrap" : "muted"}>
+                        {c.nextPreventive ? formatDayShort(c.nextPreventive) : "—"}
+                        {c.preventiveDue && <span className="ct-due-dot">a gerar</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Pagination
+              shown={rows.length}
+              total={list.data.meta.total}
+              page={list.data.meta.page}
+              totalPages={list.data.meta.totalPages}
+              noun="contratos"
+              onPage={setPage}
             />
           </div>
-          <select
-            className="form-input contract-filter"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          >
-            <option>Todos</option>
-            <option>Ativo</option>
-            <option>Vencendo</option>
-            <option>Vencido</option>
-            <option>Cancelado</option>
-          </select>
-        </div>
-        <div className="os-table-scroll">
-          <table className="contract-table">
-            <thead>
-              <tr>
-                <th>CONTRATO / CLIENTE</th>
-                <th>COBERTURA</th>
-                <th>VIGÊNCIA</th>
-                <th>VALOR MENSAL</th>
-                <th>STATUS</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((r) => (
-                <tr key={r.id}>
-                  <td>
-                    <b>{r.id}</b>
-                    <small>{r.client}</small>
-                    <span className="contract-type">{r.type}</span>
-                  </td>
-                  <td>{r.scope}</td>
-                  <td>
-                    <span className="contract-dates">
-                      {r.start}
-                      <small>até {r.end}</small>
-                    </span>
-                  </td>
-                  <td>
-                    <b className="contract-value">{r.value}</b>
-                  </td>
-                  <td>
-                    <StatusBadge
-                      label={r.status}
-                      tone={r.tone as "green" | "amber" | "red" | "gray"}
-                    />
-                  </td>
-                  <td>
-                    <button className="icon-btn small">
-                      <MoreHorizontal size={17} />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {filtered.length === 0 && <div className="os-empty">Nenhum contrato encontrado.</div>}
-        </div>
-      </Panel>
+        )}
+      </section>
+      <ToastViewport toasts={toasts.toasts} onDismiss={toasts.dismiss} />
     </div>
   );
 }

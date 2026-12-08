@@ -6,22 +6,31 @@
  * - Itens: serviços do catálogo (preço sugerido, editável) e materiais avulsos. Quantidade com
  *   vírgula ("1,5"), até 3 casas. O total é prévia — o servidor recalcula ao salvar.
  * - Pode salvar sem itens (rascunho); para aprovar precisa de pelo menos 1 item.
+ * - Equipamentos (Fase G): depois do cliente, os equipamentos ativos dele aparecem como
+ *   caixas marcáveis (opcional). Trocar de cliente limpa a seleção. Ao aprovar, vão para a OS.
  */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { FileText, MapPin, Save, UserRound } from "lucide-react";
+import { BriefcaseBusiness, FileText, MapPin, Save, UserRound } from "lucide-react";
 import { PageHeader } from "@/components/ui";
 import { Field, FormError, fieldAria } from "@/components/cadastros";
 import { CustomerPicker } from "@/components/customer-picker";
+import { EquipmentPicker } from "@/components/equipamentos";
 import { ItemsEditor } from "@/components/items-editor";
 import { ApiError } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import {
   addressAfterCustomerPick,
   servicesApi,
   type Paginated,
   type Service,
 } from "@/lib/cadastros";
+import {
+  equipmentIdsError,
+  equipmentIdsPayload,
+  selectionAfterCustomerChange,
+} from "@/lib/equipamentos";
 import { formatMoney } from "@/lib/format";
 import { draftsTotal, formatQuantity, orderFieldErrors, type ItemDraft } from "@/lib/ordens";
 import {
@@ -67,6 +76,11 @@ export function QuoteForm({ quote }: { quote?: QuoteDetail }) {
   const [customerLabel, setCustomerLabel] = useState(quote?.customer.name ?? "");
   // Endereço que a tela preencheu sozinha (para saber se a pessoa já mexeu nele).
   const [addressSuggestion, setAddressSuggestion] = useState("");
+  // Equipamentos marcados (na edição, já vêm os do orçamento, inclusive arquivado ligado).
+  const { can } = useAuth();
+  const canPickEquipment = can("equipment:read");
+  const savedEquipmentIds = quote?.equipment.map((e) => e.id) ?? [];
+  const [equipmentIds, setEquipmentIds] = useState<string[]>(savedEquipmentIds);
 
   const services = useApiQuery<Paginated<Service>>(
     servicesApi.listPath({ page: 1, pageSize: 100 }),
@@ -153,7 +167,19 @@ export function QuoteForm({ quote }: { quote?: QuoteDetail }) {
     }
     setSaving(true);
     try {
-      const payload = quotePayload(values);
+      // Equipamentos: na edição, a lista inteira só vai se mudou (ou se o cliente mudou).
+      const equipmentPayload = canPickEquipment
+        ? equipmentIdsPayload({
+            editing: Boolean(quote),
+            saved: savedEquipmentIds,
+            current: equipmentIds,
+            customerChanged: Boolean(quote && quote.customer.id !== values.customerId),
+          })
+        : undefined;
+      const payload = {
+        ...quotePayload(values),
+        ...(equipmentPayload ? { equipmentIds: equipmentPayload } : {}),
+      };
       const saved = quote
         ? await quotesApi.update(quote.id, payload)
         : await quotesApi.create(payload);
@@ -195,6 +221,11 @@ export function QuoteForm({ quote }: { quote?: QuoteDetail }) {
             archived={quote?.customer.id === values.customerId && quote.customer.archived}
             error={errors.customerId}
             onChange={(customer) => {
+              // Equipamento é do cliente: trocar de cliente desmarca todos.
+              setEquipmentIds((current) =>
+                selectionAfterCustomerChange(values.customerId, customer?.id ?? "", current),
+              );
+              clearErrors((k) => k.startsWith("equipmentIds"));
               set("customerId", customer?.id ?? "");
               setCustomerLabel(customer?.name ?? "");
               const next = addressAfterCustomerPick(values.address, addressSuggestion, customer);
@@ -202,6 +233,21 @@ export function QuoteForm({ quote }: { quote?: QuoteDetail }) {
               if (next.address !== values.address) set("address", next.address);
             }}
           />
+
+          {canPickEquipment && (
+            <EquipmentPicker
+              id="quote-equipment"
+              customerId={values.customerId}
+              value={equipmentIds}
+              linked={quote?.equipment}
+              linkedCustomerId={quote?.customer.id}
+              error={equipmentIdsError(errors)}
+              onChange={(ids) => {
+                setEquipmentIds(ids);
+                clearErrors((k) => k.startsWith("equipmentIds"));
+              }}
+            />
+          )}
 
           <Field
             id="quote-address"
@@ -273,6 +319,15 @@ export function QuoteForm({ quote }: { quote?: QuoteDetail }) {
             <MapPin size={16} />
             <span>{values.address || "Endereço pendente"}</span>
           </div>
+          {equipmentIds.length > 0 && (
+            <div className="summary-item">
+              <BriefcaseBusiness size={16} />
+              <span>
+                {equipmentIds.length}{" "}
+                {equipmentIds.length === 1 ? "equipamento marcado" : "equipamentos marcados"}
+              </span>
+            </div>
+          )}
           <div className="summary-priority">
             <small>ITENS</small>
             <b>{values.items.length}</b>

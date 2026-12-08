@@ -1,207 +1,253 @@
 "use client";
-import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+
+/**
+ * /equipamentos — lista dos equipamentos dos clientes (Fase G): busca (código, nome, marca,
+ * modelo, série, local e nome do cliente), filtros de cliente e situação, Ativos/Arquivados
+ * e paginação. Quem tem equipment:write cadastra, edita e arquiva; o técnico só vê os
+ * equipamentos das OS dele (a API já filtra), sem ações de escrita.
+ */
+import Link from "next/link";
+import { useState } from "react";
+import { Plus } from "lucide-react";
+import { PageHeader, Panel, StatusBadge } from "@/components/ui";
+import { ListFilters, ListState, Pagination, RowActions } from "@/components/cadastros";
+import { ApiError } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { customersApi, type Customer, type ListStatus } from "@/lib/cadastros";
 import {
-  Plus,
-  Search,
-  Boxes,
-  CheckCircle2,
-  AlertTriangle,
-  Wrench,
-  MoreHorizontal,
-} from "lucide-react";
-import { PageHeader, PrimaryButton, Panel, StatusBadge } from "@/components/ui";
-const equipment = [
-  {
-    code: "EQ-001",
-    name: "Split Hi Wall 12.000 BTUs",
-    brand: "LG",
-    model: "Dual Inverter Voice",
-    serial: "LG12INV-88421",
-    client: "Clínica São Lucas",
-    city: "João Pessoa",
-    status: "Operacional",
-    tone: "green",
-    maintenance: "12/11/2026",
-  },
-  {
-    code: "EQ-002",
-    name: "Refrigerador comercial",
-    brand: "Metalfrio",
-    model: "VB40",
-    serial: "MF-VB40-1238",
-    client: "Padaria Central",
-    city: "João Pessoa",
-    status: "Manutenção",
-    tone: "amber",
-    maintenance: "03/10/2026",
-  },
-  {
-    code: "EQ-003",
-    name: "Quadro elétrico principal",
-    brand: "Schneider",
-    model: "QDL-24",
-    serial: "SCH-2401",
-    client: "Residencial Atlântico",
-    city: "Cabedelo",
-    status: "Operacional",
-    tone: "green",
-    maintenance: "20/09/2026",
-  },
-  {
-    code: "EQ-004",
-    name: "Split Hi Wall 18.000 BTUs",
-    brand: "Samsung",
-    model: "WindFree",
-    serial: "SWF-18-9332",
-    client: "Mercado Bom Preço",
-    city: "João Pessoa",
-    status: "Operacional",
-    tone: "green",
-    maintenance: "01/11/2026",
-  },
-  {
-    code: "EQ-005",
-    name: "Freezer horizontal",
-    brand: "Consul",
-    model: "CHB53",
-    serial: "CS-539009",
-    client: "Restaurante Sabor",
-    city: "João Pessoa",
-    status: "Atenção",
-    tone: "red",
-    maintenance: "18/08/2026",
-  },
-  {
-    code: "EQ-006",
-    name: "Split Hi Wall 9.000 BTUs",
-    brand: "Gree",
-    model: "G-Top",
-    serial: "GR-09011",
-    client: "Escritório Alpha",
-    city: "João Pessoa",
-    status: "Operacional",
-    tone: "green",
-    maintenance: "22/10/2026",
-  },
-];
+  EQUIPMENT_SITUATIONS,
+  EQUIPMENT_SITUATION_LABELS,
+  EQUIPMENT_SITUATION_TONES,
+  brandModel,
+  equipmentApi,
+  formatLastMaintenance,
+  type Equipment,
+  type EquipmentSituation,
+  type Paginated,
+} from "@/lib/equipamentos";
+import { useApiQuery, useDebouncedValue } from "@/lib/use-api";
+
 export default function EquipmentPage() {
-  const router = useRouter();
-  const [q, setQ] = useState("");
-  const [filter, setFilter] = useState("Todos");
-  const data = useMemo(
-    () =>
-      equipment.filter(
-        (e) =>
-          [e.code, e.name, e.brand, e.model, e.serial, e.client]
-            .join(" ")
-            .toLowerCase()
-            .includes(q.toLowerCase()) &&
-          (filter === "Todos" || e.status === filter),
-      ),
-    [q, filter],
+  const { can } = useAuth();
+  const canWrite = can("equipment:write");
+  const [searchInput, setSearchInput] = useState("");
+  const search = useDebouncedValue(searchInput.trim());
+  const [customerId, setCustomerId] = useState("");
+  const [situation, setSituation] = useState<EquipmentSituation | "">("");
+  const [status, setStatus] = useState<ListStatus>("active");
+  const [page, setPage] = useState(1);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState("");
+
+  const list = useApiQuery<Paginated<Equipment>>(
+    equipmentApi.listPath({ page, search, status, customerId, situation }),
   );
+  // Clientes para o filtro (os 100 primeiros; com mais, a busca acha pelo nome do cliente).
+  const customers = useApiQuery<Paginated<Customer>>(
+    can("customers:read") ? customersApi.listPath({ page: 1, pageSize: 100 }) : null,
+  );
+  const rows = list.data?.data ?? [];
+  const href = (item: Equipment) => `/equipamentos/${encodeURIComponent(item.id)}`;
+
+  // Qualquer mudança de filtro volta para a página 1.
+  const changeFilter =
+    <T,>(setter: (value: T) => void) =>
+    (value: T) => {
+      setter(value);
+      setPage(1);
+    };
+
+  async function toggleArchive(item: Equipment) {
+    const archived = item.archivedAt !== null;
+    const question = archived
+      ? `Desarquivar "${item.code} · ${item.name}"? Ele volta a aparecer para marcar nas OS.`
+      : `Arquivar "${item.code} · ${item.name}"? Ele sai da lista na hora de marcar nas OS; o histórico continua.`;
+    if (!window.confirm(question)) return;
+    setBusyId(item.id);
+    setActionError("");
+    try {
+      await (archived ? equipmentApi.unarchive(item.id) : equipmentApi.archive(item.id));
+      if (rows.length === 1 && page > 1) setPage(page - 1);
+      else list.reload();
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Não foi possível concluir a ação.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div className="os-page">
       <PageHeader
-        eyebrow="CADASTRO E HISTÓRICO"
+        eyebrow="CADASTROS"
         title="Equipamentos"
-        description="Equipamentos dos clientes, identificações e histórico de manutenção."
+        description="Aparelhos instalados nos clientes, com histórico de manutenção."
         actions={
-          <PrimaryButton onClick={() => router.push("/equipamentos/novo")}>
-            <Plus size={16} /> Novo equipamento
-          </PrimaryButton>
+          canWrite && (
+            <Link className="btn-primary" href="/equipamentos/novo">
+              <Plus size={16} /> Novo equipamento
+            </Link>
+          )
         }
       />
-      <div className="equipment-metrics">
-        <div>
-          <Boxes />
-          <small>Total cadastrados</small>
-          <b>86</b>
-        </div>
-        <div>
-          <CheckCircle2 />
-          <small>Operacionais</small>
-          <b className="stat-green">72</b>
-        </div>
-        <div>
-          <Wrench />
-          <small>Em manutenção</small>
-          <b>9</b>
-        </div>
-        <div>
-          <AlertTriangle />
-          <small>Com atenção</small>
-          <b className="stat-red">5</b>
-        </div>
-      </div>
-      <Panel
-        title="Equipamentos cadastrados"
-        subtitle="Localize equipamento por cliente, modelo ou número de série"
-      >
-        <div className="clients-toolbar">
-          <div className="searchbox">
-            <Search size={16} />
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Buscar equipamento, cliente, série..."
-            />
-          </div>
-          <select
-            className="form-input equipment-filter"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          >
-            <option>Todos</option>
-            <option>Operacional</option>
-            <option>Manutenção</option>
-            <option>Atenção</option>
-          </select>
-        </div>
-        <div className="os-table-scroll">
-          <table className="equipment-table">
-            <thead>
-              <tr>
-                <th>EQUIPAMENTO</th>
-                <th>CLIENTE</th>
-                <th>Nº DE SÉRIE</th>
-                <th>STATUS</th>
-                <th>ÚLTIMA MANUTENÇÃO</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.map((e) => (
-                <tr key={e.code}>
-                  <td>
-                    <b>{e.name}</b>
-                    <small>
-                      {e.brand} · {e.model} · {e.code}
-                    </small>
-                  </td>
-                  <td>
-                    <b>{e.client}</b>
-                    <small>{e.city}</small>
-                  </td>
-                  <td>
-                    <span className="equipment-serial">{e.serial}</span>
-                  </td>
-                  <td>
-                    <StatusBadge label={e.status} tone={e.tone as "green" | "amber" | "red"} />
-                  </td>
-                  <td>{e.maintenance}</td>
-                  <td>
-                    <button className="icon-btn small">
-                      <MoreHorizontal size={17} />
-                    </button>
-                  </td>
-                </tr>
+      <Panel>
+        <ListFilters
+          search={searchInput}
+          onSearch={changeFilter(setSearchInput)}
+          placeholder="Buscar por código, nome, marca, série ou cliente"
+          status={status}
+          onStatus={changeFilter(setStatus)}
+        >
+          {customers.data && (
+            <label className="cad-select-label">
+              Cliente
+              <select
+                className="cad-select eq-filter-customer"
+                value={customerId}
+                onChange={(e) => changeFilter(setCustomerId)(e.target.value)}
+              >
+                <option value="">Todos</option>
+                {customers.data.data.map((customer) => (
+                  <option key={customer.id} value={customer.id}>
+                    {customer.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label className="cad-select-label">
+            Situação
+            <select
+              className="cad-select"
+              value={situation}
+              onChange={(e) =>
+                changeFilter(setSituation)(e.target.value as EquipmentSituation | "")
+              }
+            >
+              <option value="">Todas</option>
+              {EQUIPMENT_SITUATIONS.map((s) => (
+                <option key={s} value={s}>
+                  {EQUIPMENT_SITUATION_LABELS[s]}
+                </option>
               ))}
-            </tbody>
-          </table>
-          {data.length === 0 && <div className="os-empty">Nenhum equipamento encontrado.</div>}
-        </div>
+            </select>
+          </label>
+        </ListFilters>
+        {actionError && (
+          <div className="cad-notice danger" role="alert">
+            {actionError}
+          </div>
+        )}
+        <ListState
+          loading={list.loading}
+          error={list.error}
+          onRetry={list.reload}
+          total={list.data?.meta.total}
+          filtered={Boolean(search || customerId || situation)}
+          status={status}
+          noun="equipamentos"
+          firstTime={
+            <>
+              <b>Nenhum equipamento cadastrado.</b>
+              <p>
+                {canWrite
+                  ? "Cadastre os aparelhos dos clientes para ligar às OS e ver o histórico de cada um."
+                  : "Os equipamentos das suas OS aparecem aqui."}
+              </p>
+              {canWrite && (
+                <Link className="btn-primary" href="/equipamentos/novo">
+                  <Plus size={16} /> Cadastrar primeiro equipamento
+                </Link>
+              )}
+            </>
+          }
+        >
+          <div className="os-table-scroll">
+            <table className="clients-table cad-table eq-table">
+              <thead>
+                <tr>
+                  <th>CÓDIGO</th>
+                  <th>EQUIPAMENTO</th>
+                  <th>CLIENTE</th>
+                  <th>LOCAL</th>
+                  <th>SITUAÇÃO</th>
+                  <th>ÚLTIMA MANUTENÇÃO</th>
+                  <th className="num">OS</th>
+                  {canWrite && <th className="num">AÇÕES</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((item) => {
+                  const details = [
+                    brandModel(item),
+                    item.serialNumber ? `Série ${item.serialNumber}` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
+                  return (
+                    <tr key={item.id}>
+                      <td data-label="Código">
+                        <Link className="eq-code" href={href(item)}>
+                          {item.code}
+                        </Link>
+                      </td>
+                      <td data-label="Equipamento">
+                        <Link className="eq-row-name" href={href(item)}>
+                          <b>{item.name}</b>
+                        </Link>
+                        <small>{details || "sem marca/modelo"}</small>
+                      </td>
+                      <td data-label="Cliente">
+                        {item.customer.name}
+                        {item.customer.archivedAt && (
+                          <span className="os-archived-tag">arquivado</span>
+                        )}
+                      </td>
+                      <td data-label="Local" className={item.location ? undefined : "muted"}>
+                        {item.location || "—"}
+                      </td>
+                      <td data-label="Situação">
+                        <StatusBadge
+                          label={EQUIPMENT_SITUATION_LABELS[item.status]}
+                          tone={EQUIPMENT_SITUATION_TONES[item.status]}
+                        />
+                      </td>
+                      <td
+                        data-label="Última manutenção"
+                        className={item.lastMaintenanceAt ? undefined : "muted"}
+                      >
+                        {formatLastMaintenance(item.lastMaintenanceAt)}
+                      </td>
+                      <td data-label="OS" className="num">
+                        {item.workOrderCount}
+                      </td>
+                      {canWrite && (
+                        <td>
+                          <RowActions
+                            editHref={`${href(item)}/editar`}
+                            archived={item.archivedAt !== null}
+                            busy={busyId === item.id}
+                            onToggleArchive={() => void toggleArchive(item)}
+                          />
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {list.data && (
+            <Pagination
+              shown={rows.length}
+              total={list.data.meta.total}
+              page={list.data.meta.page}
+              totalPages={list.data.meta.totalPages}
+              noun="equipamentos"
+              onPage={setPage}
+            />
+          )}
+        </ListState>
       </Panel>
     </div>
   );

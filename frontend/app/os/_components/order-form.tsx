@@ -15,14 +15,25 @@
  * - OS antiga com orçamento em rascunho: não dá para marcar data. Com o orçamento aprovado,
  *   a gestão muda os itens informando o "Motivo da alteração (aditivo)".
  * - Quantidade aceita fração com vírgula ("1,5") e até 3 casas decimais.
+ * - Equipamentos (Fase G): depois do cliente, os equipamentos ativos dele aparecem como
+ *   caixas marcáveis (opcional). Trocar de cliente limpa a seleção. O técnico não mexe.
  */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { CalendarDays, FileText, MapPin, Save, UserRound, Wrench } from "lucide-react";
+import {
+  BriefcaseBusiness,
+  CalendarDays,
+  FileText,
+  MapPin,
+  Save,
+  UserRound,
+  Wrench,
+} from "lucide-react";
 import { PageHeader } from "@/components/ui";
 import { Field, FormError, fieldAria } from "@/components/cadastros";
 import { CustomerPicker } from "@/components/customer-picker";
+import { EquipmentPicker } from "@/components/equipamentos";
 import { ItemsEditor } from "@/components/items-editor";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -34,6 +45,11 @@ import {
   type Service,
   type Technician,
 } from "@/lib/cadastros";
+import {
+  equipmentIdsError,
+  equipmentIdsPayload,
+  selectionAfterCustomerChange,
+} from "@/lib/equipamentos";
 import { formatMoney } from "@/lib/format";
 import {
   ITEMS_CHANGE_REASON_MAX,
@@ -110,6 +126,11 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
   const [addressSuggestion, setAddressSuggestion] = useState("");
   // Motivo da alteração dos itens de um orçamento já aprovado (aditivo).
   const [changeReason, setChangeReason] = useState("");
+  // Equipamentos marcados (na edição, já vêm os da OS, inclusive arquivado já ligado).
+  const savedEquipmentIds = order?.equipment.map((e) => e.id) ?? [];
+  const [equipmentIds, setEquipmentIds] = useState<string[]>(savedEquipmentIds);
+  // Só a gestão com acesso a equipamentos escolhe (o técnico nunca manda a lista).
+  const canPickEquipment = !restricted && can("equipment:read");
 
   // OS antiga com orçamento em rascunho: sem data até aprovar.
   const scheduleBlocked = editing && order!.quoteStatus === "DRAFT";
@@ -227,6 +248,15 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
     const items = changedItems ? { items: itemsPayload(values.items) } : {};
     // Data: na edição só vai se mudou (OS antiga com hora continua igual se ninguém mexer).
     const dateChanged = !order || values.date !== orderDayInput(order);
+    // Equipamentos: na edição, a lista inteira só vai se mudou (ou se o cliente mudou).
+    const equipmentPayload = canPickEquipment
+      ? equipmentIdsPayload({
+          editing,
+          saved: savedEquipmentIds,
+          current: equipmentIds,
+          customerChanged: Boolean(order && order.customer.id !== values.customerId),
+        })
+      : undefined;
     const payload: OrderPayload = restricted
       ? { description: values.description, ...items }
       : {
@@ -240,6 +270,7 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
           ...(dateChanged ? { scheduledDate: values.date || null } : {}),
           ...items,
           ...(needsReason ? { itemsChangeReason: changeReason.trim() } : {}),
+          ...(equipmentPayload ? { equipmentIds: equipmentPayload } : {}),
         };
     setSaving(true);
     try {
@@ -305,6 +336,11 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
             disabled={restricted}
             error={errors.customerId}
             onChange={(customer) => {
+              // Equipamento é do cliente: trocar de cliente desmarca todos.
+              setEquipmentIds((current) =>
+                selectionAfterCustomerChange(values.customerId, customer?.id ?? "", current),
+              );
+              clearErrors((k) => k.startsWith("equipmentIds"));
               set("customerId", customer?.id ?? "");
               setCustomerLabel(customer?.name ?? "");
               // Endereço: vem do cadastro, a menos que a pessoa já tenha digitado outro.
@@ -313,6 +349,21 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
               if (next.address !== values.address) set("address", next.address);
             }}
           />
+
+          {canPickEquipment && (
+            <EquipmentPicker
+              id="os-equipment"
+              customerId={values.customerId}
+              value={equipmentIds}
+              linked={order?.equipment}
+              linkedCustomerId={order?.customer.id}
+              error={equipmentIdsError(errors)}
+              onChange={(ids) => {
+                setEquipmentIds(ids);
+                clearErrors((k) => k.startsWith("equipmentIds"));
+              }}
+            />
+          )}
 
           <Field id="os-title" label="Resumo do problema *" error={errors.title}>
             <input
@@ -506,6 +557,15 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
             <MapPin size={16} />
             <span>{values.address || "Endereço pendente"}</span>
           </div>
+          {equipmentIds.length > 0 && (
+            <div className="summary-item">
+              <BriefcaseBusiness size={16} />
+              <span>
+                {equipmentIds.length}{" "}
+                {equipmentIds.length === 1 ? "equipamento marcado" : "equipamentos marcados"}
+              </span>
+            </div>
+          )}
           <div className="summary-item">
             <CalendarDays size={16} />
             <span>
