@@ -374,7 +374,7 @@ export class TicketsService {
    * (`created: false`); se virou OS, 409.
    */
   async convertToQuote(actor: Actor, id: string) {
-    this.ensureManagement(actor);
+    this.ensureManagement(actor, "quotes:write");
     const orgId = actor.organizationId;
     const ticket = await this.loadForConversion(orgId, id);
     if (ticket.quote) return { created: false, quote: this.quoteRef(ticket.quote) };
@@ -434,7 +434,7 @@ export class TicketsService {
    * depois). Idempotente como o orçamento.
    */
   async convertToWorkOrder(actor: Actor, id: string, serviceId: string | null | undefined) {
-    this.ensureManagement(actor);
+    this.ensureManagement(actor, "work-orders:write");
     const orgId = actor.organizationId;
     const ticket = await this.loadForConversion(orgId, id);
     if (ticket.workOrder) return { created: false, workOrder: this.workOrderRef(ticket.workOrder) };
@@ -600,8 +600,9 @@ export class TicketsService {
     throw err;
   }
 
-  private ensureManagement(actor: Actor) {
-    if (!MANAGEMENT_ROLES.includes(actor.role)) {
+  /** Papel de gestão E a permissão de escrita do destino (orçamento ou OS) no plano. */
+  private ensureManagement(actor: Actor, permission: "quotes:write" | "work-orders:write") {
+    if (!MANAGEMENT_ROLES.includes(actor.role) || !actor.permissions.includes(permission)) {
       throw new AppError(
         403,
         "FORBIDDEN",

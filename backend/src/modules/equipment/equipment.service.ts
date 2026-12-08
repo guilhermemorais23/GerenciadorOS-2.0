@@ -204,7 +204,8 @@ export class EquipmentService {
         createdAt: wo.createdAt,
         technicianName: wo.technician?.name ?? null,
         // Preventiva de contrato: código do contrato (CT-0001) para a tela mostrar.
-        contractId: wo.contract?.id ?? null,
+        // Só para quem vê contratos (o técnico não recebe o vínculo).
+        contractId: actor.permissions.includes("contracts:read") ? (wo.contract?.id ?? null) : null,
       })),
       historyTruncated: total > links.length,
       contracts: contracts.map((c) => ({
@@ -256,19 +257,23 @@ export class EquipmentService {
         customerId: true,
         installedOn: true,
         warrantyUntil: true,
-        _count: { select: { workOrders: true, quotes: true, contracts: true } },
+        _count: { select: { workOrders: true, quotes: true, contracts: true, tickets: true } },
       },
     });
     if (!current) throw notFound();
     if (input.customerId !== undefined && input.customerId !== current.customerId) {
-      // Trocar o dono de um equipamento que já tem OS, orçamento ou contrato misturaria o
-      // histórico de dois clientes: nesse caso, cadastre outro equipamento.
-      const used = current._count.workOrders + current._count.quotes + current._count.contracts;
+      // Trocar o dono de um equipamento que já tem OS, orçamento, contrato ou chamado misturaria
+      // o histórico de dois clientes: nesse caso, cadastre outro equipamento.
+      const used =
+        current._count.workOrders +
+        current._count.quotes +
+        current._count.contracts +
+        current._count.tickets;
       if (used > 0) {
         throw new AppError(
           409,
           "EQUIPMENT_IN_USE",
-          "Este equipamento já tem OS, orçamento ou contrato: não dá para trocar o cliente. Cadastre um novo.",
+          "Este equipamento já tem OS, orçamento, contrato ou chamado: não dá para trocar o cliente. Cadastre um novo.",
         );
       }
       await this.ensureActiveCustomer(orgId, input.customerId);

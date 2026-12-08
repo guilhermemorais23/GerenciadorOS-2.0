@@ -3,7 +3,9 @@
 import { describe, expect, it } from "vitest";
 import {
   EMPTY_TICKET_FORM,
+  consumeNewCustomerMark,
   customerReturnHref,
+  markNewCustomer,
   describeTicketEvent,
   descriptionPreview,
   isTicketOpen,
@@ -303,5 +305,29 @@ describe("chamados: menu", () => {
     expect(requiredPermission("/chamados")).toBe("tickets:read");
     expect(requiredPermission("/chamados/novo")).toBe("tickets:read");
     expect(requiredPermission("/relatorios")).toBe("reports:read");
+  });
+});
+
+describe("marca do Cadastrar cliente (sessionStorage)", () => {
+  it("só aceita a volta do mesmo chamado e uma vez; sem marca, recusa", () => {
+    // sessionStorage falso (os testes rodam no Node).
+    const store = new Map<string, string>();
+    const fake = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    };
+    const g = globalThis as { sessionStorage?: unknown };
+    const before = g.sessionStorage;
+    g.sessionStorage = fake;
+    try {
+      expect(consumeNewCustomerMark("t1")).toBe(false); // link mandado por outra pessoa
+      markNewCustomer("t1");
+      expect(consumeNewCustomerMark("t2")).toBe(false); // outro chamado
+      expect(consumeNewCustomerMark("t1")).toBe(true);
+      expect(consumeNewCustomerMark("t1")).toBe(false); // uma vez só
+    } finally {
+      g.sessionStorage = before;
+    }
   });
 });

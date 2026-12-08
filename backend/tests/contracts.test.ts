@@ -123,7 +123,7 @@ async function company(plan: "BASIC" | "TEAM" = "TEAM") {
     finance: (await loginAs(app, finance.email)).cookie,
     tech: (await loginAs(app, techUser.email)).cookie,
   };
-  return { org, customer, service, equipment, cookies };
+  return { org, customer, service, equipment, cookies, techUser };
 }
 type Company = Awaited<ReturnType<typeof company>>;
 
@@ -254,6 +254,29 @@ describe("permissões e escopo", () => {
       ).statusCode,
     ).toBe(404);
     expect((await call(b.cookies.owner, "GET", "/contracts")).json().meta.total).toBe(0);
+  });
+
+  it("detalhe da OS e do equipamento só mostram o contrato para quem vê contratos", async () => {
+    const a = await company();
+    const contract = await createContract(a);
+    const gen = await call(a.cookies.owner, "POST", `/contracts/${contract.id}/generate`, {
+      period: contract.nextPreventive,
+    });
+    const osId = gen.json().workOrder.id as string;
+    const tech0 = await prisma.technician.create({
+      data: { organizationId: a.org.id, name: "Carlos", userId: a.techUser.id },
+    });
+    await prisma.workOrder.update({ where: { id: osId }, data: { technicianId: tech0.id } });
+    const owner = (await call(a.cookies.owner, "GET", `/work-orders/${osId}`)).json();
+    expect(owner.contract.code).toBe("CT-0001");
+    const finance = (await call(a.cookies.finance, "GET", `/work-orders/${osId}`)).json();
+    expect(finance.contract).toBeNull();
+    const tech = (await call(a.cookies.tech, "GET", `/work-orders/${osId}`)).json();
+    expect(tech.contract).toBeNull();
+    const eq = (await call(a.cookies.tech, "GET", `/equipment/${a.equipment.id}`)).json();
+    expect(eq.history[0].contractId).toBeNull();
+    const eqOwner = (await call(a.cookies.owner, "GET", `/equipment/${a.equipment.id}`)).json();
+    expect(eqOwner.history[0].contractId).toBe(contract.id);
   });
 
   it("plano Básico também tem contratos", async () => {

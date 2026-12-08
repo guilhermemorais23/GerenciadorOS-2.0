@@ -42,6 +42,8 @@ import { servicesApi, type Paginated, type Service } from "@/lib/cadastros";
 import {
   CHANNEL_LABELS,
   NEW_CUSTOMER_PARAM,
+  consumeNewCustomerMark,
+  markNewCustomer,
   TICKET_LIMITS,
   TICKET_STATUS_LABELS,
   TICKET_STATUS_TONES,
@@ -95,11 +97,22 @@ function TicketDetailView() {
   const reload = query.reload;
 
   // Volta do "Cadastrar cliente": liga o cliente criado ao chamado (uma vez só) e limpa a URL.
+  // Segurança: só liga se ESTE navegador saiu daqui pelo botão (marca na sessionStorage) e o
+  // chamado ainda precisa de cliente; um link "?novoCliente=" mandado por outra pessoa não
+  // altera nada.
   const newCustomerId = params.get(NEW_CUSTOMER_PARAM);
   const linked = useRef<string | null>(null);
+  const needsCustomer =
+    query.data && query.data.id === id ? query.data.permissions.needsCustomer : undefined;
   useEffect(() => {
-    if (!newCustomerId || linked.current === newCustomerId) return;
+    if (!newCustomerId || linked.current === newCustomerId || needsCustomer === undefined) return;
     linked.current = newCustomerId;
+    const cleanUrl = `/chamados/${encodeURIComponent(id)}`;
+    const expected = consumeNewCustomerMark(id);
+    if (!expected || !needsCustomer) {
+      router.replace(cleanUrl);
+      return;
+    }
     ticketsApi
       .update(id, { customerId: newCustomerId })
       .then(() => {
@@ -109,8 +122,8 @@ function TicketDetailView() {
       .catch((err: unknown) =>
         show("error", errorText(err, "Não foi possível ligar o cliente ao chamado.")),
       )
-      .finally(() => router.replace(`/chamados/${encodeURIComponent(id)}`));
-  }, [id, newCustomerId, reload, router, show]);
+      .finally(() => router.replace(cleanUrl));
+  }, [id, newCustomerId, needsCustomer, reload, router, show]);
 
   const ticket = query.data && query.data.id === id ? query.data : undefined;
   if (!ticket) {
@@ -289,6 +302,7 @@ function TicketDetailView() {
             {can("customers:write") && (
               <Link
                 className="btn-primary"
+                onClick={() => markNewCustomer(ticket.id)}
                 href={newCustomerHref({
                   name: ticket.contactName,
                   phone: ticket.contactPhone,

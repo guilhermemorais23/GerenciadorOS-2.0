@@ -387,9 +387,11 @@ export class WorkOrdersService {
       ...toListItem(rest, new Date()),
       equipment: sortedSummaries(equipment),
       // Preventiva gerada por contrato: o vínculo (código CT-0001) e o período.
-      contract: contract
-        ? { id: contract.id, code: formatContractNumber(contract.number), title: contract.title }
-        : null,
+      // Só para quem vê contratos (o técnico não vê nem o código do contrato).
+      contract:
+        contract && actor.permissions.includes("contracts:read")
+          ? { id: contract.id, code: formatContractNumber(contract.number), title: contract.title }
+          : null,
       // "Veio do chamado CH-0001" (só para quem vê chamados).
       ticket:
         ticket && actor.permissions.includes("tickets:read")

@@ -81,6 +81,21 @@ async function ticket(c: Company, body: Record<string, unknown> = {}, cookie = c
   return res.json();
 }
 
+describe("equipamento do chamado", () => {
+  it("não troca o cliente de um equipamento que está num chamado (409)", async () => {
+    const c = await company();
+    await ticket(c, { equipmentId: c.equipment.id });
+    const other = await prisma.customer.create({
+      data: { organizationId: c.org.id, type: "PERSON", name: "Outro cliente" },
+    });
+    const res = await call(c.cookies.owner, "PATCH", `/equipment/${c.equipment.id}`, {
+      customerId: other.id,
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe("EQUIPMENT_IN_USE");
+  });
+});
+
 describe("registro e lista", () => {
   it("cria CH-0001 com cliente do cadastro (endereço do cadastro), equipamento e histórico", async () => {
     const c = await company();

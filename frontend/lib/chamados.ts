@@ -387,6 +387,29 @@ export function validateCancelReason(reason: string): string | null {
 /** Parâmetro que a tela do cliente põe na volta com o id do cliente criado. */
 export const NEW_CUSTOMER_PARAM = "novoCliente";
 
+const NEW_CUSTOMER_MARK = "chamado-novo-cliente:";
+
+/** Marca (nesta aba) que a gestão saiu do chamado para cadastrar o cliente. */
+export function markNewCustomer(ticketId: string): void {
+  try {
+    sessionStorage.setItem(NEW_CUSTOMER_MARK + ticketId, "1");
+  } catch {
+    // Sem sessionStorage (modo restrito): a volta só não liga sozinha.
+  }
+}
+
+/** Lê e apaga a marca: true só se esta aba saiu deste chamado pelo "Cadastrar cliente". */
+export function consumeNewCustomerMark(ticketId: string): boolean {
+  try {
+    const key = NEW_CUSTOMER_MARK + ticketId;
+    const ok = sessionStorage.getItem(key) === "1";
+    sessionStorage.removeItem(key);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Só aceita voltar para uma tela DESTE sistema: caminho que começa com "/" (e não "//" nem
  * "/\", que o navegador trataria como outro site). Evita "redirecionamento aberto".
