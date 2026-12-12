@@ -1,0 +1,7 @@
+# Nada local vai para a imagem: segredos e pastas geradas.
+.env
+.env.*
+node_modules
+.next
+tests
+*.tsbuildinfo

@@ -1,6 +1,17 @@
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { isIP } from "node:net";
+
+/**
+ * IP usado no limite de requisições. Atrás do proxy da hospedagem, request.ip é o endereço
+ * interno do proxy (igual para todo mundo); o do visitante vem em X-Real-IP. Valor que não é
+ * um IP é ignorado, para ninguém ganhar um limite novo inventando texto.
+ */
+function clientIp(request: FastifyRequest): string {
+  const realIp = request.headers["x-real-ip"];
+  return typeof realIp === "string" && isIP(realIp) ? realIp : request.ip;
+}
 
 /**
  * Cabeçalhos de segurança (Helmet) e limite de requisições por IP.
@@ -8,7 +19,7 @@ import type { FastifyInstance } from "fastify";
  */
 export async function registerSecurity(
   app: FastifyInstance,
-  options: { rateLimitMax: number; rateLimitWindow: string },
+  options: { rateLimitMax: number; rateLimitWindow: string; trustRealIp: boolean },
 ) {
   await app.register(helmet, {
     contentSecurityPolicy: {
@@ -19,5 +30,7 @@ export async function registerSecurity(
   await app.register(rateLimit, {
     max: options.rateLimitMax,
     timeWindow: options.rateLimitWindow,
+    // Sem proxy, o cabeçalho é ignorado: qualquer um poderia inventar o próprio IP.
+    ...(options.trustRealIp ? { keyGenerator: clientIp } : {}),
   });
 }

@@ -41,6 +41,12 @@ const envSchema = z.object({
   STORAGE_DIR: z.string().min(1).default("./storage"),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(300),
   RATE_LIMIT_WINDOW: z.string().min(1).default("1 minute"),
+  // Ligue só quando a API estiver atrás de um proxy que define X-Real-IP (ex.: Railway) e sem
+  // endereço público próprio. O limite por IP passa a usar o IP do visitante, e não o do proxy.
+  TRUST_X_REAL_IP: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
   // Tentativas de login por IP a cada 15 minutos.
   LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
   // Duração da sessão de login, em horas (padrão: 7 dias).
