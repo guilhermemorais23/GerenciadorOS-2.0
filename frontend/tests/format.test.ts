@@ -20,6 +20,7 @@ import {
   quantityInput,
   splitDuration,
 } from "../lib/format";
+import { parseQuantity } from "../lib/ordens";
 
 describe("onlyDigits", () => {
   it("remove máscara, letras e espaços", () => {
@@ -168,7 +169,8 @@ describe("moneyInput (o que entra no campo de dinheiro)", () => {
     expect(moneyInput("abc")).toBe("");
     expect(moneyInput("xfg,mfnjkm")).toBe(",");
     expect(moneyInput("12a3")).toBe("123");
-    expect(moneyInput("-R$ 1.234,56")).toBe("1.234,56");
+    expect(moneyInput("R$ 1.234,56")).toBe("1.234,56");
+    expect(moneyInput("-")).toBe("");
   });
   it("uma vírgula só e até 2 casas", () => {
     expect(moneyInput("10,")).toBe("10,");
@@ -180,6 +182,12 @@ describe("moneyInput (o que entra no campo de dinheiro)", () => {
     expect(moneyInput("1.234")).toBe("1.234");
     expect(moneyInput("10.5")).toBe("10.5");
   });
+  it("valor colado que mudaria de número fica como está e é recusado", () => {
+    for (const text of ["1,234.56", "1,234,567", "-50", "-1.234,56"]) {
+      expect(moneyInput(text)).toBe(text);
+      expect(parseMoneyToCents(moneyInput(text))).toBeNull();
+    }
+  });
 });
 
 describe("quantityInput (o que entra no campo de quantidade)", () => {
@@ -188,6 +196,12 @@ describe("quantityInput (o que entra no campo de quantidade)", () => {
     expect(quantityInput("1.2345")).toBe("1.234");
     expect(quantityInput("1,2,3")).toBe("1,23");
     expect(quantityInput("três")).toBe("");
+  });
+  it("quantidade colada que mudaria de número fica como está e é recusada", () => {
+    for (const text of ["1.234,5", "1,234.5", "1.234.567", "-2"]) {
+      expect(quantityInput(text)).toBe(text);
+      expect(parseQuantity(quantityInput(text))).toBeNull();
+    }
   });
 });
 

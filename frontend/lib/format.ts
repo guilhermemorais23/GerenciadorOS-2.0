@@ -174,11 +174,23 @@ export function parseMoneyToCents(value: string): number | null {
   return Number.isSafeInteger(cents) ? cents : null;
 }
 
-/** Só números e um separador decimal, com no máximo `places` casas depois dele. */
+/**
+ * O que vem a partir do primeiro separador quando ele é de milhar, e não decimal:
+ * ",234.56" (de "1,234.56") ou ",234,567" (de "1,234,567").
+ */
+const GROUPED_TAIL = /^([.,])\d{3}(?:(?:\1\d{3})+|(?:\1\d{3})*(?!\1)[.,]\d+)$/;
+
+/**
+ * Só números e um separador decimal, com no máximo `places` casas depois dele.
+ * Cortar não pode trocar um valor por outro sem a pessoa perceber: número colado com sinal
+ * de menos ou com milhar em outro formato fica como está, e a validação do campo recusa.
+ */
 function decimalInput(text: string, separator: RegExp, places: number): string {
-  const clean = text.replace(/[^\d.,]/g, "");
+  const digits = text.replace(/[^\d.,]/g, "");
+  // O menos só fica quando vem antes de um número ("-50", "-R$ 50"); sozinho não entra.
+  const clean = /^\s*-\D*\d/.test(text) ? `-${digits}` : digits;
   const at = clean.search(separator);
-  if (at < 0) return clean;
+  if (at < 0 || GROUPED_TAIL.test(clean.slice(at))) return clean;
   const decimals = clean
     .slice(at + 1)
     .replace(/\D/g, "")
