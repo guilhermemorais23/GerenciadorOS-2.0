@@ -49,7 +49,7 @@ import {
   equipmentIdsPayload,
   selectionAfterCustomerChange,
 } from "@/lib/equipamentos";
-import { formatMoney, parseMoneyToCents } from "@/lib/format";
+import { formatMoney, moneyInput, onlyDigits, parseMoneyToCents } from "@/lib/format";
 import { useApiQuery } from "@/lib/use-api";
 
 const LIST_HREF = "/contratos";
@@ -317,7 +317,7 @@ function ContractForm({
               inputMode="decimal"
               placeholder="0,00"
               value={values.monthly}
-              onChange={(e) => update("monthly", e.target.value, "monthlyCents")}
+              onChange={(e) => update("monthly", moneyInput(e.target.value), "monthlyCents")}
             />
           </label>
         </Field>
@@ -334,7 +334,7 @@ function ContractForm({
             maxLength={2}
             placeholder="10"
             value={values.billingDay}
-            onChange={(e) => update("billingDay", e.target.value)}
+            onChange={(e) => update("billingDay", onlyDigits(e.target.value))}
           />
           <label className="ct-generate">
             <input

@@ -12,7 +12,7 @@ import { useState } from "react";
 import { CustomerPicker } from "@/components/customer-picker";
 import { SimpleDialog } from "@/components/simple-dialog";
 import { ApiError } from "@/lib/api";
-import { formatMoney, parseMoneyToCents } from "@/lib/format";
+import { formatMoney, moneyInput, parseMoneyToCents } from "@/lib/format";
 import {
   addDaysKey,
   financeApi,
@@ -285,7 +285,7 @@ export function NewReceivableDialog({
               inputMode="decimal"
               value={amount}
               placeholder="0,00"
-              onChange={(e) => setAmount(e.target.value)}
+              onChange={(e) => setAmount(moneyInput(e.target.value))}
             />
             {errors.amountCents && <small className="cad-field-error">{errors.amountCents}</small>}
           </label>

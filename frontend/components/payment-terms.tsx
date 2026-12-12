@@ -14,7 +14,7 @@ import {
   termsFromDraft,
   type TermsDraft,
 } from "@/lib/financeiro";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, moneyInput, onlyDigits } from "@/lib/format";
 
 const CARD_SHORTCUTS = [1, 2, 3, 6, 10, 12];
 const COUNT_SHORTCUTS = [2, 3, 4, 6, 10, 12];
@@ -94,7 +94,7 @@ export function PaymentTermsPicker({
                 aria-labelledby={`${id}-down-label`}
                 value={draft.downValue}
                 placeholder={draft.downMode === "percent" ? "50" : "0,00"}
-                onChange={(e) => set("downValue", e.target.value)}
+                onChange={(e) => set("downValue", moneyInput(e.target.value))}
               />
               {draft.downMode === "percent" &&
                 PERCENT_SHORTCUTS.map((p) => (
@@ -155,7 +155,7 @@ export function PaymentTermsPicker({
                 className="form-input pt-short"
                 inputMode="numeric"
                 value={draft.cardInstallments}
-                onChange={(e) => set("cardInstallments", e.target.value)}
+                onChange={(e) => set("cardInstallments", onlyDigits(e.target.value))}
               />
               {CARD_SHORTCUTS.map((n) => (
                 <button
@@ -183,7 +183,7 @@ export function PaymentTermsPicker({
                 className="form-input pt-short"
                 inputMode="numeric"
                 value={draft.count}
-                onChange={(e) => set("count", e.target.value)}
+                onChange={(e) => set("count", onlyDigits(e.target.value))}
               />
               {COUNT_SHORTCUTS.map((n) => (
                 <button
@@ -221,7 +221,7 @@ export function PaymentTermsPicker({
                 inputMode="numeric"
                 maxLength={3}
                 value={draft.days}
-                onChange={(e) => set("days", e.target.value)}
+                onChange={(e) => set("days", onlyDigits(e.target.value))}
               />
               {DAYS_SHORTCUTS.map((n) => (
                 <button

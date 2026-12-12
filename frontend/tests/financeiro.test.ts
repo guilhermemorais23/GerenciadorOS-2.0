@@ -135,6 +135,20 @@ describe("formulário da condição", () => {
     );
   });
 
+  it("entrada em R$: diferencia campo vazio de valor em formato errado", () => {
+    const message = (downValue: string) => {
+      const result = termsFromDraft(
+        { ...draft, type: "DOWN_PAYMENT", downMode: "value", downValue },
+        25000,
+      );
+      return result.ok ? null : result.message;
+    };
+    expect(message("")).toBe("Informe o valor da entrada.");
+    expect(message("0")).toBe("Informe o valor da entrada.");
+    expect(message("1,234.56")).toBe("Valor da entrada inválido. Use o formato 150,00.");
+    expect(message("-50")).toBe("Valor da entrada inválido. Use o formato 150,00.");
+  });
+
   it("condição gravada volta para o formulário (trocar a condição)", () => {
     const back = draftFromTerms(
       { type: "DOWN_PAYMENT", downCents: 12345, restDueDate: "2027-02-01" },
