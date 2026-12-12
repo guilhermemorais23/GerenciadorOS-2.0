@@ -1,9 +1,8 @@
-// Testes das regras puras da Fase F: orçamentos (lib/orcamentos.ts), financeiro
-// (lib/financeiro.ts) e cliente rápido (customerAddress/addressAfterCustomerPick).
+// Testes das regras puras da Fase F: orçamentos (lib/orcamentos.ts) e cliente rápido
+// (customerAddress/addressAfterCustomerPick). O financeiro (Fase H) fica em financeiro.test.ts.
 import { describe, expect, it } from "vitest";
 import { addressAfterCustomerPick, customerAddress } from "../lib/cadastros";
 import { navGroups, requiredPermission } from "../lib/navigation";
-import { financePath, financeSituation, receivedShare } from "../lib/financeiro";
 import {
   QUOTE_LIMITS,
   canWriteQuotes,
@@ -191,38 +190,6 @@ describe("cliente rápido", () => {
     expect(addressAfterCustomerPick("Galpão 3", first.suggestion, bia).address).toBe("Galpão 3");
     // Limpou o cliente: some o endereço sugerido.
     expect(addressAfterCustomerPick(first.address, first.suggestion, null).address).toBe("");
-  });
-});
-
-describe("financeiro", () => {
-  it("monta a query com a visão e a busca", () => {
-    const url = new URL(financePath({ view: "received", page: 1, search: " ORC-3 " }), "http://x");
-    expect(url.pathname).toBe("/api/v1/finance");
-    expect(url.searchParams.get("view")).toBe("received");
-    expect(url.searchParams.get("search")).toBe("ORC-3");
-    expect(
-      new URL(financePath({ view: "receivable", page: 1 }), "http://x").searchParams.has("search"),
-    ).toBe(false);
-  });
-
-  it("situação da linha", () => {
-    expect(financeSituation({ paymentStatus: "PAID", status: "COMPLETED" }).label).toBe("Pago");
-    expect(financeSituation({ paymentStatus: null, status: "COMPLETED" }).label).toBe(
-      "Concluída, a receber",
-    );
-    expect(financeSituation({ paymentStatus: "PENDING", status: "SCHEDULED" }).label).toBe(
-      "A receber",
-    );
-  });
-
-  it("porcentagem recebida do total", () => {
-    const t = (rec: number, recv: number) => ({
-      receivable: { count: 1, totalCents: rec },
-      received: { count: 1, totalCents: recv },
-    });
-    expect(receivedShare(t(7500, 2500))).toBe(25);
-    expect(receivedShare(t(0, 0))).toBe(0);
-    expect(receivedShare(t(0, 100))).toBe(100);
   });
 });
 

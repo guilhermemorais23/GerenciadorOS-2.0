@@ -47,8 +47,14 @@ import {
   type WorkOrderDetail,
   type WorkOrderStatus,
 } from "@/lib/ordens";
-import { PAYMENT_METHOD_LABELS, reportPaths, type WorkOrderSignature } from "@/lib/relatorio";
+import {
+  PAYMENT_METHOD_LABELS,
+  PAYMENT_STATUS_LABELS,
+  reportPaths,
+  type WorkOrderSignature,
+} from "@/lib/relatorio";
 import { useApiQuery } from "@/lib/use-api";
+import { BillingPanel } from "../_components/billing-panel";
 import { CompletionReport } from "../_components/completion-report";
 import { OrderPhotos } from "../_components/order-photos";
 import { OrderSignatures } from "../_components/order-signatures";
@@ -601,7 +607,8 @@ export default function OrderDetailsPage() {
                   </b>
                 </div>
               )}
-              {/* Pagamento: só para quem vê o financeiro (o técnico não vê valores a receber). */}
+              {/* Pagamento: só para quem vê o financeiro (o técnico não vê valores a receber).
+                  Situação derivada das parcelas (Fase H): A receber, Pago em parte ou Pago. */}
               {can("finance:read") && order.status !== "CANCELED" && (
                 <div>
                   <small>Pagamento</small>
@@ -610,7 +617,9 @@ export default function OrderDetailsPage() {
                       ? `Pago${order.paymentMethod ? ` · ${PAYMENT_METHOD_LABELS[order.paymentMethod]}` : ""}${
                           order.paidAt ? ` em ${formatDateTime(order.paidAt)}` : ""
                         }`
-                      : "A receber"}
+                      : order.paymentStatus
+                        ? PAYMENT_STATUS_LABELS[order.paymentStatus]
+                        : "Sem cobrança"}
                   </b>
                 </div>
               )}
@@ -688,6 +697,16 @@ export default function OrderDetailsPage() {
               </div>
             )}
           </Panel>
+
+          {/* Pagamento (Fase H): condição e parcelas, com a baixa por parcela. */}
+          {can("finance:read") && (
+            <BillingPanel
+              key={`${order.id}|${order.totalCents}|${order.status}`}
+              orderId={order.id}
+              totalCents={order.totalCents}
+              onChanged={query.reload}
+            />
+          )}
 
           {/* Relatório de conclusão, fotos e assinaturas: o que vai no PDF entregue ao cliente.
               key: recomeça o formulário quando a OS passa a poder (ou não) ser editada. */}

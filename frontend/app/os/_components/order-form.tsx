@@ -35,6 +35,7 @@ import { Field, FormError, fieldAria } from "@/components/cadastros";
 import { CustomerPicker } from "@/components/customer-picker";
 import { EquipmentPicker } from "@/components/equipamentos";
 import { ItemsEditor } from "@/components/items-editor";
+import { PaymentTermsPicker } from "@/components/payment-terms";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
@@ -51,6 +52,7 @@ import {
   selectionAfterCustomerChange,
 } from "@/lib/equipamentos";
 import { formatMoney } from "@/lib/format";
+import { defaultTermsDraft, termsFromDraft, type TermsDraft } from "@/lib/financeiro";
 import {
   ITEMS_CHANGE_REASON_MAX,
   PRIORITIES,
@@ -126,6 +128,8 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
   const [addressSuggestion, setAddressSuggestion] = useState("");
   // Motivo da alteração dos itens de um orçamento já aprovado (aditivo).
   const [changeReason, setChangeReason] = useState("");
+  // Condição de pagamento (Fase H): só na Nova OS; na OS salva, troca no bloco Pagamento.
+  const [termsDraft, setTermsDraft] = useState<TermsDraft>(() => defaultTermsDraft());
   // Equipamentos marcados (na edição, já vêm os da OS, inclusive arquivado já ligado).
   const savedEquipmentIds = order?.equipment.map((e) => e.id) ?? [];
   const [equipmentIds, setEquipmentIds] = useState<string[]>(savedEquipmentIds);
@@ -238,6 +242,8 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
       const problem = validateItemsChangeReason(changeReason);
       if (problem) found.itemsChangeReason = problem;
     }
+    const terms = editing ? null : termsFromDraft(termsDraft, draftsTotal(values.items));
+    if (terms && !terms.ok) found.paymentTerms = terms.message;
     setErrors(found);
     setFormError("");
     if (Object.keys(found).length > 0) {
@@ -271,6 +277,7 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
           ...items,
           ...(needsReason ? { itemsChangeReason: changeReason.trim() } : {}),
           ...(equipmentPayload ? { equipmentIds: equipmentPayload } : {}),
+          ...(terms?.ok ? { paymentTerms: terms.terms } : {}),
         };
     setSaving(true);
     try {
@@ -504,6 +511,20 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
             onChange={updateItem}
             onRemove={removeItem}
           />
+
+          {/* Nova OS: a condição de pagamento (a OS direta nasce aprovada e já gera as parcelas). */}
+          {!editing && (
+            <PaymentTermsPicker
+              id="os-terms"
+              draft={termsDraft}
+              totalCents={draftsTotal(values.items)}
+              error={errors.paymentTerms}
+              onChange={(next) => {
+                setTermsDraft(next);
+                clearErrors((k) => k === "paymentTerms");
+              }}
+            />
+          )}
 
           {/* Orçamento aprovado e itens mudados: o motivo do aditivo é obrigatório. Também
               aparece se o servidor pedir o motivo (itens que ele considerou diferentes). */}

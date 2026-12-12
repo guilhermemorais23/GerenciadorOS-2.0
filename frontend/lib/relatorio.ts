@@ -27,7 +27,8 @@ export type PaymentMethod =
   | "TRANSFER"
   | "BOLETO"
   | "OTHER";
-export type PaymentStatus = "PAID" | "PENDING";
+/** Situação do pagamento da OS. Desde a Fase H é derivada das parcelas (PARTIAL = parte paga). */
+export type PaymentStatus = "PAID" | "PARTIAL" | "PENDING";
 
 export type ReportStatus = "READY" | "FAILED";
 export type ReportTemplate = "CLASSIC" | "BAND" | "MINIMAL" | "COMPACT" | "FORM";
@@ -151,6 +152,7 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
 
 export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
   PAID: "Pago",
+  PARTIAL: "Pago em parte",
   PENDING: "A receber",
 };
 
@@ -578,7 +580,6 @@ export type CompletionValues = {
   workPerformed: string;
   technicianNotes: string;
   paymentMethod: "" | PaymentMethod;
-  paymentStatus: "" | PaymentStatus;
   /** "Este serviço tem garantia?" Sim/Não. */
   warrantyEnabled: boolean;
   /** Dias digitados (só valem com a garantia ligada). */
@@ -600,7 +601,6 @@ export function completionValuesFrom(order: CompletionSource): CompletionValues 
     workPerformed: order.workPerformed ?? "",
     technicianNotes: order.technicianNotes ?? "",
     paymentMethod: order.paymentMethod ?? "",
-    paymentStatus: order.paymentStatus ?? "",
     warrantyEnabled: order.warrantyEnabled,
     // Garantia desligada não tem dias (o campo começa vazio ao ligar de novo).
     warrantyDays:
@@ -681,9 +681,6 @@ export function completionPayload(
   if (!options.canManage) return body;
   if (values.paymentMethod !== initial.paymentMethod) {
     body.paymentMethod = values.paymentMethod || null;
-  }
-  if (values.paymentStatus !== initial.paymentStatus) {
-    body.paymentStatus = values.paymentStatus || null;
   }
   // Garantia: "Sim" manda ligada + dias; "Não" manda só desligada (dias junto dariam 400).
   const days = (v: CompletionValues) => {

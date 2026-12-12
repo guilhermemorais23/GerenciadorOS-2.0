@@ -15,6 +15,8 @@ type AppNotification = {
   workOrderId: string | null;
   /** Chamado ligado ao aviso (ex.: TICKET_URGENT, chamado urgente registrado). */
   ticketId?: string | null;
+  /** Cobrança ligada ao aviso (RECEIVABLE_OVERDUE, cobrança vencida — Fase H). */
+  receivableId?: string | null;
   readAt: string | null;
   createdAt: string;
 };
@@ -157,7 +159,11 @@ export function NotificationMenu({ enabled = true }: { enabled?: boolean }) {
                       className={`notification-item ${kind} ${item.readAt ? "read" : ""}`}
                       onClick={() => {
                         markRead(item);
-                        if (item.workOrderId) {
+                        if (item.receivableId) {
+                          // Cobrança vencida: abre o Financeiro na aba Vencidas.
+                          setOpen(false);
+                          router.push("/financeiro?aba=vencidas");
+                        } else if (item.workOrderId) {
                           setOpen(false);
                           router.push(`/os/${encodeURIComponent(item.workOrderId)}`);
                         } else if (item.ticketId) {

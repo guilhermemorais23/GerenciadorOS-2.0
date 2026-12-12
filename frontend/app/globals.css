@@ -3,6 +3,8 @@
 @import "./tema-cores.css";
 /* Fase G: equipamentos e contratos (seletor de equipamentos, calendário das preventivas). */
 @import "./fase-g.css";
+/* Fase H: financeiro com parcelas (cartões, baixa rápida, condição de pagamento). */
+@import "./fase-h.css";
 * {
   box-sizing: border-box;
   /* Barra de rolagem fina e discreta (Firefox e Chrome/Edge recentes). */

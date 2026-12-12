@@ -6,6 +6,7 @@
  */
 import { apiFetch } from "./api";
 import type { EquipmentRef } from "./equipamentos";
+import type { PaymentTerms } from "./financeiro";
 import { parseMoneyToCents } from "./format";
 import {
   PAYMENT_METHOD_LABELS,
@@ -101,7 +102,9 @@ export type WorkOrderEventType =
   | "SIGNED"
   | "QUOTE_APPROVED"
   | "QUOTE_AMENDED"
-  | "PAYMENT_UPDATED";
+  | "PAYMENT_UPDATED"
+  // Condição de pagamento trocada (Fase H): fromValue/toValue = texto antes/depois.
+  | "PAYMENT_TERMS_UPDATED";
 
 export type WorkOrderEvent = {
   id: string;
@@ -340,6 +343,8 @@ export function agendaPath(from: Date, to: Date, technicianId?: string): string 
  * garantia).
  */
 export type OrderPayload = CompletionPayload & {
+  /** Condição de pagamento (Fase H), só na Nova OS. Sem ela: à vista. */
+  paymentTerms?: PaymentTerms;
   customerId?: string;
   title?: string;
   description?: string;
@@ -950,8 +955,11 @@ export function describeEvent(
       };
     }
     case "PAYMENT_UPDATED": {
-      // fromValue/toValue = "A receber" / "Pago"; note = forma de pagamento (PIX, CASH...).
-      const method = event.note ? (PAYMENT_METHOD_LABELS[event.note as PaymentMethod] ?? "") : "";
+      // fromValue/toValue = "A receber" / "Parcial" / "Pago"; note = forma de pagamento (PIX,
+      // CASH...) ou, na baixa por parcela (Fase H), "OS-00012 · Parcela 1/2 paga · R$ 83,34".
+      const method = event.note
+        ? (PAYMENT_METHOD_LABELS[event.note as PaymentMethod] ?? event.note)
+        : "";
       return {
         title: `Pagamento: ${event.toValue ?? "—"}`,
         detail: [`${event.fromValue ?? "—"} → ${event.toValue ?? "—"}`, method]
@@ -959,6 +967,11 @@ export function describeEvent(
           .join(" · "),
       };
     }
+    case "PAYMENT_TERMS_UPDATED":
+      return {
+        title: "Condição de pagamento trocada",
+        detail: `${event.fromValue ?? "—"} → ${event.toValue ?? "—"}`,
+      };
     default:
       return { title: "Dados atualizados", detail: "Resumo, itens ou outros campos" };
   }
