@@ -1,5 +1,5 @@
 import helmet from "@fastify/helmet";
-import rateLimit from "@fastify/rate-limit";
+import rateLimit, { normalizeIP } from "@fastify/rate-limit";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { isIP } from "node:net";
 
@@ -7,10 +7,11 @@ import { isIP } from "node:net";
  * IP usado no limite de requisições. Atrás do proxy da hospedagem, request.ip é o endereço
  * interno do proxy (igual para todo mundo); o do visitante vem em X-Real-IP. Valor que não é
  * um IP é ignorado, para ninguém ganhar um limite novo inventando texto.
+ * normalizeIP junta os endereços IPv6 da mesma rede (/64): uma conexão comum recebe todos eles.
  */
 function clientIp(request: FastifyRequest): string {
   const realIp = request.headers["x-real-ip"];
-  return typeof realIp === "string" && isIP(realIp) ? realIp : request.ip;
+  return normalizeIP(typeof realIp === "string" && isIP(realIp) ? realIp : request.ip);
 }
 
 /**

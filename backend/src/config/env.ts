@@ -1,3 +1,4 @@
+import path from "node:path";
 import { z } from "zod";
 
 /**
@@ -56,9 +57,18 @@ const envSchema = z.object({
     .min(1)
     .max(24 * 30)
     .default(168),
+  // Definidas pela própria Railway: servem para conferir se os dados ficam no volume.
+  RAILWAY_PROJECT_ID: z.string().optional(),
+  RAILWAY_VOLUME_MOUNT_PATH: z.string().optional(),
   // Cookie só por HTTPS. Padrão: ligado em produção, desligado em dev (http://localhost).
   COOKIE_SECURE: z.enum(["true", "false"]).optional(),
 });
+
+/** O caminho fica dentro da pasta? ("/data/x" fica em "/data"; "/database" não.) */
+function isInside(folder: string, target: string): boolean {
+  const relative = path.relative(folder, target);
+  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+}
 
 const configSchema = envSchema
   .transform(({ COOKIE_SECURE, ...rest }) => ({
@@ -75,6 +85,39 @@ const configSchema = envSchema
   .refine((c) => c.NODE_ENV !== "production" || !c.ALERT_EMAIL || !!c.RESEND_API_KEY, {
     path: ["RESEND_API_KEY"],
     message: "Em produção, ALERT_EMAIL exige RESEND_API_KEY para enviar os alertas.",
+  })
+  // Na hospedagem, o que fica fora do volume some a cada publicação, sem nenhum aviso.
+  // Melhor não subir do que perder o banco, as fotos e os PDFs dos clientes.
+  .superRefine((c, ctx) => {
+    if (c.NODE_ENV !== "production") return;
+    const volume = c.RAILWAY_VOLUME_MOUNT_PATH;
+    if (c.RAILWAY_PROJECT_ID && !volume) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["RAILWAY_VOLUME_MOUNT_PATH"],
+        message: "Crie um volume ligado a este serviço; sem ele os dados se perdem.",
+      });
+      return;
+    }
+    const targets = {
+      DATABASE_URL: c.DATABASE_URL.replace(/^file:/, ""),
+      STORAGE_DIR: c.STORAGE_DIR,
+    };
+    for (const [name, target] of Object.entries(targets)) {
+      if (!path.isAbsolute(target)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [name],
+          message: "Em produção, use um caminho completo numa pasta permanente (ex.: /data/...).",
+        });
+      } else if (volume && !isInside(volume, target)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [name],
+          message: `Precisa ficar dentro do volume (${volume}).`,
+        });
+      }
+    }
   });
 
 export type AppConfig = z.infer<typeof configSchema>;

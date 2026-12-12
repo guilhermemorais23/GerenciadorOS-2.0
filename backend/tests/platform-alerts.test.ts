@@ -437,7 +437,7 @@ describe("proteções do registro de erros e dos alertas", () => {
     expect(() =>
       loadConfig({
         NODE_ENV: "production",
-        DATABASE_URL: "file:./x.db",
+        DATABASE_URL: "file:/data/x.db",
         ALERT_EMAIL: "a@b.com",
       }),
     ).toThrow(/RESEND_API_KEY/);

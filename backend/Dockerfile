@@ -26,6 +26,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/prisma ./prisma
 COPY --from=build /app/dist ./dist
 EXPOSE 3333
+# Roda como root porque o volume da Railway pertence ao root e a API precisa gravar nele.
 # As migrações rodam aqui, e não na construção: o banco fica no volume, que só existe quando o
 # serviço inicia. Se uma migração falhar, a API não sobe. O "exec" deixa a API receber o aviso
 # de desligamento e encerrar direito.

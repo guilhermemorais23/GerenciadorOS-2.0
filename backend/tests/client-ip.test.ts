@@ -34,6 +34,13 @@ describe("limite por IP atrás do proxy da hospedagem", () => {
     ]);
   });
 
+  it("ligado: endereços IPv6 da mesma rede (/64) dividem o limite", async () => {
+    const env = { TRUST_X_REAL_IP: "true" };
+    // Uma conexão comum recebe a rede /64 inteira: trocar o final não pode zerar o limite.
+    const ips = ["2001:db8:1:2::1", "2001:db8:1:2::ffff", "2001:db8:1:3::1"];
+    expect(await statuses(env, ips)).toEqual([401, 429, 401]);
+  });
+
   it("ligado: cabeçalho que não é um IP não cria um limite novo", async () => {
     const env = { TRUST_X_REAL_IP: "true" };
     expect(await statuses(env, ["texto-1", "texto-2"])).toEqual([401, 429]);

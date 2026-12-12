@@ -33,7 +33,7 @@ Em **Settings**:
 - **Networking:** **não** gere endereço público
 
 Crie um **volume** ligado a este serviço, com o caminho `/data`. Sem ele, banco, fotos e PDFs
-somem a cada publicação. Na aba **Backups** do serviço, ligue a cópia diária.
+somem a cada publicação, por isso a API nem sobe se ele faltar. Na aba **Backups** do serviço, ligue a cópia diária.
 
 Em **Variables**:
 
@@ -83,6 +83,23 @@ Se perder a senha: `node dist/scripts/reset-platform-admin.js`.
 
 ## 5. Conferir
 
+**Primeiro, antes de cadastrar qualquer dado real**, confirme que ninguém consegue inventar o próprio
+IP para tentar senhas sem limite. No Git Bash, troque o endereço e rode:
+
+```bash
+SITE=https://SEU-ENDERECO.up.railway.app
+for i in $(seq 1 11); do
+  curl -s -o /dev/null -w "%{http_code} " -X POST "$SITE/api/v1/auth/login" \
+    -H "content-type: application/json" -H "x-real-ip: 203.0.113.$i" \
+    -d '{"email":"ninguem@teste.local","password":"senha-errada-123"}'
+done; echo
+```
+
+- **Certo:** dez vezes `401` e `429` no fim. O seu IP fica sem login por 15 minutos.
+- **Errado:** onze vezes `401`. Remova o endereço público do `web` e não use até corrigir.
+
+Depois:
+
 - [ ] O login funciona e continua valendo depois de atualizar a página.
 - [ ] No celular também.
 - [ ] Uma foto enviada numa OS continua lá depois de publicar a `api` de novo (**Redeploy**).
@@ -99,12 +116,16 @@ exige um domínio próprio verificado.
 
 ## Bom saber
 
+- Ligue a verificação em duas etapas no GitHub e na Railway: quem entra nessas contas alcança o banco.
+- Ligue **Wait for CI** nos dois serviços, para não publicar com teste falhando.
 - A Railway publica de novo a cada mudança na branch escolhida (normalmente a `main`).
 - Com volume, a API roda numa cópia só e fica fora do ar por um instante a cada publicação.
 - Se uma migração falhar, a API não sobe. O motivo aparece em **Deployments** → **View Logs**.
 
 ## Antes do primeiro cliente real
 
+- [ ] Limite de tentativas de login também por conta, e não só por IP.
+- [ ] Tirar do log da API o texto das buscas, que pode ter nome de cliente.
 - [ ] Trocar SQLite por Postgres e testar a restauração do backup.
 - [ ] Levar fotos e PDFs para S3/R2.
 - [ ] Domínio próprio para o sistema e para os e-mails.

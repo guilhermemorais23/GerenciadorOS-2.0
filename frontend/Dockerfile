@@ -12,6 +12,9 @@ ENV NEXT_PUBLIC_API_URL="" NEXT_TELEMETRY_DISABLED=1
 RUN test -n "$API_INTERNAL_URL" || (echo "Defina a variável API_INTERNAL_URL" && exit 1)
 RUN API_INTERNAL_URL="$API_INTERNAL_URL" npm run build
 ENV NODE_ENV=production
+# As telas não gravam dados: rodam com um usuário comum, dono só da pasta gerada pelo Next.
+RUN chown -R node:node .next
+USER node
 EXPOSE 3000
 # Usa a porta da variável PORT, definida pela hospedagem (padrão 3000).
 CMD ["node_modules/.bin/next", "start"]

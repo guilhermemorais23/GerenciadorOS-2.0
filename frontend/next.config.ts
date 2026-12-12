@@ -8,7 +8,21 @@ import type { NextConfig } from "next";
  */
 const apiInternalUrl = process.env.API_INTERNAL_URL?.replace(/\/$/, "");
 
+/** Proteções das telas. As respostas da API já trazem as próprias (Helmet). */
+const securityHeaders = [
+  // Nenhum site pode abrir o sistema dentro dele e enganar a pessoa com cliques.
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  // O link de convite tem um código secreto no endereço: ele não pode ir para outros sites.
+  { key: "Referrer-Policy", value: "same-origin" },
+];
+
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
+  async headers() {
+    return [{ source: "/((?!api/).*)", headers: securityHeaders }];
+  },
   async rewrites() {
     if (!apiInternalUrl) return [];
     return [{ source: "/api/:path*", destination: `${apiInternalUrl}/api/:path*` }];
