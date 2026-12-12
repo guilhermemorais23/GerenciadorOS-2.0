@@ -15,7 +15,9 @@ import {
   maskDocument,
   maskPhone,
   onlyDigits,
+  moneyInput,
   parseMoneyToCents,
+  quantityInput,
   splitDuration,
 } from "../lib/format";
 
@@ -158,6 +160,34 @@ describe("formatMoney", () => {
   });
   it("mostra valor negativo com sinal antes", () => {
     expect(formatMoney(-1050)).toBe("-R$ 10,50");
+  });
+});
+
+describe("moneyInput (o que entra no campo de dinheiro)", () => {
+  it("letras e símbolos não entram", () => {
+    expect(moneyInput("abc")).toBe("");
+    expect(moneyInput("xfg,mfnjkm")).toBe(",");
+    expect(moneyInput("12a3")).toBe("123");
+    expect(moneyInput("-R$ 1.234,56")).toBe("1.234,56");
+  });
+  it("uma vírgula só e até 2 casas", () => {
+    expect(moneyInput("10,")).toBe("10,");
+    expect(moneyInput("10,,5")).toBe("10,5");
+    expect(moneyInput("10,567")).toBe("10,56");
+    expect(moneyInput("10,5.6")).toBe("10,56");
+  });
+  it("mantém ponto de milhar e ponto decimal do celular", () => {
+    expect(moneyInput("1.234")).toBe("1.234");
+    expect(moneyInput("10.5")).toBe("10.5");
+  });
+});
+
+describe("quantityInput (o que entra no campo de quantidade)", () => {
+  it("só números e um separador, com até 3 casas", () => {
+    expect(quantityInput("1,5 m")).toBe("1,5");
+    expect(quantityInput("1.2345")).toBe("1.234");
+    expect(quantityInput("1,2,3")).toBe("1,23");
+    expect(quantityInput("três")).toBe("");
   });
 });
 

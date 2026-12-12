@@ -6,7 +6,7 @@
  * O total mostrado é só prévia: o servidor recalcula ao salvar.
  */
 import { Lock, Package, Plus, Trash2 } from "lucide-react";
-import { formatMoney, parseMoneyToCents } from "@/lib/format";
+import { formatMoney, moneyInput, parseMoneyToCents, quantityInput } from "@/lib/format";
 import { type Service } from "@/lib/cadastros";
 import {
   draftTotal,
@@ -128,7 +128,9 @@ export function ItemsEditor({
                     placeholder="1"
                     value={item.quantity}
                     aria-invalid={err("quantity") ? true : undefined}
-                    onChange={(e) => onChange(item.key, { quantity: e.target.value })}
+                    onChange={(e) =>
+                      onChange(item.key, { quantity: quantityInput(e.target.value) })
+                    }
                   />
                   {err("quantity") && <span className="cad-field-error">{err("quantity")}</span>}
                 </label>
@@ -140,7 +142,7 @@ export function ItemsEditor({
                     placeholder={item.pricePending ? "A definir" : "0,00"}
                     value={item.price}
                     aria-invalid={err("unitPriceCents") ? true : undefined}
-                    onChange={(e) => onChange(item.key, { price: e.target.value })}
+                    onChange={(e) => onChange(item.key, { price: moneyInput(e.target.value) })}
                   />
                   {err("unitPriceCents") && (
                     <span className="cad-field-error">{err("unitPriceCents")}</span>

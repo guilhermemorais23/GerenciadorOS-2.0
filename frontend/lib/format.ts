@@ -174,6 +174,32 @@ export function parseMoneyToCents(value: string): number | null {
   return Number.isSafeInteger(cents) ? cents : null;
 }
 
+/** Só números e um separador decimal, com no máximo `places` casas depois dele. */
+function decimalInput(text: string, separator: RegExp, places: number): string {
+  const clean = text.replace(/[^\d.,]/g, "");
+  const at = clean.search(separator);
+  if (at < 0) return clean;
+  const decimals = clean
+    .slice(at + 1)
+    .replace(/\D/g, "")
+    .slice(0, places);
+  return clean.slice(0, at + 1) + decimals;
+}
+
+/**
+ * Filtro do campo de dinheiro enquanto a pessoa digita ou cola: letras e símbolos não entram.
+ * Ficam números, ponto e uma vírgula com até 2 casas: "xfg,m" -> ",", "R$ 1.234,567" -> "1.234,56".
+ * Quem decide se o valor é válido continua sendo parseMoneyToCents.
+ */
+export function moneyInput(text: string): string {
+  return decimalInput(text, /,/, 2);
+}
+
+/** O mesmo para a quantidade dos itens: uma vírgula ou ponto com até 3 casas ("1,5 m" -> "1,5"). */
+export function quantityInput(text: string): string {
+  return decimalInput(text, /[.,]/, 3);
+}
+
 /** Minutos -> texto: 90 -> "1 h 30 min", 180 -> "3 h", 45 -> "45 min", null -> "não informada". */
 export function formatDuration(minutes: number | null | undefined): string {
   if (minutes === null || minutes === undefined) return "não informada";

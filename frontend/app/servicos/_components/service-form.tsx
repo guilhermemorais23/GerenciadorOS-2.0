@@ -31,7 +31,7 @@ import {
   type Service,
   type ServiceFormValues,
 } from "@/lib/cadastros";
-import { formatMoney, splitDuration } from "@/lib/format";
+import { formatMoney, moneyInput, onlyDigits, splitDuration } from "@/lib/format";
 import { useApiQuery } from "@/lib/use-api";
 
 const LIST_HREF = "/servicos";
@@ -212,7 +212,7 @@ function ServiceForm({ initial, categories }: { initial?: Service; categories: s
                   aria-label="Horas"
                   maxLength={3}
                   value={values.hours}
-                  onChange={(e) => update("hours", e.target.value, "estimatedMinutes")}
+                  onChange={(e) => update("hours", onlyDigits(e.target.value), "estimatedMinutes")}
                 />
                 <span>h</span>
               </label>
@@ -224,7 +224,9 @@ function ServiceForm({ initial, categories }: { initial?: Service; categories: s
                   maxLength={2}
                   aria-invalid={errors.estimatedMinutes ? true : undefined}
                   value={values.minutes}
-                  onChange={(e) => update("minutes", e.target.value, "estimatedMinutes")}
+                  onChange={(e) =>
+                    update("minutes", onlyDigits(e.target.value), "estimatedMinutes")
+                  }
                 />
                 <span>min</span>
               </label>
@@ -243,7 +245,7 @@ function ServiceForm({ initial, categories }: { initial?: Service; categories: s
                 inputMode="decimal"
                 placeholder="0,00"
                 value={values.price}
-                onChange={(e) => update("price", e.target.value, "basePriceCents")}
+                onChange={(e) => update("price", moneyInput(e.target.value), "basePriceCents")}
               />
             </label>
           </Field>
