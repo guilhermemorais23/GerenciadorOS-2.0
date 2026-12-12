@@ -359,6 +359,10 @@ export function termsFromDraft(
         return { ok: true, terms: { type: "DOWN_PAYMENT", downPercent: pct, restDueDate } };
       }
       const cents = parseMoneyToCents(draft.downValue);
+      // Campo preenchido que não vira número: o problema é o formato, não a falta do valor.
+      if (cents === null && draft.downValue.trim()) {
+        return { ok: false, message: "Valor da entrada inválido. Use o formato 150,00." };
+      }
       if (cents === null || cents <= 0)
         return { ok: false, message: "Informe o valor da entrada." };
       if (totalCents > 0 && cents >= totalCents) {
