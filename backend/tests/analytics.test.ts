@@ -102,7 +102,7 @@ const get = (cookie: string, query = period) =>
     headers: { cookie },
   });
 
-/** OS criada pela API; `complete` passa por "em andamento" e conclui; `paid` marca paga. */
+/** OS criada pela API; `complete` passa por "em andamento" e conclui; `paid` dá baixa nas parcelas. */
 async function order(c: Company, opts: { complete?: boolean; paid?: boolean; qty?: number } = {}) {
   const res = await app.inject({
     method: "POST",
@@ -129,10 +129,16 @@ async function order(c: Company, opts: { complete?: boolean; paid?: boolean; qty
     }
   }
   if (opts.paid) {
-    await prisma.workOrder.update({
-      where: { id },
-      data: { paymentStatus: "PAID", paidAt: new Date() },
-    });
+    // Fase H: o recebido vem das baixas das cobranças.
+    const rows = await prisma.receivable.findMany({ where: { workOrderId: id } });
+    for (const row of rows) {
+      await app.inject({
+        method: "POST",
+        url: `/api/v1/finance/receivables/${row.id}/settle`,
+        headers: { cookie: c.cookies.owner },
+        payload: { paymentMethod: "PIX" },
+      });
+    }
   }
   return id;
 }
@@ -159,6 +165,17 @@ describe("agregações", () => {
         },
       });
     }
+    // Cobrança avulsa vencida há 2 dias: entra no a receber e na inadimplência do período.
+    await prisma.receivable.create({
+      data: {
+        organizationId: c.org.id,
+        source: "MANUAL",
+        customerId: c.customer.id,
+        description: "Venda de peça",
+        amountCents: 7000,
+        dueDate: addDays(today, -2),
+      },
+    });
     // Outra empresa com OS: não pode aparecer.
     const other = await company();
     await order(other, { complete: true, paid: true });
@@ -181,13 +198,18 @@ describe("agregações", () => {
     expect(body.technicians).toHaveLength(1);
     expect(body.technicians[0]).toMatchObject({ name: "Marcos Lima", completed: 2 });
     expect(body.technicians[0].averageMinutes).toBeGreaterThanOrEqual(0);
+    // Fase H: recebido = baixas no período; a receber = em aberto vencendo no período (a OS
+    // aberta ainda vence "na conclusão", sem data); inadimplência = vencidas do período.
     expect(body.revenue).toEqual({
       receivedCents: 40000,
       receivedCount: 1,
-      receivableCents: 20000,
-      receivableCount: 1,
+      receivableCents: 27000,
+      receivableCount: 2,
+      overdueCents: 7000,
+      overdueCount: 1,
     });
-    expect(body.ticket).toEqual({ averageCents: 30000, count: 2, totalCents: 60000 });
+    // Ticket médio: recebido / vendas pagas (a OS paga conta uma vez).
+    expect(body.ticket).toEqual({ averageCents: 40000, count: 1, totalCents: 40000 });
     expect(body.equipment).toEqual([
       expect.objectContaining({ code: "EQ-0001", name: "Split Sala", workOrders: 3 }),
     ]);

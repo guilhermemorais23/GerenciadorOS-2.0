@@ -30,6 +30,15 @@ const monthlyCents = z
   .min(0, "O valor não pode ser negativo.")
   .max(CONTRACT_LIMITS.maxMonthlyCents, "Valor muito alto.");
 
+/** Dia do vencimento da mensalidade (1 a 28: existe em todo mês). */
+const billingDay = z
+  .number({ error: "Informe o dia do vencimento." })
+  .int("Use um dia inteiro.")
+  .min(1, "O dia do vencimento vai de 1 a 28.")
+  .max(28, "O dia do vencimento vai de 1 a 28.");
+
+const generateMonthly = z.boolean({ error: "Use verdadeiro ou falso." });
+
 const fields = {
   customerId: refId,
   title,
@@ -40,6 +49,9 @@ const fields = {
   serviceId: z.string({ error: "Escolha o serviço da preventiva." }).min(1).max(64),
   equipmentIds: equipmentIdsSchema.optional(),
   notes: optionalText(CONTRACT_LIMITS.notes),
+  // Mensalidade (Fase H): dia do vencimento (padrão 10) e gerar sozinho (padrão sim).
+  billingDay: billingDay.default(10),
+  generateMonthly: generateMonthly.default(true),
 };
 
 /**
@@ -71,6 +83,8 @@ export const updateContractSchema = z
     serviceId: fields.serviceId.optional(),
     equipmentIds: fields.equipmentIds,
     notes: fields.notes,
+    billingDay: billingDay.optional(),
+    generateMonthly: generateMonthly.optional(),
   })
   .refine((value) => Object.keys(value).length > 0, "Nada para alterar.");
 export type UpdateContractInput = z.infer<typeof updateContractSchema>;

@@ -11,6 +11,7 @@
 import { apiFetch } from "./api";
 import type { FieldErrors, Paginated } from "./cadastros";
 import type { EquipmentRef } from "./equipamentos";
+import type { ReceivableSituation } from "./financeiro";
 import { parseMoneyToCents } from "./format";
 import { formatDayShort, isValidDayKey, type WorkOrderStatus } from "./ordens";
 
@@ -31,6 +32,10 @@ export type ContractRow = {
   endDate: string;
   monthlyCents: number;
   frequency: ContractFrequency;
+  /** Dia do vencimento da mensalidade (1 a 28). */
+  billingDay: number;
+  /** Lança a mensalidade sozinho no Financeiro. */
+  generateMonthly: boolean;
   canceledAt: string | null;
   cancelReason: string | null;
   createdAt: string;
@@ -76,6 +81,19 @@ export type ContractWorkOrder = {
   period: string | null;
 };
 
+/** Mensalidade lançada no Financeiro (uma por mês, "competence" = "AAAA-MM"). */
+export type ContractFee = {
+  id: string;
+  competence: string | null;
+  dueDate: string | null;
+  amountCents: number;
+  status: "OPEN" | "PAID" | "CANCELED";
+  paidAt: string | null;
+  paymentMethod: string | null;
+  /** Calculada pelo servidor (vencida = passou do dia em Brasília). */
+  situation: ReceivableSituation;
+};
+
 export type ContractDetail = Omit<ContractRow, "customer"> & {
   /** Só para quem tem contracts:write. */
   notes?: string | null;
@@ -84,6 +102,8 @@ export type ContractDetail = Omit<ContractRow, "customer"> & {
   /** Todas as preventivas da vigência. */
   schedule: string[];
   workOrders: ContractWorkOrder[];
+  /** Mensalidades, da mais nova para a mais antiga. Null = sem acesso ao Financeiro. */
+  fees: ContractFee[] | null;
   permissions: { canEdit: boolean; canCancel: boolean; canGenerate: boolean };
 };
 
@@ -104,6 +124,8 @@ export type ContractInput = {
   serviceId: string;
   equipmentIds?: string[];
   notes: string;
+  billingDay: number;
+  generateMonthly: boolean;
 };
 
 /* ----------------------------------------------------------------------------------------
@@ -169,6 +191,7 @@ export const CONTRACT_LIMITS = {
   cancelReason: 500,
   maxYears: 10,
   maxMonthlyCents: 100_000_000,
+  billingDayMax: 28,
 } as const;
 
 /* ----------------------------------------------------------------------------------------
@@ -336,6 +359,9 @@ export type ContractFormValues = {
   frequency: ContractFrequency | "";
   serviceId: string;
   notes: string;
+  /** Dia do vencimento como a pessoa digitou ("10"). */
+  billingDay: string;
+  generateMonthly: boolean;
 };
 
 /** Valores iniciais (edição: centavos -> "1.250,00"). */
@@ -350,6 +376,9 @@ export function contractFormValues(contract?: ContractDetail): ContractFormValue
     frequency: contract?.frequency ?? "",
     serviceId: contract?.service.id ?? "",
     notes: contract?.notes ?? "",
+    // Padrão: vence dia 10 e lança sozinho (igual ao servidor).
+    billingDay: String(contract?.billingDay ?? 10),
+    generateMonthly: contract?.generateMonthly ?? true,
   };
 }
 
@@ -405,6 +434,11 @@ export function validateContract(
   if (values.notes.trim().length > CONTRACT_LIMITS.notes) {
     errors.notes = `Use no máximo ${CONTRACT_LIMITS.notes} caracteres.`;
   }
+  // O dia vai até 28 porque existe em todos os meses (fevereiro inclusive).
+  const billingDay = /^\d{1,2}$/.test(values.billingDay.trim()) ? Number(values.billingDay) : 0;
+  if (billingDay < 1 || billingDay > CONTRACT_LIMITS.billingDayMax) {
+    errors.billingDay = "O dia do vencimento vai de 1 a 28.";
+  }
   if (values.equipmentIds.length > 20) errors.equipmentIds = "Marque no máximo 20 equipamentos.";
 
   if (Object.keys(errors).length > 0 || cents === null || !values.frequency) {
@@ -422,6 +456,8 @@ export function validateContract(
       serviceId: values.serviceId,
       equipmentIds: [...values.equipmentIds],
       notes: values.notes.trim(),
+      billingDay,
+      generateMonthly: values.generateMonthly,
     },
   };
 }

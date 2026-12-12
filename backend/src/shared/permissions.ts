@@ -44,9 +44,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
   OWNER: all,
   // Administrador: tudo (no futuro, sem cobrança/encerramento da conta).
   ADMIN: all,
-  // Gestor da operação: cadastros, OS e equipe; sem gestão de usuários, configurações
-  // e lançamentos financeiros.
-  MANAGER: all.filter((p) => !["users:manage", "settings:manage", "finance:write"].includes(p)),
+  // Gestor da operação: cadastros, OS, equipe e o Financeiro (dá baixa, como já fazia na
+  // Fase F); sem gestão de usuários e configurações.
+  MANAGER: all.filter((p) => !["users:manage", "settings:manage"].includes(p)),
   // Técnico de campo: consulta cadastros (clientes, serviços e equipe) e atualiza OS.
   // A restrição "apenas OS atribuídas a ele" é aplicada no módulo de OS (e nos equipamentos:
   // só os das OS dele). Não vê orçamentos, contratos, relatórios nem o financeiro.

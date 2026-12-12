@@ -7,12 +7,12 @@
  * - Vigência com início e fim (até 10 anos), valor mensal em R$, periodicidade e o serviço
  *   padrão das preventivas (só serviços ativos; na edição, o arquivado já usado aparece).
  * - Prévia do total (meses x valor mensal) — o servidor recalcula.
- * A mensalidade ainda não é lançada no Financeiro (aviso visível).
+ * - Mensalidade (Fase H): dia do vencimento e "lançar no Financeiro sozinho" (padrão: sim).
  */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { Info, Lock, Save } from "lucide-react";
+import { Lock, Save } from "lucide-react";
 import { PageHeader } from "@/components/ui";
 import { Field, FormError, LoadState, fieldAria } from "@/components/cadastros";
 import { CustomerPicker } from "@/components/customer-picker";
@@ -64,6 +64,7 @@ const SHOWN_FIELDS = [
   "serviceId",
   "notes",
   "equipmentIds",
+  "billingDay",
 ];
 
 export function ContractFormPage({ id, customerId }: { id?: string; customerId?: string }) {
@@ -222,9 +223,6 @@ function ContractForm({
 
   return (
     <form className="panel new-client-panel cad-form" onSubmit={handleSubmit} noValidate>
-      <div className="cad-notice info ct-finance-note" role="note">
-        <Info size={15} aria-hidden /> A mensalidade ainda não é lançada no Financeiro.
-      </div>
       <div className="client-form-grid">
         <div className="eq-form-wide">
           <CustomerPicker
@@ -321,6 +319,30 @@ function ContractForm({
               value={values.monthly}
               onChange={(e) => update("monthly", e.target.value, "monthlyCents")}
             />
+          </label>
+        </Field>
+        <Field
+          id="contract-billing-day"
+          label="Dia do vencimento da mensalidade *"
+          error={errors.billingDay}
+          hint="De 1 a 28. Cada mês da vigência gera uma cobrança no Financeiro."
+        >
+          <input
+            {...fieldAria("contract-billing-day", errors.billingDay, "hint")}
+            className="form-input"
+            inputMode="numeric"
+            maxLength={2}
+            placeholder="10"
+            value={values.billingDay}
+            onChange={(e) => update("billingDay", e.target.value)}
+          />
+          <label className="ct-generate">
+            <input
+              type="checkbox"
+              checked={values.generateMonthly}
+              onChange={(e) => update("generateMonthly", e.target.checked)}
+            />
+            Gerar a mensalidade sozinho
           </label>
         </Field>
         <Field

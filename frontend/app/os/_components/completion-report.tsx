@@ -18,20 +18,12 @@ import {
   validateCompletion,
   warrantyTermsPreview,
   type CompletionValues,
-  type PaymentStatus,
   type ReportSettings,
 } from "@/lib/relatorio";
 import { useApiQuery } from "@/lib/use-api";
 
 /** Atalhos de garantia (toque único no celular). */
 const WARRANTY_SHORTCUTS = [30, 90, 180, 365];
-
-/** Situação do pagamento: "" = não informado. */
-const PAYMENT_STATUS_OPTIONS: { value: "" | PaymentStatus; label: string }[] = [
-  { value: "", label: "Não informado" },
-  { value: "PAID", label: PAYMENT_STATUS_LABELS.PAID },
-  { value: "PENDING", label: PAYMENT_STATUS_LABELS.PENDING },
-];
 
 /** Texto do pagamento para leitura: "Pix · Pago", "A receber" ou "Não informado". */
 function paymentText(order: WorkOrderDetail): string {
@@ -46,7 +38,7 @@ function paymentText(order: WorkOrderDetail): string {
  * Bloco "Relatório de conclusão" do detalhe da OS (o que vai no PDF entregue ao cliente).
  * Editável direto na tela, sem trocar de página (mais simples para o técnico no celular):
  * - técnico: serviço realizado e observações;
- * - gestão: também forma/situação do pagamento e a garantia ("Este serviço tem garantia?"
+ * - gestão: também a forma do pagamento e a garantia ("Este serviço tem garantia?"
  *   Sim/Não; com Sim, os dias e um trecho do texto padrão da empresa).
  * Depois de concluída (ou para quem só consulta), mostra os valores só para leitura.
  */
@@ -219,26 +211,14 @@ function CompletionForm({ order, onSaved }: { order: WorkOrderDetail; onSaved: (
                 ))}
               </select>
             </label>
-            <fieldset className="pdf-field pdf-choice">
-              <legend>Situação do pagamento</legend>
-              <div className="pdf-choice-row">
-                {PAYMENT_STATUS_OPTIONS.map((option) => (
-                  <label
-                    key={option.value || "none"}
-                    className={values.paymentStatus === option.value ? "selected" : ""}
-                  >
-                    <input
-                      type="radio"
-                      name="os-payment-status"
-                      value={option.value}
-                      checked={values.paymentStatus === option.value}
-                      onChange={() => set("paymentStatus", option.value)}
-                    />
-                    {option.label}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+            {/* Situação do pagamento (Fase H): vem das parcelas; a baixa é no bloco Pagamento. */}
+            <div className="pdf-field">
+              <span>Situação do pagamento</span>
+              <b>
+                {order.paymentStatus ? PAYMENT_STATUS_LABELS[order.paymentStatus] : "Sem cobrança"}
+              </b>
+              <small className="cad-field-hint">Dê baixa por parcela no bloco Pagamento.</small>
+            </div>
             <fieldset className="pdf-field pdf-field-wide pdf-choice">
               <legend>Este serviço tem garantia?</legend>
               <div className="pdf-choice-row">

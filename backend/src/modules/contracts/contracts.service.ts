@@ -13,6 +13,8 @@ import {
   sortedSummaries,
 } from "../equipment/equipment-links.js";
 import { formatMoney } from "../reports/report-data.js";
+import { generateContractFees } from "../finance/finance-cycle.js";
+import { competenceOf, receivableSituation } from "../finance/receivable-rules.js";
 import { recordWorkOrderEvent, type Actor } from "../work-orders/work-order-access.js";
 import { formatWorkOrderNumber, nextWorkOrderNumber } from "../work-orders/work-order-number.js";
 import { MANAGEMENT_ROLES } from "../work-orders/work-order-rules.js";
@@ -46,6 +48,8 @@ const listSelect = {
   endDate: true,
   monthlyCents: true,
   frequency: true,
+  billingDay: true,
+  generateMonthly: true,
   canceledAt: true,
   cancelReason: true,
   createdAt: true,
@@ -61,6 +65,8 @@ type ListRow = Prisma.ContractGetPayload<{ select: typeof listSelect }>;
 const DUE_SCAN_LIMIT = 500;
 /** Teto de OS geradas mostradas no detalhe do contrato. */
 const WORK_ORDERS_LIMIT = 50;
+/** Teto de mensalidades mostradas no detalhe do contrato (5 anos). */
+const FEES_LIMIT = 60;
 
 function notFound() {
   return new AppError(404, "CONTRACT_NOT_FOUND", "Contrato não encontrado.");
@@ -248,6 +254,23 @@ export class ContractsService {
     const { equipment, workOrders, ...rest } = row;
     const item = this.toItem(rest, last.get(id) ?? null, today);
     const canWrite = actor.permissions.includes("contracts:write");
+    // Mensalidades (Fase H): só para quem vê o Financeiro.
+    const fees = actor.permissions.includes("finance:read")
+      ? await this.prisma.receivable.findMany({
+          where: { organizationId: orgId, contractId: id },
+          select: {
+            id: true,
+            competence: true,
+            dueDate: true,
+            amountCents: true,
+            status: true,
+            paidAt: true,
+            paymentMethod: true,
+          },
+          orderBy: { competence: "desc" },
+          take: FEES_LIMIT,
+        })
+      : null;
     const canGenerate =
       canWrite &&
       MANAGEMENT_ROLES.includes(actor.role) &&
@@ -264,6 +287,7 @@ export class ContractsService {
       equipment: sortedSummaries(equipment),
       // Calendário completo da vigência (a tela marca o que já foi gerado).
       schedule: preventiveSchedule({ ...row, frequency: row.frequency as ContractFrequency }),
+      fees: fees?.map((fee) => ({ ...fee, situation: receivableSituation(fee, today) })) ?? null,
       workOrders: workOrders.map((wo) => ({
         id: wo.id,
         code: formatWorkOrderNumber(wo.number),
@@ -310,12 +334,18 @@ export class ContractsService {
           frequency: input.frequency,
           serviceId: input.serviceId,
           notes: input.notes ?? null,
+          billingDay: input.billingDay,
+          generateMonthly: input.generateMonthly,
+          // Contrato novo cobra desde o mês do início.
+          billingFrom: competenceOf(input.startDate),
         },
         select: { id: true },
       });
       await replaceContractEquipment(tx, orgId, contract.id, equipmentIds);
       return contract;
     });
+    // A mensalidade do mês já aparece (sem esperar a próxima rodada do ciclo).
+    await this.generateFeesNow(orgId, created.id);
     return this.get(actor, created.id);
   }
 
@@ -328,10 +358,12 @@ export class ContractsService {
         serviceId: true,
         startDate: true,
         endDate: true,
+        billingFrom: true,
+        generateMonthly: true,
         canceledAt: true,
         updatedAt: true,
         equipment: { select: { equipmentId: true } },
-        _count: { select: { workOrders: true } },
+        _count: { select: { workOrders: true, receivables: true } },
       },
     });
     if (!current) throw notFound();
@@ -344,11 +376,11 @@ export class ContractsService {
       input.customerId !== undefined && input.customerId !== current.customerId;
     if (customerChanged) {
       // Já tem preventiva gerada: trocar o cliente misturaria o histórico. Cancele e crie outro.
-      if (current._count.workOrders > 0) {
+      if (current._count.workOrders > 0 || current._count.receivables > 0) {
         throw new AppError(
           409,
           "CONTRACT_IN_USE",
-          "Este contrato já gerou OS: não dá para trocar o cliente. Cancele e crie um novo.",
+          "Este contrato já gerou OS ou mensalidade: não dá para trocar o cliente. Cancele e crie um novo.",
         );
       }
       await this.ensureActiveCustomer(orgId, input.customerId!);
@@ -361,6 +393,15 @@ export class ContractsService {
       input.endDate ?? current.endDate,
     );
     if (issue) throw invalid("endDate", issue);
+    // Início mudou num contrato que cobra desde o início: a 1ª competência acompanha.
+    if (input.startDate !== undefined && current.billingFrom === competenceOf(current.startDate)) {
+      data.billingFrom = competenceOf(input.startDate);
+    }
+    // Geração ligada agora: começa neste mês. Os meses em que ficou desligada não são cobrados
+    // de surpresa (se precisar, entram como cobrança avulsa).
+    if (input.generateMonthly === true && !current.generateMonthly) {
+      data.billingFrom = competenceOf(localDayKey(new Date()));
+    }
 
     const currentEquipment = current.equipment.map((link) => link.equipmentId);
     const targetCustomer = input.customerId ?? current.customerId;
@@ -393,16 +434,44 @@ export class ContractsService {
       }
       if (equipmentIds) await replaceContractEquipment(tx, orgId, id, equipmentIds);
     });
+    await this.generateFeesNow(orgId, id);
     return this.get(actor, id);
   }
 
+  /**
+   * Gera as mensalidades deste contrato na hora. Se falhar, o contrato já está salvo: não vira
+   * erro para a pessoa (ela salvaria de novo e duplicaria); o ciclo de hora em hora refaz.
+   */
+  private async generateFeesNow(organizationId: string, contractId: string) {
+    await generateContractFees(this.prisma, new Date(), organizationId, {
+      contractId,
+      onError: () => undefined,
+    });
+  }
+
+  /**
+   * Cancela o contrato. Mensalidades (Fase H): as em aberto que ainda não venceram (vencem
+   * hoje ou depois) são canceladas; as já vencidas continuam em aberto (o cliente deve).
+   */
   async cancel(actor: Actor, id: string, reason: string) {
     const orgId = actor.organizationId;
-    const result = await this.prisma.contract.updateMany({
-      where: { id, organizationId: orgId, canceledAt: null },
-      data: { canceledAt: new Date(), cancelReason: reason },
+    const today = todayKey();
+    // Meses que ainda faltavam (servidor desligado) entram antes: depois de cancelado nada nasce.
+    await this.generateFeesNow(orgId, id);
+    const count = await this.prisma.$transaction(async (tx) => {
+      const result = await tx.contract.updateMany({
+        where: { id, organizationId: orgId, canceledAt: null },
+        data: { canceledAt: new Date(), cancelReason: reason },
+      });
+      if (result.count > 0) {
+        await tx.receivable.updateMany({
+          where: { organizationId: orgId, contractId: id, status: "OPEN", dueDate: { gte: today } },
+          data: { status: "CANCELED", canceledAt: new Date() },
+        });
+      }
+      return result.count;
     });
-    if (result.count === 0) {
+    if (count === 0) {
       const exists = await this.prisma.contract.count({ where: { id, organizationId: orgId } });
       if (!exists) throw notFound();
       throw new AppError(409, "CONTRACT_CANCELED", "Este contrato já está cancelado.");

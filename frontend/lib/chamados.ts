@@ -6,6 +6,7 @@
  * Quem decide de verdade é o servidor; aqui é conforto (avisar antes de enviar).
  */
 import { apiFetch } from "./api";
+import type { PaymentTerms } from "./financeiro";
 import { formatPhone, isValidPhone, onlyDigits } from "./format";
 
 /* ----------------------------------------------------------------------------------------
@@ -512,9 +513,9 @@ export const ticketsApi = {
   // 201 (criou) e 200 (já existia: o servidor é idempotente) levam ao mesmo lugar.
   convertToQuote: (id: string) =>
     apiFetch<ConvertQuoteResult>(`${ticketPath(id)}/convert/quote`, { method: "POST" }),
-  convertToWorkOrder: (id: string, serviceId: string | null) =>
+  convertToWorkOrder: (id: string, serviceId: string | null, paymentTerms?: PaymentTerms) =>
     apiFetch<ConvertWorkOrderResult>(`${ticketPath(id)}/convert/work-order`, {
       method: "POST",
-      body: serviceId ? { serviceId } : {},
+      body: { ...(serviceId ? { serviceId } : {}), ...(paymentTerms ? { paymentTerms } : {}) },
     }),
 };

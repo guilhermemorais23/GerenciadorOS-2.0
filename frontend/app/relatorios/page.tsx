@@ -203,6 +203,9 @@ export default function ReportsPage() {
   );
 }
 
+/** "1 cobrança", "3 cobranças". */
+const chargeCount = (n: number) => `${formatNumberBR(n)} ${n === 1 ? "cobrança" : "cobranças"}`;
+
 /** Todos os blocos do relatório. */
 function Report({
   data,
@@ -247,13 +250,13 @@ function Report({
           icon={<CircleDollarSign />}
           label="Recebido"
           value={formatMoney(data.revenue.receivedCents)}
-          note={`${data.revenue.receivedCount} ${data.revenue.receivedCount === 1 ? "OS paga" : "OS pagas"}`}
+          note={`${data.revenue.receivedCount} ${data.revenue.receivedCount === 1 ? "baixa" : "baixas"} no período`}
         />
         <Kpi
           icon={<ReceiptText />}
           label="Ticket médio"
           value={formatMoney(data.ticket.averageCents)}
-          note={`${data.ticket.count} ${data.ticket.count === 1 ? "OS concluída" : "OS concluídas"} com valor`}
+          note={`${data.ticket.count} ${data.ticket.count === 1 ? "venda paga" : "vendas pagas"}`}
         />
       </section>
 
@@ -365,7 +368,7 @@ function Report({
 
         <Block
           title="Faturamento"
-          subtitle="Recebido no período x OS concluídas ainda a receber"
+          subtitle="Cobranças pagas no período x em aberto com vencimento no período"
           action={exportButton("faturamento", "faturamento")}
         >
           <div className="rel-money">
@@ -375,7 +378,7 @@ function Report({
               </span>
               <b>{formatMoney(data.revenue.receivedCents)}</b>
               <small>
-                {data.revenue.receivedCount} OS ·{" "}
+                {chargeCount(data.revenue.receivedCount)} ·{" "}
                 {percent(data.revenue.receivedCents, revenueTotal)}%
               </small>
             </div>
@@ -385,8 +388,17 @@ function Report({
               </span>
               <b>{formatMoney(data.revenue.receivableCents)}</b>
               <small>
-                {data.revenue.receivableCount} OS ·{" "}
+                {chargeCount(data.revenue.receivableCount)} ·{" "}
                 {percent(data.revenue.receivableCents, revenueTotal)}%
+              </small>
+            </div>
+            <div>
+              <span>
+                <AlertTriangle size={14} aria-hidden /> Inadimplência
+              </span>
+              <b>{formatMoney(data.revenue.overdueCents)}</b>
+              <small>
+                {chargeCount(data.revenue.overdueCount)} · parte do a receber que já venceu
               </small>
             </div>
           </div>
@@ -399,8 +411,7 @@ function Report({
           />
           <p className="rel-note">
             Ticket médio <b>{formatMoney(data.ticket.averageCents)}</b> em {data.ticket.count}{" "}
-            {data.ticket.count === 1 ? "OS concluída" : "OS concluídas"} com valor (total{" "}
-            {formatMoney(data.ticket.totalCents)}).{" "}
+            {data.ticket.count === 1 ? "venda paga" : "vendas pagas"} no período.{" "}
             <Link href="/financeiro">Abrir o Financeiro</Link>
           </p>
         </Block>

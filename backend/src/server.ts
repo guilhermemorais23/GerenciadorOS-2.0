@@ -2,9 +2,12 @@ import { buildApp } from "./app.js";
 import { loadConfig } from "./config/env.js";
 import { createPrismaClient } from "./database.js";
 import { runInvitationAlerts } from "./modules/alerts/invitation-alerts.job.js";
+import { runFinanceCycle } from "./modules/finance/finance-cycle.js";
 
 /** De quanto em quanto tempo verifica convites vencendo/vencidos (1 hora). */
 const INVITATION_CHECK_MS = 60 * 60 * 1000;
+/** Ciclo do Financeiro (mensalidades e aviso de vencida): ao subir e depois de hora em hora. */
+const FINANCE_CYCLE_MS = 60 * 60 * 1000;
 
 async function main() {
   const config = loadConfig();
@@ -23,10 +26,32 @@ async function main() {
   const invitationTimer = setInterval(() => void checkInvitations(), INVITATION_CHECK_MS);
   invitationTimer.unref();
 
+  // Financeiro (Fase H): gera as mensalidades que faltam e avisa as cobranças vencidas. Sem
+  // fila nem cron externo; idempotente (pode rodar quantas vezes for).
+  let financeRunning = false;
+  const financeCycle = async () => {
+    if (financeRunning) return; // rodada anterior ainda em andamento: pula esta
+    financeRunning = true;
+    try {
+      const r = await runFinanceCycle(prisma, new Date(), (err, ref) =>
+        // Um contrato ou cobrança com problema não para os outros (tenta de novo em 1 hora).
+        app.log.error({ err, ...ref }, "Item do ciclo do Financeiro falhou"),
+      );
+      if (r.generated || r.notified) app.log.info(r, "Ciclo do Financeiro");
+    } catch (err: unknown) {
+      app.log.error({ err }, "Falha no ciclo do Financeiro");
+    } finally {
+      financeRunning = false;
+    }
+  };
+  const financeTimer = setInterval(() => void financeCycle(), FINANCE_CYCLE_MS);
+  financeTimer.unref();
+
   // Encerramento limpo (Ctrl+C / parada do processo): fecha conexões antes de sair.
   const shutdown = async (signal: string) => {
     app.log.info({ signal }, "Encerrando servidor...");
     clearInterval(invitationTimer);
+    clearInterval(financeTimer);
     await app.close();
     await prisma.$disconnect();
     process.exit(0);
@@ -37,6 +62,7 @@ async function main() {
   try {
     await app.listen({ host: config.HOST, port: config.PORT });
     void checkInvitations();
+    void financeCycle();
   } catch (err) {
     app.log.error({ err }, "Falha ao iniciar o servidor");
     await prisma.$disconnect();

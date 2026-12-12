@@ -86,6 +86,7 @@ model Organization {
   equipment     Equipment[]
   contracts     Contract[]
   tickets       Ticket[]
+  receivables   Receivable[]
 }
 
 model User {
@@ -116,6 +117,8 @@ model User {
   approvedQuotes     WorkOrder[]      @relation("QuoteApprover")
   quoteEvents        QuoteEvent[]
   ticketEvents       TicketEvent[]
+  // Baixas de cobrança dadas por este usuário (Fase H).
+  settledReceivables Receivable[]
 
   @@index([organizationId])
 }
@@ -193,8 +196,9 @@ model Customer {
   workOrders WorkOrder[]
   quotes     Quote[]
   equipment  Equipment[]
-  contracts  Contract[]
-  tickets    Ticket[]
+  contracts   Contract[]
+  tickets     Ticket[]
+  receivables Receivable[]
 
   @@unique([organizationId, document])
   @@index([organizationId, name])
@@ -289,9 +293,16 @@ model WorkOrder {
   workPerformed     String? // serviço realizado (preenchido pelo técnico)
   technicianNotes   String? // observações do técnico
   paymentMethod     String? // PIX | CASH | CREDIT_CARD | DEBIT_CARD | TRANSFER | BOLETO | OTHER
-  paymentStatus     String? // PAID | PENDING
-  // Quando a OS foi marcada como paga (Financeiro › Recebidos). Nulo = não paga.
+  // Situação do pagamento. Desde a Fase H é DERIVADA das cobranças da OS (Receivable):
+  // PENDING (nada pago) | PARTIAL (parte paga) | PAID (tudo pago). Gravada para a lista, o
+  // PDF e os filtros não precisarem somar parcelas (ver receivables/receivable-sync.ts).
+  paymentStatus     String? // PAID | PARTIAL | PENDING
+  // Quando a OS ficou totalmente paga. Nulo = não paga.
   paidAt            DateTime?
+  // Condição de pagamento escolhida (Fase H), em JSON validado por paymentTermsSchema:
+  // à vista, entrada + restante, cartão, parcelado direto ou faturado. Nulo = OS antiga
+  // (migrada como 1 cobrança só) ou OS sem valor.
+  paymentTerms      String?
   // Orçamento antes da execução (ver work-order-rules.ts):
   // DRAFT = rascunho (só a gestão mexe nos itens; não agenda, não inicia, não conclui);
   // APPROVED = aprovado (técnico não mexe nos itens; a gestão altera com motivo no histórico);
@@ -327,6 +338,8 @@ model WorkOrder {
   equipment     WorkOrderEquipment[]
   // Chamado que virou esta OS (Etapa 5).
   ticket        Ticket?
+  // Cobranças (parcelas) desta OS (Fase H).
+  receivables   Receivable[]
 
   @@unique([organizationId, number])
   @@unique([contractId, contractPeriod])
@@ -575,14 +588,24 @@ model Contract {
   service      Service @relation(fields: [serviceId], references: [id], onDelete: Restrict)
   notes        String?
 
+  // Mensalidade (Fase H): dia do vencimento (1 a 28) e se o sistema gera sozinho a cobrança
+  // de cada mês da vigência (ver receivables/finance-cycle.ts).
+  billingDay      Int     @default(10)
+  generateMonthly Boolean @default(true)
+  // Primeira competência ("AAAA-MM") que pode ser gerada. Contrato novo: o mês do início.
+  // Contrato em que a geração foi ligada depois: o mês em que ligou (não cobra meses passados).
+  // Contratos de antes da Fase H vieram com a geração desligada.
+  billingFrom     String?
+
   canceledAt   DateTime?
   cancelReason String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  equipment  ContractEquipment[]
-  workOrders WorkOrder[]
+  equipment   ContractEquipment[]
+  workOrders  WorkOrder[]
+  receivables Receivable[]
 
   @@unique([organizationId, number])
   @@index([organizationId, endDate])
@@ -787,6 +810,71 @@ model ReportDelivery {
   @@index([reportId])
 }
 
+// Cobrança (Fase H): uma parcela a receber. Vem de uma OS (condição de pagamento), de um
+// contrato (mensalidade da competência "AAAA-MM") ou é avulsa (lançamento manual).
+// Dinheiro em centavos; datas sem hora "AAAA-MM-DD". "Vencida" é CALCULADA (aberta e com
+// vencimento antes de hoje no fuso de Brasília), nunca gravada.
+model Receivable {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  source      String // WORK_ORDER | CONTRACT | MANUAL
+  workOrderId String?
+  workOrder   WorkOrder? @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
+  contractId  String?
+  contract    Contract?  @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  // Competência da mensalidade ("AAAA-MM"). Única por contrato: a geração automática não
+  // duplica nem com duas execuções ao mesmo tempo (o banco barra a segunda).
+  competence  String?
+
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  description String
+
+  // INSTALLMENT = parcela da condição | ADJUSTMENT = ajuste do aditivo (o total subiu depois
+  // de algo pago) | CREDIT = crédito ao cliente (o total caiu além do que estava em aberto).
+  kind        String @default("INSTALLMENT")
+  // Valor em centavos. Negativo só no CREDIT.
+  amountCents Int
+
+  // Vencimento "AAAA-MM-DD". Nulo = vence na conclusão da OS (à vista, cartão, faturado):
+  // ao concluir, vira o dia da conclusão + dueAfterCompletionDays.
+  dueDate                String?
+  dueAfterCompletionDays Int?
+
+  // Parcela n de N.
+  installment      Int  @default(1)
+  installmentCount Int  @default(1)
+  // Cartão na maquininha: em quantas vezes (só informação; a taxa fica para depois).
+  cardInstallments Int?
+
+  status        String  @default("OPEN") // OPEN | PAID | CANCELED
+  // Baixa: o dia do pagamento ("AAAA-MM-DD"), a forma e quem deu a baixa (nome copiado).
+  paidAt        String?
+  paymentMethod String?
+  paidById      String?
+  paidBy        User?   @relation(fields: [paidById], references: [id], onDelete: SetNull)
+  paidByName    String?
+  notes         String?
+
+  canceledAt        DateTime?
+  // Aviso "cobrança vencida" já mandado para o sino (no máximo 1 por cobrança).
+  overdueNotifiedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  notifications Notification[]
+
+  @@unique([contractId, competence])
+  @@index([organizationId, status, dueDate])
+  @@index([organizationId, paidAt])
+  @@index([organizationId, customerId])
+  @@index([workOrderId])
+  @@index([status, overdueNotifiedAt, dueDate])
+}
+
 // Aviso exibido no sino do topo para UM usuário (cada pessoa tem seu próprio "lido").
 // Sempre filtrado pela empresa e pelo usuário da sessão.
 model Notification {
@@ -809,6 +897,9 @@ model Notification {
   // Chamado relacionado (aviso de chamado urgente, Etapa 5).
   ticketId    String?
   ticket      Ticket?    @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  // Cobrança relacionada (aviso de cobrança vencida, Fase H).
+  receivableId String?
+  receivable   Receivable? @relation(fields: [receivableId], references: [id], onDelete: SetNull)
 
   readAt    DateTime?
   createdAt DateTime  @default(now())
@@ -817,6 +908,7 @@ model Notification {
   @@index([organizationId])
   @@index([workOrderId])
   @@index([ticketId])
+  @@index([receivableId])
 }
 
 // Erro inesperado (500) agrupado por "impressão digital" (método + rota + tipo + mensagem).

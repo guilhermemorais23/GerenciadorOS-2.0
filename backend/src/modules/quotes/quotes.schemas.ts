@@ -8,6 +8,7 @@ import {
 } from "../work-orders/work-orders.schemas.js";
 import { QUOTE_STATUSES } from "./quote-rules.js";
 import { equipmentIdsSchema } from "../equipment/equipment-links.js";
+import { paymentTermsSchema } from "../finance/receivable-rules.js";
 
 /** Limites do orçamento (repetidos no frontend em lib/orcamentos.ts). */
 export const QUOTE_LIMITS = {
@@ -61,6 +62,8 @@ export const approveQuoteSchema = z
   .object({
     technicianId: z.union([refId, z.null()]).optional(),
     scheduledDate: optionalScheduledDate,
+    // Condição de pagamento da OS que nasce (Fase H). Sem ela: à vista.
+    paymentTerms: paymentTermsSchema.optional(),
   })
   // Sem corpo (POST vazio) vale como "sem técnico e sem data".
   .nullish()

@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import { createPrismaClient, type PrismaClient } from "../src/database.js";
 import { hashPassword, PASSWORD_MIN_LENGTH } from "../src/modules/auth/password.js";
 import { nextWorkOrderNumber } from "../src/modules/work-orders/work-order-number.js";
+import { createWorkOrderReceivables } from "../src/modules/finance/receivable-sync.js";
 
 const DEMO_SLUG = "demo-techmanutencao";
 const DEMO_ADMIN_EMAIL = "admin@demo.local";
@@ -190,7 +191,7 @@ async function main() {
     for (const { items, fromQuote, ...order } of orders) {
       await prisma.$transaction(async (tx) => {
         const number = await nextWorkOrderNumber(tx, org.id);
-        await tx.workOrder.create({
+        const created = await tx.workOrder.create({
           data: {
             ...order,
             ...(fromQuote ? { quoteId: approvedQuote.id } : {}),
@@ -206,7 +207,10 @@ async function main() {
               })),
             },
           },
+          select: { id: true },
         });
+        // Cobrança à vista da OS (Fase H), como a Nova OS faz.
+        await createWorkOrderReceivables(tx, org.id, created.id, undefined);
       });
     }
 

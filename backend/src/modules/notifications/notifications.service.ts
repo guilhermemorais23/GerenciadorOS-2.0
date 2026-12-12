@@ -12,6 +12,8 @@ export const NOTIFICATION_TYPES = [
   "TICKET_URGENT",
   "WORK_ORDER_ASSIGNED",
   "WORK_ORDER_COMPLETED",
+  // Cobrança que venceu sem baixa (Fase H): para quem cuida do financeiro.
+  "RECEIVABLE_OVERDUE",
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -30,6 +32,7 @@ const publicFields = {
   message: true,
   workOrderId: true,
   ticketId: true,
+  receivableId: true,
   readAt: true,
   createdAt: true,
 } as const;

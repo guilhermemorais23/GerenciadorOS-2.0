@@ -1,0 +1,435 @@
+/*
+ * Fase H — Financeiro com parcelas e mensalidade do contrato.
+ * Só usa variáveis de cor que já existem nos dois temas (tema-cores.css e o bloco de
+ * --ok-*, --warn-*, --danger-*, --info-*, --pdf-selected-* do globals.css): funciona no claro e
+ * no escuro sem cor nova. Celular (390 px): botões e opções com pelo menos 44 px de altura.
+ */
+
+/* ------------------------------------------------------------ cartões do topo */
+
+.fin-totals.fin-cards {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+/* O cartão "Vencido" é um botão (abre a aba Vencidas): mesmo visual dos outros. */
+.fin-totals > .fin-card-button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-areas:
+    "icon label"
+    "icon value"
+    "icon note";
+  column-gap: 12px;
+  row-gap: 2px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fin-totals > .fin-card-button > span:last-child {
+  grid-area: note;
+  font-size: 12px;
+  color: var(--muted);
+}
+.fin-totals > .fin-card-button:focus-visible {
+  outline: 2px solid var(--pdf-selected-line);
+  outline-offset: 2px;
+}
+/* Vencido com valor: destaque vermelho. */
+.fin-totals > .fin-card-alert {
+  border-color: var(--danger-line);
+  background: var(--danger-bg);
+}
+.fin-totals > .fin-card-alert b {
+  color: var(--danger-text);
+}
+.fin-total-icon.red {
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+  color: var(--danger-text);
+}
+
+/* ------------------------------------------------------------ filtros e lista */
+
+/* O painel da lista não tem margem interna (as abas vão de ponta a ponta): o resto ganha. */
+.fin-panel > .fin-toolbar {
+  padding: 15px 18px 12px;
+}
+.fin-panel > :not(.os-tabs, .fin-toolbar) {
+  margin-inline: 18px;
+}
+.fin-panel > :last-child {
+  margin-bottom: 16px;
+}
+.billing-terms + .cad-notice {
+  margin-bottom: 10px;
+}
+.os-toolbar.fin-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.os-toolbar.fin-toolbar .os-search {
+  flex: 1 1 240px;
+}
+.fin-filter-toggle {
+  min-height: 44px;
+}
+.fin-filter-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--info-bg);
+  color: var(--info-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+.fin-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 160px)) minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+  margin: 0 0 12px;
+}
+.fin-filter-customer {
+  min-width: 0;
+}
+.fin-row.fin-row-overdue {
+  border-left: 3px solid var(--danger-line);
+}
+
+/* ------------------------------------------------------------ janela de baixa */
+
+.fin-methods {
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+.fin-methods legend {
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.fin-methods > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 8px;
+}
+.fin-methods label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel2);
+  color: var(--text);
+  font-size: 14px;
+  text-align: center;
+  cursor: pointer;
+}
+.fin-methods input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.fin-methods label:focus-within {
+  outline: 2px solid var(--pdf-selected-line);
+  outline-offset: 2px;
+}
+.fin-methods label.selected {
+  border-color: var(--pdf-selected-line);
+  background: var(--pdf-selected-bg);
+  font-weight: 600;
+}
+.fin-settle-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+.fin-new-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+/* ------------------------------------------------------------ condição de pagamento */
+
+.pt-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.pt-picker legend {
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.pt-options {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+/* .pt-picker na frente: dentro da Nova OS, ".new-os-form label" viraria display: block. */
+.pt-picker .pt-options label {
+  position: relative;
+  display: flex;
+  margin: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-height: 56px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel2);
+  color: var(--text);
+  cursor: pointer;
+}
+.pt-options input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.pt-picker .pt-options label:focus-within {
+  outline: 2px solid var(--pdf-selected-line);
+  outline-offset: 2px;
+}
+.pt-picker .pt-options label.selected {
+  border-color: var(--pdf-selected-line);
+  background: var(--pdf-selected-bg);
+}
+.pt-options b {
+  font-size: 13px;
+}
+.pt-options small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.pt-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.pt-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.pt-picker .pt-field label {
+  margin: 0;
+}
+.pt-field small {
+  font-size: 11px;
+}
+.pt-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.pt-inline .pt-short {
+  width: 84px;
+  flex: 0 0 auto;
+}
+.pt-inline .pt-date,
+.pt-field > .pt-date {
+  width: 170px;
+  flex: 0 0 auto;
+}
+.pt-chip,
+.pt-segment button {
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel2);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+.pt-chip.selected,
+.pt-segment button.selected {
+  border-color: var(--pdf-selected-line);
+  background: var(--pdf-selected-bg);
+  font-weight: 600;
+}
+.pt-segment {
+  display: inline-flex;
+  gap: 4px;
+}
+.pt-preview {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pt-preview li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 12px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--panel2);
+  font-size: 13px;
+  color: var(--muted);
+}
+.pt-preview li span:first-child {
+  color: var(--text);
+}
+
+/* ------------------------------------------------------------ bloco "Pagamento" da OS */
+
+.billing-terms {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.billing-terms b {
+  color: var(--text);
+}
+.billing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* ------------------------------------------------------------ mensalidades do contrato */
+
+.fee-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fee-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.fee-list small {
+  color: var(--muted);
+}
+
+.fee-list li > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* "Gerar a mensalidade sozinho" embaixo do dia do vencimento (alvo de toque de 40 px). */
+.ct-generate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+/* Janela com a condição de pagamento: mais larga e com 3 opções por linha. */
+.simple-dialog:has(.pt-picker) {
+  width: min(640px, 100%);
+}
+.simple-dialog .pt-options {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* ------------------------------------------------------------ celular */
+
+@media (max-width: 1100px) {
+  .fin-totals.fin-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pt-options {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .fin-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .fin-filter-customer {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 760px) {
+  .fin-totals.fin-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* 2 cartões por linha em 390 px: valor menor e ícone em cima para "R$ 12.345,67" caber. */
+  .fin-totals.fin-cards > div,
+  .fin-totals > .fin-card-button {
+    padding: 12px;
+    column-gap: 8px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "icon" "label" "value" "note";
+  }
+  .fin-totals.fin-cards b {
+    font-size: 18px;
+  }
+  .fin-totals.fin-cards .fin-total-icon {
+    width: 32px;
+    height: 32px;
+  }
+  .fin-panel > .fin-toolbar {
+    padding-inline: 12px;
+  }
+  .fin-panel > :not(.os-tabs, .fin-toolbar) {
+    margin-inline: 12px;
+  }
+  .fin-filters {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .pt-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .simple-dialog .pt-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fin-methods > div {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fin-settle-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fee-list li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}

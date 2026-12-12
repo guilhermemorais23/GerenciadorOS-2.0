@@ -36,8 +36,11 @@ export type AnalyticsQuery = z.infer<typeof analyticsQuerySchema>;
  * - TODA consulta filtra pela empresa da sessão (nada de outra empresa).
  * - Permissão reports:read (gestão; técnico e financeiro não têm).
  * - Cada consulta tem teto de linhas (MAX_ROWS) e usa os índices por empresa + data.
- * - Faturamento segue o Financeiro (Fase F): recebido = OS pagas no período (paidAt); a
- *   receber = OS concluídas no período ainda não pagas (com valor, orçamento aprovado).
+ * - Faturamento segue o Financeiro (Fase H, cobranças): recebido = baixas com data de
+ *   pagamento no período; a receber = cobranças em aberto que vencem no período;
+ *   inadimplência = em aberto com vencimento no período que já passou (vencidas).
+ * - Ticket médio = recebido no período / vendas pagas no período (uma OS parcelada conta uma
+ *   vez; cada mensalidade e cada avulsa contam uma).
  */
 export class AnalyticsService {
   constructor(private readonly prisma: PrismaClient) {}
@@ -53,70 +56,101 @@ export class AnalyticsService {
       completedAt: range,
     };
 
-    const [opened, completed, statusGroups, items, received, receivable, equipmentLinks] =
-      await Promise.all([
-        this.prisma.workOrder.findMany({
-          where: { ...org, createdAt: range },
-          select: { createdAt: true },
-          take: MAX_ROWS,
-        }),
-        // Concluídas no período: volume, produtividade e ticket médio.
-        this.prisma.workOrder.findMany({
-          where: completedInRange,
-          select: {
-            completedAt: true,
-            totalCents: true,
-            technician: { select: { id: true, name: true } },
-            events: {
-              where: { type: "STATUS_CHANGED", toValue: "IN_PROGRESS" },
-              select: { createdAt: true },
-              orderBy: { createdAt: "desc" },
-              take: 1,
-            },
+    const today = localDayKey(new Date(), offset);
+    // Vencidas do período: vencimento entre o início e ontem (hoje ainda não venceu).
+    const overdueTo = query.to < today ? query.to : addDays(today, -1);
+    const [
+      opened,
+      completed,
+      statusGroups,
+      items,
+      received,
+      receivable,
+      equipmentLinks,
+      overdue,
+      paidRows,
+    ] = await Promise.all([
+      this.prisma.workOrder.findMany({
+        where: { ...org, createdAt: range },
+        select: { createdAt: true },
+        take: MAX_ROWS,
+      }),
+      // Concluídas no período: volume, produtividade e ticket médio.
+      this.prisma.workOrder.findMany({
+        where: completedInRange,
+        select: {
+          completedAt: true,
+          totalCents: true,
+          technician: { select: { id: true, name: true } },
+          events: {
+            where: { type: "STATUS_CHANGED", toValue: "IN_PROGRESS" },
+            select: { createdAt: true },
+            orderBy: { createdAt: "desc" },
+            take: 1,
           },
-          take: MAX_ROWS,
-        }),
-        this.prisma.workOrder.groupBy({
-          by: ["status"],
-          where: { ...org, createdAt: range },
-          _count: { _all: true },
-        }),
-        // Serviços realizados: itens de serviço das OS concluídas no período.
-        this.prisma.workOrderItem.findMany({
-          where: { organizationId, kind: "SERVICE", workOrder: completedInRange },
-          select: {
-            serviceId: true,
-            description: true,
-            quantityMilli: true,
-            totalCents: true,
-            service: { select: { name: true } },
-          },
-          take: MAX_ROWS,
-        }),
-        this.prisma.workOrder.aggregate({
-          where: { ...org, status: { not: "CANCELED" }, paymentStatus: "PAID", paidAt: range },
-          _sum: { totalCents: true },
-          _count: { _all: true },
-        }),
-        this.prisma.workOrder.aggregate({
-          where: {
-            ...completedInRange,
-            quoteStatus: { in: ["APPROVED", "NONE"] },
-            totalCents: { gt: 0 },
-            OR: [{ paymentStatus: null }, { paymentStatus: { not: "PAID" } }],
-          },
-          _sum: { totalCents: true },
-          _count: { _all: true },
-        }),
-        // Equipamentos com mais OS abertas no período.
-        this.prisma.workOrderEquipment.groupBy({
-          by: ["equipmentId"],
-          where: { organizationId, workOrder: { createdAt: range } },
-          _count: { _all: true },
-          orderBy: { _count: { equipmentId: "desc" } },
-          take: 10,
-        }),
-      ]);
+        },
+        take: MAX_ROWS,
+      }),
+      this.prisma.workOrder.groupBy({
+        by: ["status"],
+        where: { ...org, createdAt: range },
+        _count: { _all: true },
+      }),
+      // Serviços realizados: itens de serviço das OS concluídas no período.
+      this.prisma.workOrderItem.findMany({
+        where: { organizationId, kind: "SERVICE", workOrder: completedInRange },
+        select: {
+          serviceId: true,
+          description: true,
+          quantityMilli: true,
+          totalCents: true,
+          service: { select: { name: true } },
+        },
+        take: MAX_ROWS,
+      }),
+      // Recebido: baixas com data de pagamento no período.
+      this.prisma.receivable.aggregate({
+        where: { ...org, status: "PAID", paidAt: { gte: query.from, lte: query.to } },
+        _sum: { amountCents: true },
+        _count: { _all: true },
+      }),
+      // A receber: em aberto, com valor, vencendo no período.
+      this.prisma.receivable.aggregate({
+        where: {
+          ...org,
+          status: "OPEN",
+          amountCents: { gt: 0 },
+          dueDate: { gte: query.from, lte: query.to },
+        },
+        _sum: { amountCents: true },
+        _count: { _all: true },
+      }),
+      // Equipamentos com mais OS abertas no período.
+      this.prisma.workOrderEquipment.groupBy({
+        by: ["equipmentId"],
+        where: { organizationId, workOrder: { createdAt: range } },
+        _count: { _all: true },
+        orderBy: { _count: { equipmentId: "desc" } },
+        take: 10,
+      }),
+      // Inadimplência: em aberto com vencimento no período que já passou.
+      this.prisma.receivable.aggregate({
+        where: {
+          ...org,
+          status: "OPEN",
+          amountCents: { gt: 0 },
+          dueDate: { gte: query.from, lte: overdueTo },
+        },
+        _sum: { amountCents: true },
+        _count: { _all: true },
+      }),
+      // Vendas pagas no período (para o ticket médio): a OS conta uma vez só.
+      this.prisma.receivable.findMany({
+        where: { ...org, status: "PAID", paidAt: { gte: query.from, lte: query.to } },
+        select: { id: true, workOrderId: true },
+        take: MAX_ROWS,
+      }),
+    ]);
 
     // ---------- volume por dia/mês
     const keys = bucketKeys(query.from, query.to, size);
@@ -167,7 +201,6 @@ export class AnalyticsService {
     const equipmentById = new Map(equipmentRows.map((e) => [e.id, e]));
 
     // ---------- contratos (situação de hoje, não do período)
-    const today = localDayKey(new Date(), offset);
     const [activeContracts, expiringContracts] = await Promise.all([
       this.prisma.contract.aggregate({
         where: {
@@ -189,13 +222,13 @@ export class AnalyticsService {
       }),
     ]);
 
-    const billable = completed.filter((o) => o.totalCents > 0);
-    const billed = billable.reduce((sum, o) => sum + o.totalCents, 0);
+    const receivedCents = received._sum.amountCents ?? 0;
+    const sales = new Set(paidRows.map((r) => r.workOrderId ?? r.id)).size;
 
     return {
       period: { from: query.from, to: query.to, bucket: size },
       // Algum bloco bateu no teto de linhas (empresa muito grande): a tela avisa.
-      truncated: [opened, completed, items].some((rows) => rows.length >= MAX_ROWS),
+      truncated: [opened, completed, items, paidRows].some((rows) => rows.length >= MAX_ROWS),
       volume,
       totals: {
         opened: opened.length,
@@ -218,16 +251,19 @@ export class AnalyticsService {
         (r) => r.completed,
       ),
       revenue: {
-        receivedCents: received._sum.totalCents ?? 0,
+        receivedCents,
         receivedCount: received._count._all,
-        receivableCents: receivable._sum.totalCents ?? 0,
+        receivableCents: receivable._sum.amountCents ?? 0,
         receivableCount: receivable._count._all,
+        // Inadimplência: valor vencido (em aberto) com vencimento no período.
+        overdueCents: overdue._sum.amountCents ?? 0,
+        overdueCount: overdue._count._all,
       },
       ticket: {
-        // Ticket médio: valor médio das OS concluídas no período (só as com valor).
-        averageCents: billable.length ? Math.round(billed / billable.length) : 0,
-        count: billable.length,
-        totalCents: billed,
+        // Ticket médio: recebido no período / vendas pagas no período.
+        averageCents: sales ? Math.round(receivedCents / sales) : 0,
+        count: sales,
+        totalCents: receivedCents,
       },
       equipment: equipmentLinks
         .map((link) => {
