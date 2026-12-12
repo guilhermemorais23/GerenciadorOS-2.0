@@ -177,7 +177,7 @@ export default function ContractDetailPage() {
             <p className="cad-field-hint ct-finance-hint">
               {contract.generateMonthly
                 ? `A mensalidade vence todo dia ${contract.billingDay} e é lançada sozinha no Financeiro.`
-                : "A geração automática da mensalidade está desligada neste contrato."}
+                : "A mensalidade automática está desligada neste contrato. Para ligar, edite o contrato: ela começa no mês em que você ligar."}
             </p>
             {contract.notes && (
               <div className="detail-description">

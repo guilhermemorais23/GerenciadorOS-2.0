@@ -593,7 +593,8 @@ model Contract {
   billingDay      Int     @default(10)
   generateMonthly Boolean @default(true)
   // Primeira competência ("AAAA-MM") que pode ser gerada. Contrato novo: o mês do início.
-  // Contrato de antes da Fase H: o mês da atualização (não cobra meses passados de surpresa).
+  // Contrato em que a geração foi ligada depois: o mês em que ligou (não cobra meses passados).
+  // Contratos de antes da Fase H vieram com a geração desligada.
   billingFrom     String?
 
   canceledAt   DateTime?

@@ -359,6 +359,7 @@ export class ContractsService {
         startDate: true,
         endDate: true,
         billingFrom: true,
+        generateMonthly: true,
         canceledAt: true,
         updatedAt: true,
         equipment: { select: { equipmentId: true } },
@@ -395,6 +396,11 @@ export class ContractsService {
     // Início mudou num contrato que cobra desde o início: a 1ª competência acompanha.
     if (input.startDate !== undefined && current.billingFrom === competenceOf(current.startDate)) {
       data.billingFrom = competenceOf(input.startDate);
+    }
+    // Geração ligada agora: começa neste mês. Os meses em que ficou desligada não são cobrados
+    // de surpresa (se precisar, entram como cobrança avulsa).
+    if (input.generateMonthly === true && !current.generateMonthly) {
+      data.billingFrom = competenceOf(localDayKey(new Date()));
     }
 
     const currentEquipment = current.equipment.map((link) => link.equipmentId);

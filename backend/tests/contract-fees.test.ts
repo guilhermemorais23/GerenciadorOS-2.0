@@ -3,6 +3,7 @@
 // faltaram com o servidor desligado, fim da vigência, cancelamento (futuras canceladas,
 // vencidas continuam), "gerar mensalidade" desligado, a lista no detalhe do contrato e o
 // aviso de vencida no sino (1 por cobrança, para quem cuida do financeiro).
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import type { PrismaClient } from "../src/database.js";
@@ -150,6 +151,37 @@ describe("mensalidade do contrato", () => {
     await generateContractFees(prisma, monthsAhead(3), c.org.id);
     expect(await fees(off.id)).toHaveLength(0);
     expect(await fees(free.id)).toHaveLength(0);
+  });
+
+  it("ligar a geração depois começa no mês atual, sem cobrar os meses passados", async () => {
+    const c = await company();
+    const contract = await createContract(c, {
+      startDate: `${addMonthsToCompetence(thisMonth, -3)}-01`,
+      endDate: addMonthsToDay(today, 6),
+      generateMonthly: false,
+    });
+    await generateContractFees(prisma, new Date(), c.org.id);
+    expect(await fees(contract.id)).toHaveLength(0);
+
+    const url = `/contracts/${contract.id}`;
+    const on = await call(c.cookies.owner, "PATCH", url, { generateMonthly: true });
+    expect(on.statusCode).toBe(200);
+    expect((await fees(contract.id)).map((r) => r.competence)).toEqual([thisMonth]);
+
+    // Salvar de novo já ligado não muda o mês de início nem duplica.
+    await call(c.cookies.owner, "PATCH", url, { generateMonthly: true, notes: "Ok" });
+    expect(await fees(contract.id)).toHaveLength(1);
+  });
+
+  it("a migração deixa desligada a mensalidade dos contratos que já existiam", () => {
+    const sql = readFileSync(
+      new URL(
+        "../prisma/migrations/20261208150000_fase_h_cobrancas/migration.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    expect(sql).toContain('UPDATE "Contract" SET "generateMonthly" = false;');
   });
 
   it("um contrato com problema não para os outros", async () => {

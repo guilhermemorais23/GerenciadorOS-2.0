@@ -119,6 +119,8 @@ CREATE INDEX "Receivable_status_overdueNotifiedAt_dueDate_idx" ON "Receivable"("
 -- CreateIndex
 CREATE UNIQUE INDEX "Receivable_contractId_competence_key" ON "Receivable"("contractId", "competence");
 
--- Contratos de antes da Fase H começam a gerar mensalidade no mês da atualização (fuso de
--- Brasília): não aparecem de surpresa cobranças de meses passados.
+-- Contratos de antes da Fase H ficam com a mensalidade automática DESLIGADA: nenhuma cobrança
+-- aparece de surpresa. A gestão liga em cada contrato quando quiser, e aí começa no mês em
+-- que ligou (ver contracts.service.ts). O billingFrom é só uma garantia contra meses passados.
+UPDATE "Contract" SET "generateMonthly" = false;
 UPDATE "Contract" SET "billingFrom" = strftime('%Y-%m', 'now', '-3 hours') WHERE "billingFrom" IS NULL;
