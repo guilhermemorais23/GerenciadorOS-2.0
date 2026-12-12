@@ -30,6 +30,9 @@ export type AnalyticsOverview = {
     receivedCount: number;
     receivableCents: number;
     receivableCount: number;
+    /** Inadimplência: em aberto, com vencimento no período e já vencido. */
+    overdueCents: number;
+    overdueCount: number;
   };
   ticket: { averageCents: number; count: number; totalCents: number };
   equipment: { id: string; code: string; name: string; customerName: string; workOrders: number }[];
@@ -356,15 +359,15 @@ export function reportCsvRows(block: ReportBlock, data: AnalyticsOverview): CsvC
       ];
     case "faturamento":
       return [
-        ["Indicador", "OS", "Valor (R$)"],
+        ["Indicador", "Quantidade", "Valor (R$)"],
         ["Recebido", data.revenue.receivedCount, money(data.revenue.receivedCents)],
         ["A receber", data.revenue.receivableCount, money(data.revenue.receivableCents)],
         [
-          "Ticket médio (OS concluídas com valor)",
-          data.ticket.count,
-          money(data.ticket.averageCents),
+          "Inadimplência (vencido em aberto)",
+          data.revenue.overdueCount,
+          money(data.revenue.overdueCents),
         ],
-        ["Total das OS concluídas", data.ticket.count, money(data.ticket.totalCents)],
+        ["Ticket médio (vendas pagas)", data.ticket.count, money(data.ticket.averageCents)],
       ];
     case "equipamentos":
       return [

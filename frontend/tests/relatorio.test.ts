@@ -202,7 +202,6 @@ describe("relatório de conclusão", () => {
     workPerformed: "",
     technicianNotes: "",
     paymentMethod: "",
-    paymentStatus: "",
     warrantyEnabled: false,
     warrantyDays: "",
   };
@@ -318,7 +317,6 @@ describe("relatório de conclusão", () => {
         {
           ...empty,
           paymentMethod: "PIX",
-          paymentStatus: "PAID",
           warrantyEnabled: true,
           warrantyDays: "30",
         },
@@ -327,7 +325,6 @@ describe("relatório de conclusão", () => {
       ),
     ).toEqual({
       paymentMethod: "PIX",
-      paymentStatus: "PAID",
       warrantyEnabled: true,
       warrantyDays: 30,
     });

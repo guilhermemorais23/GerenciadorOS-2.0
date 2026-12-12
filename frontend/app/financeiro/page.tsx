@@ -308,7 +308,9 @@ function FinanceScreen({ initialTab }: { initialTab: FinanceTab }) {
             ) : tab === "upcoming" ? (
               <>
                 <b>Nada a vencer</b>
-                <span>As parcelas das OS, as mensalidades e as avulsas em aberto aparecem aqui.</span>
+                <span>
+                  As parcelas das OS, as mensalidades e as avulsas em aberto aparecem aqui.
+                </span>
               </>
             ) : tab === "overdue" ? (
               <>
@@ -358,12 +360,8 @@ function FinanceScreen({ initialTab }: { initialTab: FinanceTab }) {
         )}
       </section>
 
-      {settling && (
-        <SettleDialog row={settling} onClose={() => setSettling(null)} onDone={done} />
-      )}
-      {undoing && (
-        <UndoSettleDialog row={undoing} onClose={() => setUndoing(null)} onDone={done} />
-      )}
+      {settling && <SettleDialog row={settling} onClose={() => setSettling(null)} onDone={done} />}
+      {undoing && <UndoSettleDialog row={undoing} onClose={() => setUndoing(null)} onDone={done} />}
       {creating && <NewReceivableDialog onClose={() => setCreating(false)} onDone={done} />}
     </div>
   );

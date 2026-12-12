@@ -45,9 +45,9 @@ describe("prévia das condições", () => {
     expect(previewInstallments({ type: "CASH" }, 25000, today)).toEqual([
       { label: "À vista", amountCents: 25000, due: "Na conclusão" },
     ]);
-    expect(previewInstallments({ type: "CARD", cardInstallments: 10 }, 25000, today)[0]!.label).toBe(
-      "Cartão em 10x",
-    );
+    expect(
+      previewInstallments({ type: "CARD", cardInstallments: 10 }, 25000, today)[0]!.label,
+    ).toBe("Cartão em 10x");
     expect(previewInstallments({ type: "INVOICED", days: 30 }, 100, today)[0]!.due).toBe(
       "30 dias após a conclusão",
     );
@@ -55,7 +55,11 @@ describe("prévia das condições", () => {
 
   it("entrada + restante e parcelado direto", () => {
     expect(
-      previewInstallments({ type: "DOWN_PAYMENT", downPercent: 30, restDueDate: null }, 10001, today),
+      previewInstallments(
+        { type: "DOWN_PAYMENT", downPercent: 30, restDueDate: null },
+        10001,
+        today,
+      ),
     ).toEqual([
       { label: "Entrada", amountCents: 3000, due: "08/12/2026" },
       { label: "Restante", amountCents: 7001, due: "Na conclusão" },
@@ -76,9 +80,9 @@ describe("prévia das condições", () => {
 
   it("texto da condição", () => {
     expect(describeTerms(null)).toBe("À vista");
-    expect(describeTerms({ type: "DOWN_PAYMENT", downCents: 5000, restDueDate: "2027-01-10" })).toBe(
-      "Entrada R$ 50,00 + restante em 10/01/2027",
-    );
+    expect(
+      describeTerms({ type: "DOWN_PAYMENT", downCents: 5000, restDueDate: "2027-01-10" }),
+    ).toBe("Entrada R$ 50,00 + restante em 10/01/2027");
   });
 });
 
@@ -104,7 +108,10 @@ describe("formulário da condição", () => {
     });
     expect(termsFromDraft({ ...draft, type: "INVOICED", days: "0" }, 100).ok).toBe(false);
     expect(
-      termsFromDraft({ ...draft, type: "DOWN_PAYMENT", downMode: "value", downValue: "250,00" }, 25000),
+      termsFromDraft(
+        { ...draft, type: "DOWN_PAYMENT", downMode: "value", downValue: "250,00" },
+        25000,
+      ),
     ).toEqual({ ok: false, message: "A entrada precisa ser menor que o total." });
     expect(
       termsFromDraft(

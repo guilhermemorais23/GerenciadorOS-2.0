@@ -154,9 +154,7 @@ export function BillingPanel({
       )}
 
       {settling && <SettleDialog row={settling} onClose={() => setSettling(null)} onDone={done} />}
-      {undoing && (
-        <UndoSettleDialog row={undoing} onClose={() => setUndoing(null)} onDone={done} />
-      )}
+      {undoing && <UndoSettleDialog row={undoing} onClose={() => setUndoing(null)} onDone={done} />}
       {changing && billing && (
         <ChangeTermsDialog
           orderId={orderId}

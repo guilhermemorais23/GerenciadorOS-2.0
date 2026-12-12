@@ -359,7 +359,8 @@ export function termsFromDraft(
         return { ok: true, terms: { type: "DOWN_PAYMENT", downPercent: pct, restDueDate } };
       }
       const cents = parseMoneyToCents(draft.downValue);
-      if (cents === null || cents <= 0) return { ok: false, message: "Informe o valor da entrada." };
+      if (cents === null || cents <= 0)
+        return { ok: false, message: "Informe o valor da entrada." };
       if (totalCents > 0 && cents >= totalCents) {
         return { ok: false, message: "A entrada precisa ser menor que o total." };
       }

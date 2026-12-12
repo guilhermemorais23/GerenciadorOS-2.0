@@ -285,9 +285,7 @@ export function NewReceivableDialog({
               placeholder="0,00"
               onChange={(e) => setAmount(e.target.value)}
             />
-            {errors.amountCents && (
-              <small className="cad-field-error">{errors.amountCents}</small>
-            )}
+            {errors.amountCents && <small className="cad-field-error">{errors.amountCents}</small>}
           </label>
           <label className="simple-dialog-field">
             Vencimento *

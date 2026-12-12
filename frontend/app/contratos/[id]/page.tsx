@@ -12,6 +12,7 @@ import { useState } from "react";
 import {
   CalendarCheck2,
   CalendarClock,
+  CircleDollarSign,
   ClipboardList,
   ClipboardPlus,
   List,
@@ -41,6 +42,7 @@ import {
   type ContractDetail,
   type ScheduleState,
 } from "@/lib/contratos";
+import { SITUATION_BADGES, formatCompetence } from "@/lib/financeiro";
 import { formatMoney } from "@/lib/format";
 import { STATUS_LABELS, STATUS_TONES, dateToLocalDay, formatDayShort } from "@/lib/ordens";
 import { useApiQuery } from "@/lib/use-api";
@@ -173,7 +175,9 @@ export default function ContractDetailPage() {
               </div>
             </div>
             <p className="cad-field-hint ct-finance-hint">
-              A mensalidade ainda não é lançada no Financeiro.
+              {contract.generateMonthly
+                ? `A mensalidade vence todo dia ${contract.billingDay} e é lançada sozinha no Financeiro.`
+                : "A geração automática da mensalidade está desligada neste contrato."}
             </p>
             {contract.notes && (
               <div className="detail-description">
@@ -256,6 +260,44 @@ export default function ContractDetailPage() {
         </section>
 
         <aside className="detail-side">
+          {/* Mensalidades: null = a pessoa não vê o Financeiro (o bloco some). */}
+          {contract.fees && (
+            <Panel>
+              <div className="detail-panel-title">
+                <h2>
+                  <CircleDollarSign size={16} aria-hidden /> Mensalidades
+                </h2>
+                <Link className="detail-muted" href="/financeiro">
+                  Abrir o Financeiro
+                </Link>
+              </div>
+              {contract.fees.length === 0 ? (
+                <div className="detail-empty">Nenhuma mensalidade lançada ainda.</div>
+              ) : (
+                <ul className="fee-list">
+                  {contract.fees.map((fee) => (
+                    <li key={fee.id}>
+                      <div>
+                        <b>{fee.competence ? formatCompetence(fee.competence) : "Mensalidade"}</b>
+                        <small>
+                          {fee.paidAt
+                            ? `Paga em ${formatDayShort(fee.paidAt)}`
+                            : fee.dueDate
+                              ? `Vence em ${formatDayShort(fee.dueDate)}`
+                              : ""}
+                        </small>
+                      </div>
+                      <b className="os-money">{formatMoney(fee.amountCents)}</b>
+                      <StatusBadge
+                        label={SITUATION_BADGES[fee.situation].label}
+                        tone={SITUATION_BADGES[fee.situation].tone}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
+          )}
           <Panel>
             <div className="detail-panel-title">
               <h2>OS geradas</h2>
@@ -337,7 +379,7 @@ function CancelDialog({
     <SimpleDialog
       id="contract-cancel"
       title={`Cancelar ${contract.code}?`}
-      description="O contrato para de gerar preventivas. As OS já geradas continuam. Não tem volta."
+      description="O contrato para de gerar preventivas e mensalidades. As OS já geradas e as mensalidades vencidas continuam; as que ainda vão vencer são canceladas. Não tem volta."
       busy={saving}
       onClose={onClose}
     >

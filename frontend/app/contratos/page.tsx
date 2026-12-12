@@ -5,7 +5,7 @@
  * - topo com o resumo (ativos, vencendo, valor mensal somado);
  * - "Preventivas a gerar": preventivas atrasadas ou dos próximos 7 dias, com "Gerar OS";
  * - lista de contratos com abas por situação, busca e paginação.
- * A mensalidade ainda não é lançada no Financeiro (pendência combinada).
+ * A mensalidade de cada contrato é lançada sozinha no Financeiro (Fase H).
  */
 import Link from "next/link";
 import { useState } from "react";

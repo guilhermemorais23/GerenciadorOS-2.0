@@ -25,10 +25,12 @@ import {
 import { PageHeader, Panel, StatusBadge } from "@/components/ui";
 import { LoadState } from "@/components/cadastros";
 import { EquipmentPanel } from "@/components/equipamentos";
+import { PaymentTermsPicker } from "@/components/payment-terms";
 import { SimpleDialog } from "@/components/simple-dialog";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { techniciansApi, type Paginated, type Technician } from "@/lib/cadastros";
+import { defaultTermsDraft, termsFromDraft, type TermsDraft } from "@/lib/financeiro";
 import { formatMoney, formatPhone } from "@/lib/format";
 import {
   STATUS_LABELS,
@@ -290,6 +292,8 @@ function ApproveDialog({
   const router = useRouter();
   const [technicianId, setTechnicianId] = useState("");
   const [date, setDate] = useState("");
+  // Condição de pagamento (Fase H): vira as parcelas da OS.
+  const [termsDraft, setTermsDraft] = useState<TermsDraft>(() => defaultTermsDraft());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const technicians = useApiQuery<Paginated<Technician>>(
@@ -302,12 +306,19 @@ function ApproveDialog({
       setError(problem);
       return;
     }
+    // O motivo já aparece embaixo da própria escolha; aqui só não deixa enviar.
+    const terms = termsFromDraft(termsDraft, quote.totalCents);
+    if (!terms.ok) {
+      setError(terms.message);
+      return;
+    }
     setSaving(true);
     setError("");
     try {
       const saved = await quotesApi.approve(quote.id, {
         ...(quote.permissions.canAssign ? { technicianId: technicianId || null } : {}),
         scheduledDate: date || null,
+        paymentTerms: terms.terms,
       });
       // Vai direto para a OS criada.
       if (saved.workOrder) router.push(`/os/${encodeURIComponent(saved.workOrder.id)}`);
@@ -366,6 +377,16 @@ function ApproveDialog({
           />
         </label>
       </div>
+      <PaymentTermsPicker
+        id="quote-terms"
+        draft={termsDraft}
+        totalCents={quote.totalCents}
+        disabled={saving}
+        onChange={(next) => {
+          setTermsDraft(next);
+          setError("");
+        }}
+      />
       {error && (
         <div className="cad-notice danger" role="alert">
           {error}

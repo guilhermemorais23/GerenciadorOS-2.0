@@ -176,7 +176,14 @@ describe("relatórios: CSV para o Excel em português", () => {
     ],
     services: [{ name: "Limpeza", quantity: 1.5, totalCents: 27000 }],
     technicians: [{ name: "Ana", completed: 2, averageMinutes: 150 }],
-    revenue: { receivedCents: 10000, receivedCount: 1, receivableCents: 5050, receivableCount: 2 },
+    revenue: {
+      receivedCents: 10000,
+      receivedCount: 1,
+      receivableCents: 5050,
+      receivableCount: 2,
+      overdueCents: 2050,
+      overdueCount: 1,
+    },
     ticket: { averageCents: 5016, count: 3, totalCents: 15050 },
     equipment: [
       { id: "e1", code: "EQ-0001", name: "Split", customerName: "Padaria", workOrders: 2 },
@@ -195,6 +202,11 @@ describe("relatórios: CSV para o Excel em português", () => {
     expect(reportCsvRows("servicos", data)[1]).toEqual(["Limpeza", 1.5, { cents: 27000 }]);
     expect(reportCsvRows("tecnicos", data)[1]).toEqual(["Ana", 2, 150, "2h30"]);
     expect(reportCsvRows("faturamento", data)[2]).toEqual(["A receber", 2, { cents: 5050 }]);
+    expect(reportCsvRows("faturamento", data)[3]).toEqual([
+      "Inadimplência (vencido em aberto)",
+      1,
+      { cents: 2050 },
+    ]);
     expect(reportCsvRows("equipamentos", data)[1]).toEqual(["EQ-0001", "Split", "Padaria", 2]);
     expect(reportCsvRows("contratos", data)[1]).toEqual(["Contratos ativos", 4]);
     expect(buildCsv(reportCsvRows("servicos", data))).toContain('"Limpeza";"1,5";"270,00"');
@@ -212,7 +224,14 @@ describe("relatórios: CSV para o Excel em português", () => {
       isEmptyOverview({
         ...data,
         totals: { opened: 0, completed: 0 },
-        revenue: { receivedCents: 0, receivedCount: 0, receivableCents: 0, receivableCount: 0 },
+        revenue: {
+          receivedCents: 0,
+          receivedCount: 0,
+          receivableCents: 0,
+          receivableCount: 0,
+          overdueCents: 0,
+          overdueCount: 0,
+        },
       }),
     ).toBe(true);
   });

@@ -5,6 +5,7 @@
  */
 import { apiFetch } from "./api";
 import type { EquipmentRef } from "./equipamentos";
+import type { PaymentTerms } from "./financeiro";
 import { parseMoneyToCents } from "./format";
 import {
   isDraftPricePending,
@@ -194,7 +195,12 @@ export type QuotePayload = {
 };
 
 /** Aprovar: técnico (só plano Equipe) e data do atendimento, os dois opcionais. */
-export type ApprovePayload = { technicianId?: string | null; scheduledDate?: string | null };
+export type ApprovePayload = {
+  technicianId?: string | null;
+  scheduledDate?: string | null;
+  /** Condição de pagamento da OS que nasce (sem ela, o servidor usa à vista). */
+  paymentTerms?: PaymentTerms;
+};
 
 export const quotesApi = {
   create: (body: QuotePayload) => apiFetch<QuoteDetail>(BASE, { method: "POST", body }),

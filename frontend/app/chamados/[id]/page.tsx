@@ -34,6 +34,7 @@ import {
 import { PageHeader, Panel, StatusBadge } from "@/components/ui";
 import { LoadState } from "@/components/cadastros";
 import { CustomerPicker } from "@/components/customer-picker";
+import { PaymentTermsPicker } from "@/components/payment-terms";
 import { SimpleDialog } from "@/components/simple-dialog";
 import { ToastViewport, useToasts } from "@/components/toast";
 import { ApiError } from "@/lib/api";
@@ -58,6 +59,7 @@ import {
   type TicketDetail,
   type TicketEventType,
 } from "@/lib/chamados";
+import { defaultTermsDraft, termsFromDraft, type TermsDraft } from "@/lib/financeiro";
 import { formatMoney, onlyDigits } from "@/lib/format";
 import { formatDateTime } from "@/lib/ordens";
 import { useApiQuery } from "@/lib/use-api";
@@ -489,12 +491,20 @@ function WorkOrderDialog({
   const services = useApiQuery<Paginated<Service>>(
     servicesApi.listPath({ page: 1, pageSize: 100 }),
   );
+  // Condição de pagamento (Fase H): o total previsto é o preço do serviço escolhido.
+  const [termsDraft, setTermsDraft] = useState<TermsDraft>(() => defaultTermsDraft());
+  const totalCents = services.data?.data.find((s) => s.id === serviceId)?.basePriceCents ?? 0;
 
   async function convert() {
+    const terms = termsFromDraft(termsDraft, totalCents);
+    if (!terms.ok) {
+      setError(terms.message);
+      return;
+    }
     setSaving(true);
     setError("");
     try {
-      const result = await ticketsApi.convertToWorkOrder(ticket.id, serviceId || null);
+      const result = await ticketsApi.convertToWorkOrder(ticket.id, serviceId || null, terms.terms);
       // Criada agora (201) ou já existia (200): abre a mesma OS. Fica travado até abrir.
       router.push(`/os/${encodeURIComponent(result.workOrder.id)}`);
     } catch (err) {
@@ -531,6 +541,16 @@ function WorkOrderDialog({
           {services.error && <small className="cad-field-error">{services.error.message}</small>}
         </label>
       </div>
+      <PaymentTermsPicker
+        id="ticket-terms"
+        draft={termsDraft}
+        totalCents={totalCents}
+        disabled={saving}
+        onChange={(next) => {
+          setTermsDraft(next);
+          setError("");
+        }}
+      />
       {error && (
         <div className="cad-notice danger" role="alert">
           {error}

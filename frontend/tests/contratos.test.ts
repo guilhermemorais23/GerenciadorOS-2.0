@@ -126,6 +126,8 @@ describe("formulário", () => {
         serviceId: "s1",
         equipmentIds: [],
         notes: "",
+        billingDay: 10,
+        generateMonthly: true,
       },
     });
     // R$ 0,00 vale (preventiva sem cobrança).
@@ -158,6 +160,14 @@ describe("formulário", () => {
     expect(!bad.ok && bad.errors.monthlyCents).toBe("Valor inválido. Use o formato 350,00.");
     const high = validateContract(values({ monthly: "1.000.000,01" }));
     expect(!high.ok && high.errors.monthlyCents).toContain("máximo");
+  });
+  it("dia do vencimento da mensalidade: 1 a 28", () => {
+    const ok = validateContract(values({ billingDay: " 28 ", generateMonthly: false }));
+    expect(ok.ok && [ok.input.billingDay, ok.input.generateMonthly]).toEqual([28, false]);
+    for (const billingDay of ["", "0", "29", "1,5", "abc"]) {
+      const bad = validateContract(values({ billingDay }));
+      expect(!bad.ok && bad.errors.billingDay).toBe("O dia do vencimento vai de 1 a 28.");
+    }
   });
   it("vigência: fim depois do início e até 10 anos", () => {
     expect(periodErrors("2026-01-01", "2026-01-01")).toEqual({});
