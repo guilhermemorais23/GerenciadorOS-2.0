@@ -21,6 +21,8 @@ export function CustomerPicker({
   archived = false,
   disabled = false,
   error,
+  fieldLabel = "Cliente *",
+  hint = "Digite o nome: o endereço vem junto.",
   onChange,
 }: {
   /** Id do campo (o erro e o rótulo apontam para ele). */
@@ -30,6 +32,9 @@ export function CustomerPicker({
   archived?: boolean;
   disabled?: boolean;
   error?: string;
+  /** Rótulo e dica do campo (num filtro, o cliente não é obrigatório). */
+  fieldLabel?: string;
+  hint?: string;
   onChange: (customer: Customer | null) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -83,7 +88,7 @@ export function CustomerPicker({
 
   if (value && !open) {
     return (
-      <Field id={id} label="Cliente *" error={error}>
+      <Field id={id} label={fieldLabel} error={error}>
         <div className="os-picked">
           <b id={id}>
             {label}
@@ -110,7 +115,7 @@ export function CustomerPicker({
   }
 
   return (
-    <Field id={id} label="Cliente *" error={error} hint="Digite o nome: o endereço vem junto.">
+    <Field id={id} label={fieldLabel} error={error} hint={hint || undefined}>
       <div className="os-picker" ref={boxRef}>
         <input
           {...fieldAria(id, error, "x")}

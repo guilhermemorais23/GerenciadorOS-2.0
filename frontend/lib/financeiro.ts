@@ -380,6 +380,22 @@ export function installmentText(row: Receivable): string {
   return "";
 }
 
+/**
+ * Descrição sem repetir o que a linha já mostra ao lado (o código da origem e a parcela):
+ * "OS-00012 · Parcela 2/3" -> ""; "Mensalidade 12/2026 · CT-0001 Preventiva" ->
+ * "Mensalidade 12/2026 · Preventiva". A avulsa fica como a pessoa escreveu.
+ */
+export function rowDescription(row: Receivable): string {
+  const code = row.origin.code;
+  if (!code) return row.description;
+  const part = `Parcela ${row.installment}/${row.installmentCount}`;
+  return row.description
+    .split(" · ")
+    .map((text) => (text.startsWith(`${code} `) ? text.slice(code.length + 1) : text))
+    .filter((text) => text !== code && text !== part)
+    .join(" · ");
+}
+
 /** Texto do vencimento ou do pagamento da linha. */
 export function dueText(row: Receivable, today = todayKey()): string {
   if (row.status === "PAID" && row.paidAt) return `Paga em ${formatDay(row.paidAt)}`;

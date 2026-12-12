@@ -39,6 +39,7 @@ import {
   FINANCE_TABS,
   financePath,
   installmentText,
+  rowDescription,
   originHref,
   SITUATION_BADGES,
   SOURCE_LABELS,
@@ -76,7 +77,8 @@ function FinanceScreen({ initialTab }: { initialTab: FinanceTab }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [source, setSource] = useState<ReceivableSource | "">("");
-  const [customerId, setCustomerId] = useState("");
+  const [customer, setCustomer] = useState<{ id: string; name: string } | null>(null);
+  const customerId = customer?.id ?? "";
   const [showFilters, setShowFilters] = useState(false);
   const [page, setPage] = useState(1);
   const [settling, setSettling] = useState<Receivable | null>(null);
@@ -160,7 +162,7 @@ function FinanceScreen({ initialTab }: { initialTab: FinanceTab }) {
         />
       </div>
 
-      <section className="panel os-list-panel">
+      <section className="panel os-list-panel fin-panel">
         <div className="os-tabs" role="tablist" aria-label="Situação das cobranças">
           {FINANCE_TABS.map((t) => (
             <button
@@ -252,10 +254,12 @@ function FinanceScreen({ initialTab }: { initialTab: FinanceTab }) {
             <div className="fin-filter-customer">
               <CustomerPicker
                 id="fin-filter-customer"
-                label="Cliente"
+                label={customer?.name ?? ""}
+                fieldLabel="Cliente"
+                hint=""
                 value={customerId}
-                onChange={(customer) => {
-                  setCustomerId(customer?.id ?? "");
+                onChange={(next) => {
+                  setCustomer(next ? { id: next.id, name: next.name } : null);
                   resetPage();
                 }}
               />
@@ -268,7 +272,7 @@ function FinanceScreen({ initialTab }: { initialTab: FinanceTab }) {
                   setFrom("");
                   setTo("");
                   setSource("");
-                  setCustomerId("");
+                  setCustomer(null);
                   resetPage();
                 }}
               >
@@ -422,6 +426,7 @@ function ReceivableRow({
   const badge = SITUATION_BADGES[row.situation];
   const href = originHref(row, canSeeContracts);
   const part = installmentText(row);
+  const description = rowDescription(row);
   const originLabel = row.origin.code ?? SOURCE_LABELS[row.source];
   return (
     <li className={`fin-row ${row.situation === "OVERDUE" ? "fin-row-overdue" : ""}`}>
@@ -430,8 +435,7 @@ function ReceivableRow({
         <span className="fin-row-refs">
           {href ? <Link href={href}>{originLabel}</Link> : originLabel}
           {part && ` · ${part}`}
-          {" · "}
-          {row.description}
+          {description && ` · ${description}`}
         </span>
       </div>
       <div className="fin-row-status">

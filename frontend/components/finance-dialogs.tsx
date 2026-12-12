@@ -205,7 +205,8 @@ export function NewReceivableDialog({
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
-  const [customerId, setCustomerId] = useState("");
+  const [customer, setCustomer] = useState<{ id: string; name: string } | null>(null);
+  const customerId = customer?.id ?? "";
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
   const [dueDate, setDueDate] = useState(() => addDaysKey(todayKey(), 7));
@@ -259,10 +260,11 @@ export function NewReceivableDialog({
       <div className="fin-new-form">
         <CustomerPicker
           id="fin-new-customer"
-          label="Cliente *"
+          label={customer?.name ?? ""}
+          hint=""
           value={customerId}
           error={errors.customerId}
-          onChange={(customer) => setCustomerId(customer?.id ?? "")}
+          onChange={(next) => setCustomer(next ? { id: next.id, name: next.name } : null)}
         />
         <label className="simple-dialog-field">
           Descrição *

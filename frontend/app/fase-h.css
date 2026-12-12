@@ -54,6 +54,19 @@
 
 /* ------------------------------------------------------------ filtros e lista */
 
+/* O painel da lista não tem margem interna (as abas vão de ponta a ponta): o resto ganha. */
+.fin-panel > .fin-toolbar {
+  padding: 15px 18px 12px;
+}
+.fin-panel > :not(.os-tabs, .fin-toolbar) {
+  margin-inline: 18px;
+}
+.fin-panel > :last-child {
+  margin-bottom: 16px;
+}
+.billing-terms + .cad-notice {
+  margin-bottom: 10px;
+}
 .os-toolbar.fin-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -174,9 +187,11 @@
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
 }
-.pt-options label {
+/* .pt-picker na frente: dentro da Nova OS, ".new-os-form label" viraria display: block. */
+.pt-picker .pt-options label {
   position: relative;
   display: flex;
+  margin: 0;
   flex-direction: column;
   justify-content: center;
   gap: 2px;
@@ -193,11 +208,11 @@
   opacity: 0;
   pointer-events: none;
 }
-.pt-options label:focus-within {
+.pt-picker .pt-options label:focus-within {
   outline: 2px solid var(--pdf-selected-line);
   outline-offset: 2px;
 }
-.pt-options label.selected {
+.pt-picker .pt-options label.selected {
   border-color: var(--pdf-selected-line);
   background: var(--pdf-selected-bg);
 }
@@ -221,6 +236,9 @@
   font-size: 13px;
   color: var(--muted);
 }
+.pt-picker .pt-field label {
+  margin: 0;
+}
 .pt-field small {
   font-size: 11px;
 }
@@ -230,11 +248,12 @@
   align-items: center;
   gap: 6px;
 }
-.pt-short {
+.pt-inline .pt-short {
   width: 84px;
   flex: 0 0 auto;
 }
-.pt-date {
+.pt-inline .pt-date,
+.pt-field > .pt-date {
   width: 170px;
   flex: 0 0 auto;
 }
@@ -374,8 +393,26 @@
   .fin-totals.fin-cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  /* 2 cartões por linha em 390 px: valor menor e ícone em cima para "R$ 12.345,67" caber. */
+  .fin-totals.fin-cards > div,
   .fin-totals > .fin-card-button {
     padding: 12px;
+    column-gap: 8px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "icon" "label" "value" "note";
+  }
+  .fin-totals.fin-cards b {
+    font-size: 18px;
+  }
+  .fin-totals.fin-cards .fin-total-icon {
+    width: 32px;
+    height: 32px;
+  }
+  .fin-panel > .fin-toolbar {
+    padding-inline: 12px;
+  }
+  .fin-panel > :not(.os-tabs, .fin-toolbar) {
+    margin-inline: 12px;
   }
   .fin-filters {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

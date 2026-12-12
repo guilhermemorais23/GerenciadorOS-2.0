@@ -10,6 +10,7 @@ import {
   dueText,
   financePath,
   installmentText,
+  rowDescription,
   originHref,
   previewInstallments,
   splitAmount,
@@ -183,6 +184,23 @@ describe("linha da lista", () => {
     expect(installmentText({ ...row, kind: "CREDIT" })).toBe("Crédito");
     expect(installmentText({ ...row, installmentCount: 1, cardInstallments: 6 })).toBe("Cartão 6x");
     expect(installmentText({ ...row, installmentCount: 1 })).toBe("");
+  });
+
+  it("descrição sem repetir o código e a parcela que já estão na linha", () => {
+    expect(rowDescription(row)).toBe("");
+    expect(rowDescription({ ...row, description: "OS-00012" })).toBe("");
+    expect(rowDescription({ ...row, description: "OS-00012 · Entrada" })).toBe("Entrada");
+    expect(
+      rowDescription({
+        ...row,
+        description: "Mensalidade 12/2026 · CT-0001 Preventiva",
+        origin: { type: "CONTRACT", id: "ct", code: "CT-0001" },
+      }),
+    ).toBe("Mensalidade 12/2026 · Preventiva");
+    const manual = { type: "MANUAL", id: null, code: null } as const;
+    expect(rowDescription({ ...row, description: "Visita · sábado", origin: manual })).toBe(
+      "Visita · sábado",
+    );
   });
 
   it("vencimento e pagamento", () => {

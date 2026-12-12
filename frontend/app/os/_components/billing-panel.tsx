@@ -19,6 +19,7 @@ import {
   dueText,
   financeApi,
   installmentText,
+  rowDescription,
   SITUATION_BADGES,
   termsFromDraft,
   todayKey,
@@ -109,7 +110,9 @@ export function BillingPanel({
                   >
                     <div className="fin-row-main">
                       <b>{part || "Parcela única"}</b>
-                      <span className="fin-row-refs">{row.description}</span>
+                      {rowDescription(row) && (
+                        <span className="fin-row-refs">{rowDescription(row)}</span>
+                      )}
                     </div>
                     <div className="fin-row-status">
                       <StatusBadge label={badge.label} tone={badge.tone} />
