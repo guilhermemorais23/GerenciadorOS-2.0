@@ -184,6 +184,17 @@ function toListItem<R extends ListRow>(row: R, now: Date) {
   };
 }
 
+/**
+ * Situação do pagamento é do Financeiro: quem não tem finance:read (o técnico) não recebe
+ * nem na resposta da API (esconder só na tela não basta).
+ */
+function hidePayment<R extends { paymentStatus: string | null }>(actor: Actor, item: R): R {
+  return actor.permissions.includes("finance:read") ? item : { ...item, paymentStatus: null };
+}
+
+/** Eventos do histórico com valor, forma ou condição de pagamento (só para o Financeiro). */
+const PAYMENT_EVENTS = ["PAYMENT_UPDATED", "PAYMENT_TERMS_UPDATED"];
+
 /** Erro de campo no mesmo formato do Zod (a tela mostra embaixo do campo). */
 function invalid(path: string, message: string) {
   return new AppError(400, "VALIDATION_ERROR", "Alguns campos são inválidos.", [{ path, message }]);
@@ -373,7 +384,7 @@ export class WorkOrdersService {
       this.prisma.workOrder.count({ where }),
     ]);
     return paginate(
-      rows.map((row) => toListItem(row, now)),
+      rows.map((row) => hidePayment(actor, toListItem(row, now))),
       total,
       query,
     );
@@ -391,8 +402,15 @@ export class WorkOrdersService {
     const { reports, quoteApprovedBy, equipment, contract, ticket, ...rest } = row;
     const latestReport = reports[0] ?? null;
     const management = canEditItems(actor.role);
+    const seesFinance = actor.permissions.includes("finance:read");
     return {
-      ...toListItem(rest, new Date()),
+      ...hidePayment(actor, toListItem(rest, new Date())),
+      // Pagamento (forma, dia e as linhas do histórico): só para quem vê o Financeiro.
+      paymentMethod: seesFinance ? row.paymentMethod : null,
+      paidAt: seesFinance ? row.paidAt : null,
+      events: seesFinance
+        ? row.events
+        : row.events.filter((event) => !PAYMENT_EVENTS.includes(event.type)),
       equipment: sortedSummaries(equipment),
       // Preventiva gerada por contrato: o vínculo (código CT-0001) e o período.
       // Só para quem vê contratos (o técnico não vê nem o código do contrato).
@@ -767,6 +785,13 @@ export class WorkOrdersService {
           "A OS foi alterada por outra pessoa. Recarregue a página.",
         );
       }
+      // Cliente corrigido: as cobranças da OS vão junto (senão cobrariam a pessoa errada).
+      if (data.customerId !== undefined) {
+        await tx.receivable.updateMany({
+          where: { organizationId: orgId, workOrderId: id },
+          data: { customerId: data.customerId as string },
+        });
+      }
       if (items) {
         await tx.workOrderItem.deleteMany({ where: { workOrderId: id, organizationId: orgId } });
         await this.writeItems(tx, orgId, id, items);
@@ -1118,7 +1143,7 @@ export class WorkOrdersService {
     const now = new Date();
     return {
       data: rows.map((row) => ({
-        ...toListItem(row, now),
+        ...hidePayment(actor, toListItem(row, now)),
         // Dia da OS no fuso de quem pediu (OS antiga com hora cai no dia local do início).
         scheduledDay: scheduledDayOf(row, query.utcOffsetMinutes),
       })),

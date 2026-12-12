@@ -345,7 +345,7 @@ export class ContractsService {
       return contract;
     });
     // A mensalidade do mês já aparece (sem esperar a próxima rodada do ciclo).
-    await generateContractFees(this.prisma, new Date(), orgId);
+    await this.generateFeesNow(orgId, created.id);
     return this.get(actor, created.id);
   }
 
@@ -428,8 +428,19 @@ export class ContractsService {
       }
       if (equipmentIds) await replaceContractEquipment(tx, orgId, id, equipmentIds);
     });
-    await generateContractFees(this.prisma, new Date(), orgId);
+    await this.generateFeesNow(orgId, id);
     return this.get(actor, id);
+  }
+
+  /**
+   * Gera as mensalidades deste contrato na hora. Se falhar, o contrato já está salvo: não vira
+   * erro para a pessoa (ela salvaria de novo e duplicaria); o ciclo de hora em hora refaz.
+   */
+  private async generateFeesNow(organizationId: string, contractId: string) {
+    await generateContractFees(this.prisma, new Date(), organizationId, {
+      contractId,
+      onError: () => undefined,
+    });
   }
 
   /**
@@ -439,6 +450,8 @@ export class ContractsService {
   async cancel(actor: Actor, id: string, reason: string) {
     const orgId = actor.organizationId;
     const today = todayKey();
+    // Meses que ainda faltavam (servidor desligado) entram antes: depois de cancelado nada nasce.
+    await this.generateFeesNow(orgId, id);
     const count = await this.prisma.$transaction(async (tx) => {
       const result = await tx.contract.updateMany({
         where: { id, organizationId: orgId, canceledAt: null },

@@ -247,7 +247,6 @@ describe("mensalidade do contrato", () => {
     startDate: "2026-09-15",
     endDate: "2027-02-14",
     billingFrom: null,
-    canceledDay: null,
   };
 
   it("do mês do início até o mês atual; nada antes do início", () => {
@@ -260,12 +259,10 @@ describe("mensalidade do contrato", () => {
     expect(dueCompetences(contract, "2026-08-31")).toEqual([]);
   });
 
-  it("nada depois do fim da vigência nem depois do mês do cancelamento", () => {
+  it("nada depois do fim da vigência; 10 anos inteiros cabem", () => {
     expect(dueCompetences(contract, "2027-06-10").at(-1)).toBe("2027-02");
-    expect(dueCompetences({ ...contract, canceledDay: "2026-10-20" }, "2027-06-10")).toEqual([
-      "2026-09",
-      "2026-10",
-    ]);
+    const long = { startDate: "2016-01-15", endDate: "2026-01-15", billingFrom: null };
+    expect(dueCompetences(long, "2026-12-10")).toHaveLength(121);
   });
 
   it("billingFrom (contrato antigo) começa no mês da atualização", () => {

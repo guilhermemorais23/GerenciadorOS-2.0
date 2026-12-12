@@ -8,7 +8,9 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../src/database.js";
 import { localDayKey } from "../src/shared/day.js";
-import { createTestOrganization, testPrisma } from "./helpers.js";
+import { FinanceService } from "../src/modules/finance/finance.service.js";
+import { ROLE_PERMISSIONS } from "../src/shared/permissions.js";
+import { createTestOrganization, createTestUser, testPrisma } from "./helpers.js";
 
 let prisma: PrismaClient;
 beforeAll(() => {
@@ -132,5 +134,22 @@ describe("migração das OS existentes para cobranças", () => {
     // A situação da OS sem situação passa a "PENDING" (derivada da cobrança aberta).
     const os = await prisma.workOrder.findUniqueOrThrow({ where: { id: noStatus.id } });
     expect(os.paymentStatus).toBe("PENDING");
+
+    // Cobrança migrada funciona como as outras: baixa, desfazer e editar. (A baixa confere o
+    // updatedAt lido; com a data gravada em outro formato, daria 409 para sempre.)
+    const user = await createTestUser(prisma, orgId, { role: "OWNER" });
+    const actor = {
+      organizationId: orgId,
+      userId: user.id,
+      userName: "Dona Ana",
+      role: "OWNER",
+      permissions: ROLE_PERMISSIONS.OWNER,
+    } as unknown as Parameters<FinanceService["settle"]>[0];
+    const finance = new FinanceService(prisma);
+    expect((await finance.update(actor, late.id, { notes: "Combinado" })).notes).toBe("Combinado");
+    const open = rows.find((r) => r.workOrderId === noStatus.id)!;
+    expect((await finance.settle(actor, open.id, { paymentMethod: "PIX" })).status).toBe("PAID");
+    const oldPaid = rows.find((r) => r.workOrderId === paid.id)!;
+    expect((await finance.unsettle(actor, oldPaid.id)).status).toBe("OPEN");
   });
 });

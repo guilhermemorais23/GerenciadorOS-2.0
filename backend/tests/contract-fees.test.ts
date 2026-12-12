@@ -152,6 +152,32 @@ describe("mensalidade do contrato", () => {
     expect(await fees(free.id)).toHaveLength(0);
   });
 
+  it("um contrato com problema não para os outros", async () => {
+    const c = await company();
+    const body = { startDate: `${thisMonth}-01`, endDate: addMonthsToDay(today, 6) };
+    const bad = await createContract(c, body);
+    const good = await createContract(c, body);
+    // Dia inválido gravado à força: a conta do vencimento falha só neste contrato.
+    const broken = new Proxy(prisma, {
+      get(target, key) {
+        if (key !== "receivable") return Reflect.get(target, key) as unknown;
+        return {
+          findMany: (args: { where: { contractId: string } }) =>
+            args.where.contractId === bad.id
+              ? Promise.reject(new Error("falhou"))
+              : target.receivable.findMany(args as never),
+        };
+      },
+    });
+    const errors: unknown[] = [];
+    const made = await generateContractFees(broken, monthsAhead(1), c.org.id, {
+      onError: (_err, ref) => errors.push(ref),
+    });
+    expect(made).toBe(1);
+    expect(errors).toEqual([{ contractId: bad.id }]);
+    expect(await fees(good.id)).toHaveLength(2);
+  });
+
   it("cancelado: futuras abertas canceladas, vencidas continuam; não gera mais", async () => {
     const c = await company();
     const start = `${addMonthsToCompetence(thisMonth, -2)}-01`;
@@ -185,6 +211,22 @@ describe("mensalidade do contrato", () => {
     expect(rows.find((r) => r.id === futureFee.id)!.status).toBe("CANCELED");
     // Depois do cancelamento não gera os meses seguintes.
     expect(await generateContractFees(prisma, monthsAhead(6), c.org.id)).toBe(0);
+
+    // Cancelar de novo depois que o servidor ficou parado: o que faltava entra ANTES do
+    // cancelamento (vencida continua devida; a que ainda ia vencer nasce cancelada).
+    const late = await createContract(c, {
+      startDate: start,
+      endDate: addDaysToDay(addMonthsToDay(start, 12), -1),
+      billingDay: 1,
+    });
+    await prisma.receivable.deleteMany({ where: { contractId: late.id } });
+    await call(c.cookies.owner, "POST", `/contracts/${late.id}/cancel`, { reason: "Encerrou" });
+    const lateRows = await fees(late.id);
+    expect(lateRows).toHaveLength(3);
+    expect(lateRows.every((r) => r.dueDate! < today === (r.status === "OPEN"))).toBe(true);
+    // Contrato já cancelado sem nenhuma mensalidade (antes da Fase H): nada nasce.
+    await prisma.receivable.deleteMany({ where: { contractId: late.id } });
+    expect(await generateContractFees(prisma, new Date(), c.org.id)).toBe(0);
 
     // Detalhe do contrato lista as mensalidades com a situação (vencida calculada).
     const detail = (await call(c.cookies.owner, "GET", `/contracts/${ct.id}`)).json();

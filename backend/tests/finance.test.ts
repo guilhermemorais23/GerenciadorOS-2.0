@@ -362,6 +362,48 @@ describe("aditivo, cancelamento e troca da condição", () => {
     expect((await settle(c.cookies.owner, restante!.id)).statusCode).toBe(409);
   });
 
+  it("trocar o cliente da OS leva as cobranças junto (pagas e abertas)", async () => {
+    const c = await company();
+    const os = await directOrder(c, 2, {
+      type: "INSTALLMENTS",
+      count: 2,
+      firstDueDate: today,
+    });
+    await settle(c.cookies.owner, (await billing(c, os.id)).receivables[0]!.id);
+    const res = await call(c.cookies.owner, "PATCH", `/work-orders/${os.id}`, {
+      customerId: c.other.id,
+    });
+    expect(res.statusCode).toBe(200);
+    const rows = await prisma.receivable.findMany({ where: { workOrderId: os.id } });
+    expect(rows.map((r) => r.customerId)).toEqual([c.other.id, c.other.id]);
+  });
+
+  it("OS cancelada no meio da troca de condição ou do desfazer: 409 e nada em aberto", async () => {
+    const c = await company();
+    const os = await directOrder(c);
+    const [row] = (await billing(c, os.id)).receivables;
+    // As duas ao mesmo tempo, em qualquer ordem: nunca sobra parcela aberta em OS cancelada.
+    await Promise.all([
+      call(c.cookies.owner, "PUT", `/finance/work-orders/${os.id}/terms`, {
+        paymentTerms: { type: "INVOICED", days: 15 },
+      }),
+      call(c.cookies.owner, "POST", `/work-orders/${os.id}/status`, { status: "CANCELED" }),
+    ]);
+    const paid = await directOrder(c);
+    const [paidRow] = (await billing(c, paid.id)).receivables;
+    await settle(c.cookies.owner, paidRow!.id);
+    await Promise.all([
+      call(c.cookies.owner, "POST", `/work-orders/${paid.id}/status`, { status: "CANCELED" }),
+      unsettle(c.cookies.owner, paidRow!.id),
+    ]);
+    expect(row).toBeDefined();
+    for (const id of [os.id, paid.id]) {
+      const wo = await prisma.workOrder.findUniqueOrThrow({ where: { id } });
+      expect(wo.status).toBe("CANCELED");
+      expect(await prisma.receivable.count({ where: { workOrderId: id, status: "OPEN" } })).toBe(0);
+    }
+  });
+
   it("troca da condição: livre sem parcela paga; com parcela paga 409", async () => {
     const c = await company();
     const os = await directOrder(c);
@@ -502,6 +544,20 @@ describe("permissões, planos e isolamento", () => {
       paymentStatus: "PENDING",
     });
     expect(techPatch.statusCode).toBe(403);
+    // Nem pela própria OS: sem situação, forma, dia e sem as linhas de pagamento no histórico.
+    await call(c.cookies.owner, "PATCH", `/work-orders/${os.id}`, {
+      scheduledDate: today,
+    });
+    const own = (await call(c.cookies.tech, "GET", `/work-orders/${os.id}`)).json();
+    expect([own.paymentStatus, own.paymentMethod, own.paidAt]).toEqual([null, null, null]);
+    const types = (body: { events: { type: string }[] }) => body.events.map((e) => e.type);
+    expect(types(own)).not.toContain("PAYMENT_UPDATED");
+    expect(types(own).length).toBeGreaterThan(0);
+    const seen = (await call(c.cookies.owner, "GET", `/work-orders/${os.id}`)).json();
+    expect(seen.paymentStatus).toBe("PAID");
+    expect(types(seen)).toContain("PAYMENT_UPDATED");
+    const ownList = (await call(c.cookies.tech, "GET", "/work-orders")).json();
+    expect(ownList.data.map((o: { paymentStatus: unknown }) => o.paymentStatus)).toEqual([null]);
 
     const basic = await company("BASIC");
     const osB = await directOrder(basic);

@@ -287,6 +287,9 @@ export class FinanceService {
       });
       if (result.count === 0) throw changedByOther();
       if (current.workOrderId) {
+        // Confere de novo DENTRO da transação: a OS pode ter sido cancelada neste meio-tempo
+        // (sobraria uma parcela em aberto numa OS cancelada).
+        await this.lockActiveWorkOrder(tx, orgId, current.workOrderId);
         await this.afterWorkOrderPayment(tx, actor, current.workOrderId, current.description, {
           action: "baixa desfeita",
           note: formatCentsBr(current.amountCents),
@@ -426,6 +429,8 @@ export class FinanceService {
       throw new AppError(409, "WORK_ORDER_LOCKED", "OS cancelada não tem cobrança.");
     }
     await this.prisma.$transaction(async (tx) => {
+      // Cancelada ou aprovada por outra pessoa entre a leitura e aqui: recusa.
+      await this.lockActiveWorkOrder(tx, orgId, wo.id, wo.quoteStatus);
       if (wo.quoteStatus === "DRAFT") {
         // Orçamento em rascunho: só guarda a condição; as parcelas nascem na aprovação.
         await tx.workOrder.update({
@@ -448,6 +453,34 @@ export class FinanceService {
   }
 
   /* ------------------------------------------------------------------ apoio */
+
+  /**
+   * Trava a OS na transação, só se ela ainda não foi cancelada (e, quando informado, se o
+   * orçamento continua na mesma situação). Se mudou: 409 e nada é gravado.
+   */
+  private async lockActiveWorkOrder(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    id: string,
+    quoteStatus?: string,
+  ) {
+    const result = await tx.workOrder.updateMany({
+      where: {
+        id,
+        organizationId,
+        status: { not: "CANCELED" },
+        ...(quoteStatus !== undefined ? { quoteStatus } : {}),
+      },
+      data: { updatedAt: new Date() },
+    });
+    if (result.count === 0) {
+      throw new AppError(
+        409,
+        "WORK_ORDER_CHANGED",
+        "A OS foi alterada por outra pessoa. Recarregue a página.",
+      );
+    }
+  }
 
   private async find(organizationId: string, id: string) {
     const row = await this.prisma.receivable.findFirst({

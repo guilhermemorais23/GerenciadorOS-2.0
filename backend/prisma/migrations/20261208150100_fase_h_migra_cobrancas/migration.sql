@@ -9,6 +9,8 @@
 -- - Idempotente: OS que já tem cobrança fica como está.
 -- - Cobranças migradas já vencidas não geram aviso no sino (overdueNotifiedAt preenchido):
 --   não eram "novidade" para a gestão.
+-- - Datas e horas no MESMO formato que o Prisma grava ("2026-12-08T14:38:44.063+00:00"): a
+--   baixa confere o "updatedAt" lido, e com CURRENT_TIMESTAMP (outro formato) nunca bateria.
 -- Testado em tests/receivables-migration.test.ts (executa este arquivo).
 
 -- Datas da OS no banco: texto ISO ("2026-12-08T14:38:44.063+00:00"); o "-3 hours" leva ao
@@ -42,8 +44,8 @@ SELECT
         ELSE date(COALESCE(w."paidAt", w."completedAt", w."updatedAt"), '-3 hours')
     END,
     w."paymentMethod",
-    CURRENT_TIMESTAMP,
-    CURRENT_TIMESTAMP
+    strftime('%Y-%m-%dT%H:%M:%f', 'now') || '+00:00',
+    strftime('%Y-%m-%dT%H:%M:%f', 'now') || '+00:00'
 FROM "WorkOrder" w
 WHERE w."paymentStatus" = 'PAID'
   AND w."status" <> 'CANCELED'
@@ -72,8 +74,8 @@ SELECT
     1,
     1,
     'OPEN',
-    CURRENT_TIMESTAMP,
-    CURRENT_TIMESTAMP
+    strftime('%Y-%m-%dT%H:%M:%f', 'now') || '+00:00',
+    strftime('%Y-%m-%dT%H:%M:%f', 'now') || '+00:00'
 FROM "WorkOrder" w
 WHERE (w."paymentStatus" IS NULL OR w."paymentStatus" <> 'PAID')
   AND w."status" <> 'CANCELED'
@@ -82,7 +84,7 @@ WHERE (w."paymentStatus" IS NULL OR w."paymentStatus" <> 'PAID')
   AND NOT EXISTS (SELECT 1 FROM "Receivable" r WHERE r."workOrderId" = w."id");
 
 -- As migradas que já estão vencidas não viram aviso no sino.
-UPDATE "Receivable" SET "overdueNotifiedAt" = CURRENT_TIMESTAMP
+UPDATE "Receivable" SET "overdueNotifiedAt" = strftime('%Y-%m-%dT%H:%M:%f', 'now') || '+00:00'
 WHERE "overdueNotifiedAt" IS NULL
   AND "status" = 'OPEN'
   AND "dueDate" IS NOT NULL

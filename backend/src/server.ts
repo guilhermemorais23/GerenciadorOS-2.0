@@ -33,7 +33,10 @@ async function main() {
     if (financeRunning) return; // rodada anterior ainda em andamento: pula esta
     financeRunning = true;
     try {
-      const r = await runFinanceCycle(prisma);
+      const r = await runFinanceCycle(prisma, new Date(), (err, ref) =>
+        // Um contrato ou cobrança com problema não para os outros (tenta de novo em 1 hora).
+        app.log.error({ err, ...ref }, "Item do ciclo do Financeiro falhou"),
+      );
       if (r.generated || r.notified) app.log.info(r, "Ciclo do Financeiro");
     } catch (err: unknown) {
       app.log.error({ err }, "Falha no ciclo do Financeiro");

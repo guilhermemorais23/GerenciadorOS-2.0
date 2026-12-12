@@ -47,7 +47,8 @@ export const RECEIVABLE_LIMITS = {
   /** "Previsto para os próximos N dias" no topo do Financeiro. */
   forecastDays: 30,
   /** Teto de competências geradas de uma vez para um contrato (10 anos). */
-  maxCompetences: 120,
+  // Vigência de até 10 anos toca no máximo 121 meses (ex.: 15/01/2026 a 15/01/2036).
+  maxCompetences: 121,
 } as const;
 
 /* ------------------------------------------------------------------ datas "AAAA-MM-DD" */
@@ -401,17 +402,16 @@ export function receivableSituation(
  * Competências ("AAAA-MM") que o contrato deve ter cobradas até hoje:
  * - do mês do início (ou de billingFrom, se for depois) até o mês atual;
  * - nunca depois do mês do fim da vigência;
- * - cancelado: até o mês do cancelamento (o mês já tinha começado quando cancelou).
+ * Contrato cancelado não gera mais nada: quem chama não passa por aqui (finance-cycle.ts).
  */
 export function dueCompetences(
-  c: { startDate: string; endDate: string; billingFrom: string | null; canceledDay: string | null },
+  c: { startDate: string; endDate: string; billingFrom: string | null },
   today: string,
 ): string[] {
   const start = competenceOf(c.startDate);
   const from = c.billingFrom && c.billingFrom > start ? c.billingFrom : start;
   let to = competenceOf(today);
   if (competenceOf(c.endDate) < to) to = competenceOf(c.endDate);
-  if (c.canceledDay && competenceOf(c.canceledDay) < to) to = competenceOf(c.canceledDay);
   const list: string[] = [];
   for (
     let k = from;
