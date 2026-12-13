@@ -76,6 +76,7 @@ Backend (`backend/.env`, modelo em `backend/.env.example`). **Nunca** coloque va
 | `APP_URL` | Endereço público do frontend, usado nos links de convite e do PDF |
 | `SESSION_TTL_HOURS`, `COOKIE_SECURE` | Duração da sessão e cookie só por HTTPS (produção) |
 | `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW`, `LOGIN_RATE_LIMIT_MAX` | Limites de requisições e de tentativas de login |
+| `TRUST_X_REAL_IP` | Só na hospedagem: o limite por IP usa o IP do visitante, e não o do proxy |
 | `STORAGE_DIR` | Pasta onde ficam fotos e PDFs |
 | `SEED_ADMIN_PASSWORD` | Senha do usuário demo criada pelo seed (vazio = senha aleatória mostrada no terminal) |
 | `ALERT_EMAIL`, `RESEND_API_KEY`, `MAIL_FROM` | Envio de e-mail. Sem `RESEND_API_KEY` o e-mail não sai: só aparece no log |
@@ -85,6 +86,11 @@ Frontend (`frontend/.env.local`, modelo em `frontend/.env.example`):
 | Variável | Para que serve |
 |---|---|
 | `NEXT_PUBLIC_API_URL` | Endereço da API (use `http://localhost:3333`, o mesmo host do frontend, para o cookie de sessão funcionar) |
+| `API_INTERNAL_URL` | Só na hospedagem: endereço interno da API, para onde o Next repassa `/api` |
+
+## Colocar no ar
+
+Passo a passo para a Railway: [docs/DEPLOY-RAILWAY.md](docs/DEPLOY-RAILWAY.md).
 
 ## Testes e CI
 

@@ -86,7 +86,7 @@ export async function buildApp({
         censor: "[oculto]",
       },
     },
-    // Sem proxy reverso nesta fase; revisar trustProxy ao publicar atrás de um.
+    // Atrás de proxy, só o limite por IP usa o IP do visitante (TRUST_X_REAL_IP).
     trustProxy: false,
     bodyLimit: 1_048_576, // 1 MB — uploads terão estratégia própria.
   });
@@ -105,6 +105,7 @@ export async function buildApp({
   await registerSecurity(app, {
     rateLimitMax: config.RATE_LIMIT_MAX,
     rateLimitWindow: config.RATE_LIMIT_WINDOW,
+    trustRealIp: config.TRUST_X_REAL_IP,
   });
   await registerCors(app, config.CORS_ORIGINS);
   registerOriginCheck(app, config.CORS_ORIGINS);

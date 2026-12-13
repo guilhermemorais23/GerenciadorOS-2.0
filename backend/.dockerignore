@@ -1,0 +1,11 @@
+# Nada local vai para a imagem: segredos, bancos, arquivos enviados e pastas geradas.
+.env
+.env.*
+node_modules
+dist
+coverage
+storage
+src/generated
+tests
+**/*.db
+**/*.db-*
