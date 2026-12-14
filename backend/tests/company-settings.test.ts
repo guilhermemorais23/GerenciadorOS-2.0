@@ -203,6 +203,18 @@ describe("userName", () => {
     );
   });
 
+  it("name e userName recusam caracteres de controle", async () => {
+    const { cookie } = await asRole("OWNER");
+    for (const body of [
+      { name: "Frio\u0000Total" },
+      { userName: "Ana\nSouza" },
+      { name: "A\tB" },
+    ]) {
+      const res = await patch(cookie, body);
+      expect(res.statusCode, JSON.stringify(body)).toBe(400);
+    }
+  });
+
   it("nome vazio -> 400 sem gravar nada da empresa", async () => {
     const { cookie } = await asRole("OWNER");
     const before = (await get(cookie)).json();

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import type { PrismaClient } from "../src/database.js";
 import { MemoryMailer } from "../src/modules/alerts/mailer.js";
+import { formatMoney } from "../src/modules/reports/report-data.js";
 import { MemoryStorage } from "../src/modules/storage/file-storage.js";
 import { createTestOrganization, createTestUser, loginAs, testApp } from "./helpers.js";
 
@@ -71,10 +72,10 @@ describe("OS sem itens", () => {
     expect(first.json().permissions.itemsChangeNeedsReason).toBe(true);
     const receivables = await receivablesOf(os.id);
     expect(receivables.map((r) => r.amountCents)).toEqual([15000]);
-    // Preenchimento inicial não é aditivo.
+    // Preenchimento inicial: fica no histórico (R$ 0 -> R$ 150), sem motivo.
     expect(
       await prisma.workOrderEvent.count({ where: { workOrderId: os.id, type: "QUOTE_AMENDED" } }),
-    ).toBe(0);
+    ).toBe(1);
 
     const next = { items: [{ ...newItem, unitPriceCents: 20000 }] };
     const noReason = await call(c.cookie, "PATCH", `/work-orders/${os.id}`, next);
@@ -99,5 +100,73 @@ describe("OS sem itens", () => {
     const reports = await call(c.cookie, "GET", `/work-orders/${os.id}/reports`);
     expect(reports.statusCode).toBe(200);
     expect(reports.json().length ?? reports.json().data?.length).toBeGreaterThan(0);
+  });
+
+  it("esvaziar e recolocar itens não contorna o motivo do aditivo", async () => {
+    const c = await setup();
+    const os = (
+      await call(c.cookie, "POST", "/work-orders", {
+        customerId: c.customer.id,
+        title: "Com itens",
+        items: [newItem],
+      })
+    ).json();
+    const emptied = await call(c.cookie, "PATCH", `/work-orders/${os.id}`, {
+      items: [],
+      itemsChangeReason: "Cliente desistiu",
+    });
+    expect(emptied.statusCode).toBe(200);
+    // Vazia de novo, mas já teve itens: continua pedindo motivo (na tela e na API).
+    expect(emptied.json().permissions.itemsChangeNeedsReason).toBe(true);
+    const sneaky = await call(c.cookie, "PATCH", `/work-orders/${os.id}`, { items: [newItem] });
+    expect(sneaky.statusCode).toBe(400);
+    expect(sneaky.json().error.details[0].path).toBe("itemsChangeReason");
+  });
+
+  it("com R$ 500 pagos: esvaziar e recolocar R$ 900 deixa as cobranças coerentes", async () => {
+    const c = await setup();
+    const os = (
+      await call(c.cookie, "POST", "/work-orders", {
+        customerId: c.customer.id,
+        title: "Pago",
+        items: [{ ...newItem, unitPriceCents: 50000 }],
+      })
+    ).json();
+    await prisma.receivable.updateMany({
+      where: { workOrderId: os.id },
+      data: { status: "PAID", paidAt: "2026-12-01" },
+    });
+    const reason = { itemsChangeReason: "Ajuste" };
+    expect(
+      (await call(c.cookie, "PATCH", `/work-orders/${os.id}`, { items: [], ...reason })).statusCode,
+    ).toBe(200);
+    const refill = await call(c.cookie, "PATCH", `/work-orders/${os.id}`, {
+      items: [{ ...newItem, unitPriceCents: 90000 }],
+      ...reason,
+    });
+    expect(refill.statusCode).toBe(200);
+    const active = await receivablesOf(os.id);
+    // Pago 500 + ajuste de 400 = 900, sem cobrança duplicada nem sobra.
+    expect(active.reduce((t, r) => t + r.amountCents, 0)).toBe(90000);
+    expect(active.filter((r) => r.status === "PAID").reduce((t, r) => t + r.amountCents, 0)).toBe(
+      50000,
+    );
+  });
+
+  it("1º preenchimento registra R$ 0 -> R$ X no histórico sem motivo", async () => {
+    const c = await setup();
+    const os = (
+      await call(c.cookie, "POST", "/work-orders", { customerId: c.customer.id, title: "Vazia" })
+    ).json();
+    await call(c.cookie, "PATCH", `/work-orders/${os.id}`, { items: [newItem] });
+    const events = await prisma.workOrderEvent.findMany({
+      where: { workOrderId: os.id, type: "QUOTE_AMENDED" },
+    });
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      fromValue: formatMoney(0),
+      toValue: formatMoney(15000),
+      note: null,
+    });
   });
 });

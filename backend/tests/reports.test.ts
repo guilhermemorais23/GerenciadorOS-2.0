@@ -570,6 +570,30 @@ describe("geração do PDF na conclusão", () => {
 
 // ------------------------------------------------------------------ verificação
 describe("verificação pública (QR)", () => {
+  it("renomear a empresa não muda a verificação de um PDF já emitido", async () => {
+    const c = await company();
+    const os = await createOrder(c);
+    await start(c, os.id);
+    await complete(c, os.id);
+    const [report] = await reportsOf(c, os.id);
+    await prisma.organization.update({ where: { id: c.org.id }, data: { name: "Nome Novo SA" } });
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/v1/public/reports/${report!.verifyCode}`,
+    });
+    expect(res.json().company).toBe("Climatiza Bem Serviços Ltda");
+    // PDF antigo, sem nome gravado: usa o nome atual como reserva.
+    await prisma.workOrderReport.updateMany({
+      where: { workOrderId: os.id },
+      data: { companyName: null },
+    });
+    const fallback = await app.inject({
+      method: "GET",
+      url: `/api/v1/public/reports/${report!.verifyCode}`,
+    });
+    expect(fallback.json().company).toBe("Nome Novo SA");
+  });
+
   it("sem login; mostra só empresa, OS, datas, versão e hash — nada do cliente", async () => {
     const c = await company();
     const os = await createOrder(c);

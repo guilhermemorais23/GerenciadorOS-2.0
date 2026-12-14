@@ -756,6 +756,9 @@ model WorkOrderReport {
   version      Int
   status       String // READY | FAILED
   template     String // modelo usado nesta versão
+  // Nome da empresa no momento da emissão: a verificação pública do QR mostra este nome, não
+  // o atual (renomear a empresa não pode mudar o que um PDF antigo "diz").
+  companyName  String?
   // Código do QR de autenticidade (12 caracteres aleatórios, não adivinhável).
   verifyCode   String    @unique
   fileKey      String?   @unique

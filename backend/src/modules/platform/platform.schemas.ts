@@ -3,7 +3,7 @@ import { ADDONS, PLANS } from "../../shared/plans.js";
 
 const email = z.string().trim().email().max(254);
 /** Nome de pessoa/empresa: sem espaços nas pontas, 1 a 120 caracteres. */
-export const name = z.string().trim().min(1).max(120);
+const name = z.string().trim().min(1).max(120);
 
 export const createOrganizationSchema = z.object({
   name,

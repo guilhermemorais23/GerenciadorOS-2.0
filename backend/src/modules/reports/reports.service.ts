@@ -205,7 +205,7 @@ export class ReportsService {
     const code = newVerifyCode();
     const org = await this.prisma.organization.findUniqueOrThrow({
       where: { id: orgId },
-      select: { reportTemplate: true },
+      select: { reportTemplate: true, name: true },
     });
     const template = (REPORT_TEMPLATES as readonly string[]).includes(org.reportTemplate)
       ? (org.reportTemplate as ReportTemplate)
@@ -238,6 +238,8 @@ export class ReportsService {
             version,
             status: "READY",
             template,
+            // Nome da empresa na emissão (a verificação do QR usa este).
+            companyName: org.name,
             verifyCode: code,
             fileKey,
             sha256,
@@ -794,6 +796,7 @@ ${delivery.message}`
             pageCount: true,
             supersededAt: true,
             createdAt: true,
+            companyName: true,
             organization: { select: { name: true } },
             workOrder: { select: { number: true, completedAt: true } },
           },
@@ -805,7 +808,8 @@ ${delivery.message}`
     return {
       status: row.supersededAt ? "SUPERSEDED" : "VALID",
       code: formatVerifyCode(code!),
-      company: row.organization.name,
+      // Nome da época da emissão; o atual só serve de reserva para PDFs sem nome gravado.
+      company: row.companyName ?? row.organization.name,
       workOrder: formatWorkOrderNumber(row.workOrder.number),
       version: row.version,
       issuedAt: row.createdAt,

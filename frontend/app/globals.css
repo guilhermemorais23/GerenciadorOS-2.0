@@ -4604,14 +4604,16 @@ a.detail-action {
   min-height: 38px;
   white-space: nowrap;
 }
-/* "+ Serviço" e o seletor ficam numa linha só. */
-.os-items-actions .cad-select-label {
-  flex-wrap: nowrap;
-  white-space: nowrap;
-}
 .os-items-actions .cad-select {
   min-width: 0;
-  max-width: 180px;
+  max-width: 210px;
+}
+/* Palavra "Total" acima do valor de cada item (não confundir com o valor unitário). */
+.os-item-total-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--cad-label);
 }
 .os-items-sum {
   margin-left: auto;

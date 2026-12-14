@@ -1,7 +1,18 @@
 import { z } from "zod";
 import type { PrismaClient } from "../../database.js";
-import { name as personName } from "../platform/platform.schemas.js";
 import { companyContactFields } from "./report-settings.service.js";
+
+/** Sem caracteres de controle (quebra de linha, tab, nulo...): bagunçam PDF, e-mail e histórico. */
+const NO_CONTROL_CHARS = /^[^\p{Cc}]*$/u;
+const NO_CONTROL_MESSAGE = "Não use quebra de linha nem caracteres de controle no nome.";
+
+/** Nome da pessoa: 1 a 120 caracteres, sem espaços nas pontas nem caracteres de controle. */
+const personName = z
+  .string({ error: "Informe o seu nome." })
+  .trim()
+  .min(1, "Informe o seu nome.")
+  .max(120, "Use no máximo 120 caracteres.")
+  .regex(NO_CONTROL_CHARS, NO_CONTROL_MESSAGE);
 
 /**
  * PATCH /settings/company. Campos desconhecidos (plan, status, slug...) são descartados pelo
@@ -14,6 +25,7 @@ export const updateCompanySchema = z
       .trim()
       .min(2, "O nome precisa ter pelo menos 2 caracteres.")
       .max(120, "Use no máximo 120 caracteres.")
+      .regex(NO_CONTROL_CHARS, NO_CONTROL_MESSAGE)
       .optional(),
     ...companyContactFields,
     // Nome da pessoa logada (boas-vindas). Grava só no usuário da sessão.

@@ -648,7 +648,9 @@ export default function OrderDetailsPage() {
                 {order.permissions.canEdit && order.permissions.canEditItems && !finished && (
                   <>
                     {" "}
-                    <Link href={editHref}>Incluir serviços e materiais</Link>
+                    <Link className="text-link" href={editHref}>
+                      Incluir serviços e materiais
+                    </Link>
                   </>
                 )}
               </div>

@@ -158,6 +158,7 @@ export function ItemsEditor({
                   )}
                 </label>
                 <b className="os-item-total os-money">
+                  <span className="os-item-total-label">Total</span>
                   {pending ? "A definir" : formatMoney(draftTotal(item))}
                 </b>
                 {rules.canRemove ? (
@@ -181,26 +182,23 @@ export function ItemsEditor({
       <div className="os-items-actions">
         {rules.canAdd && (
           <>
-            <label className="cad-select-label">
-              <Plus size={14} aria-hidden /> Serviço
-              <select
-                className="cad-select"
-                value=""
-                aria-label="Adicionar serviço"
-                onChange={(e) => {
-                  if (e.target.value) onAddService(e.target.value);
-                }}
-              >
-                <option value="">Escolher…</option>
-                {services.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} · {formatMoney(s.basePriceCents)}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <select
+              className="cad-select"
+              value=""
+              aria-label="Adicionar serviço"
+              onChange={(e) => {
+                if (e.target.value) onAddService(e.target.value);
+              }}
+            >
+              <option value="">+ Adicionar serviço…</option>
+              {services.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} · {formatMoney(s.basePriceCents)}
+                </option>
+              ))}
+            </select>
             <button type="button" className="btn-secondary" onClick={onAddMaterial}>
-              <Plus size={15} /> Material
+              <Plus size={15} /> Adicionar material
             </button>
           </>
         )}

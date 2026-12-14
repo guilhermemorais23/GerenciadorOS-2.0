@@ -441,7 +441,10 @@ export class WorkOrdersService {
         // Aprovar o orçamento: gestão, OS em aberto e orçamento em rascunho.
         canApproveQuote: canWrite && !final && canApproveQuote(actor.role, row.quoteStatus),
         // Mudar itens de orçamento aprovado pede motivo (itemsChangeReason).
-        itemsChangeNeedsReason: itemsChangeNeedsReason(row.quoteStatus, row.items.length > 0),
+        itemsChangeNeedsReason: itemsChangeNeedsReason(
+          row.quoteStatus,
+          row.items.length > 0 || (await this.hadItemsBefore(actor.organizationId, row.id)),
+        ),
         canReopen: canWrite && canReopen(actor.role, row.status),
         // Fotos e assinatura: quem edita a OS (técnico nas dele), enquanto não concluída.
         canCollect: canWrite && !final,
@@ -731,14 +734,27 @@ export class WorkOrdersService {
 
     let items: ResolvedItem[] | undefined;
     // Aditivo: itens de orçamento aprovado mudaram (motivo obrigatório, evento no histórico).
-    let amendment: { from: string; to: string; reason: string } | undefined;
+    let amendment: { from: string; to: string; reason: string | null } | undefined;
+    // 1º preenchimento: OS aprovada que nunca teve item e agora recebe os primeiros.
+    let firstFill = false;
     if (input.items !== undefined) {
       const resolved = await this.resolveItems(actor, input.items, current.items);
       // Lista igual à gravada (a tela manda o formulário inteiro): nada muda nos itens.
       if (!sameItems(resolved, current.items)) {
         items = resolved;
         data.totalCents = sumItems(items);
-        if (itemsChangeNeedsReason(current.quoteStatus, current.items.length > 0)) {
+        // "Já teve itens" vale mesmo com a lista vazia agora (senão bastaria esvaziar a OS
+        // com motivo e recolocar os itens sem motivo).
+        const hadItems = current.items.length > 0 || (await this.hadItemsBefore(orgId, id));
+        firstFill = current.quoteStatus === "APPROVED" && !hadItems && items.length > 0;
+        if (firstFill) {
+          // Preenchimento inicial: sem motivo, mas fica no histórico (R$ 0 -> R$ X).
+          amendment = {
+            from: formatMoney(current.totalCents),
+            to: formatMoney(data.totalCents),
+            reason: input.itemsChangeReason ?? null,
+          };
+        } else if (itemsChangeNeedsReason(current.quoteStatus, hadItems)) {
           if (!input.itemsChangeReason) {
             throw invalid(
               "itemsChangeReason",
@@ -774,6 +790,8 @@ export class WorkOrdersService {
           AND: [
             this.scope(actor),
             { id, status: current.status, quoteStatus: current.quoteStatus },
+            // Perdeu a corrida do 1º preenchimento (alguém pôs itens no meio): 409 abaixo.
+            ...(firstFill ? [{ items: { none: {} } }] : []),
           ],
         },
         data,
@@ -1425,6 +1443,18 @@ export class WorkOrdersService {
   }
 
   /** Registra uma linha no histórico da OS (auditoria). */
+  /**
+   * A OS já teve itens antes (mesmo estando vazia agora)? Sinal confiável: todo esvaziamento
+   * e todo preenchimento de OS aprovada gravam um evento QUOTE_AMENDED. OS vinda de
+   * orçamento ou serviço nasce com itens, então só fica vazia por um aditivo (com evento).
+   */
+  private async hadItemsBefore(organizationId: string, workOrderId: string) {
+    const count = await this.prisma.workOrderEvent.count({
+      where: { organizationId, workOrderId, type: "QUOTE_AMENDED" },
+    });
+    return count > 0;
+  }
+
   private async event(
     tx: Prisma.TransactionClient,
     actor: Actor,
