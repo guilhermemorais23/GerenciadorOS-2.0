@@ -44,7 +44,7 @@ export function TechnicianAccessCard({ technician }: { technician: Technician })
   const access = query.data;
   if (!access) {
     return (
-      <section className="panel cad-form" aria-label="Acesso ao aplicativo">
+      <section className="panel cad-form cad-access" aria-label="Acesso ao aplicativo">
         {query.error ? (
           <LoadState error={query.error} onRetry={query.reload} listHref="/tecnicos" />
         ) : (
@@ -109,7 +109,7 @@ export function TechnicianAccessCard({ technician }: { technician: Technician })
   const pending = access.status === "PENDING";
 
   return (
-    <section className="panel cad-form" aria-label="Acesso ao aplicativo">
+    <section className="panel cad-form cad-access" aria-label="Acesso ao aplicativo">
       <div className="cad-card">
         <div>
           <b>Acesso ao aplicativo</b>
@@ -231,7 +231,9 @@ export function TechnicianAccessCard({ technician }: { technician: Technician })
 
       {invite && (
         <div className="cad-notice info" role="status">
-          <p>{emailSentNotice(invite.emailSent, invite.access.email ?? email)}</p>
+          <p className="cad-access-note">
+            {emailSentNotice(invite.emailSent, invite.access.email ?? email)}
+          </p>
           <input
             className="form-input"
             readOnly

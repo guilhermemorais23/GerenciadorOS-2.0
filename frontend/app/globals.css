@@ -4273,6 +4273,15 @@ button:disabled {
 .cad-card .btn-secondary {
   min-height: 44px;
 }
+/* Cartão "Acesso ao aplicativo" do técnico: mesma largura e distância dos vizinhos. */
+.cad-access {
+  max-width: 980px;
+  margin-top: 16px;
+}
+.cad-access-note {
+  margin: 0 0 8px;
+}
+
 /* Área de arquivar no fim do formulário de edição. */
 .cad-archive-zone {
   display: flex;

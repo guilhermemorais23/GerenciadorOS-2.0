@@ -14,6 +14,7 @@ import { servicesRoutes } from "./modules/services/services.routes.js";
 import { techniciansRoutes } from "./modules/technicians/technicians.routes.js";
 import { notificationsRoutes } from "./modules/notifications/notifications.routes.js";
 import { workOrdersRoutes } from "./modules/work-orders/work-orders.routes.js";
+import { maskInvitationUrl } from "./modules/platform/invitation-token.js";
 import { invitationRoutes, platformRoutes } from "./modules/platform/platform.routes.js";
 import {
   publicReportRoutes,
@@ -84,6 +85,16 @@ export async function buildApp({
           "*.token",
         ],
         censor: "[oculto]",
+      },
+      serializers: {
+        // Mesmos campos do padrão do Fastify, com o código do convite escondido no endereço.
+        req: (request) => ({
+          method: request.method,
+          url: maskInvitationUrl(request.url),
+          host: request.host,
+          remoteAddress: request.ip,
+          remotePort: request.socket?.remotePort,
+        }),
       },
     },
     // Atrás de proxy, só o limite por IP usa o IP do visitante (TRUST_X_REAL_IP).

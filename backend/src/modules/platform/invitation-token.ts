@@ -13,3 +13,12 @@ export const hashInvitationToken = (token: string) =>
 /** Link público do convite, a partir do endereço do app. */
 export const buildInvitationUrl = (appUrl: string, token: string) =>
   `${appUrl.replace(/\/$/, "")}/convite/${token}`;
+
+/**
+ * Esconde o código do convite de um endereço antes de ele ir para o log. As rotas do convite
+ * já não são registradas; isto cobre os endereços errados (404), como o link com uma barra
+ * sobrando no fim, que o Fastify registra inteiros.
+ */
+export function maskInvitationUrl(url: string) {
+  return url.replace(/(\/(?:invitations|convite)\/)[^/?#]+/gi, "$1[oculto]");
+}

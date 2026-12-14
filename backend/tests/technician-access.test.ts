@@ -7,6 +7,7 @@ import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import type { PrismaClient } from "../src/database.js";
 import { LogMailer, MemoryMailer, type MailMessage } from "../src/modules/alerts/mailer.js";
 import { runInvitationAlerts } from "../src/modules/alerts/invitation-alerts.job.js";
+import { maskInvitationUrl } from "../src/modules/platform/invitation-token.js";
 import { PlatformMetricsService } from "../src/modules/platform/platform-metrics.service.js";
 import { PlatformService } from "../src/modules/platform/platform.service.js";
 import { PlatformAlerts } from "../src/modules/alerts/platform-alerts.js";
@@ -489,6 +490,21 @@ describe("e-mail do convite", () => {
       await logApp.close();
       void p;
     }
+  });
+
+  it("o código do convite é escondido do endereço que vai para o log", () => {
+    const token = "abc_DEF-123";
+    for (const url of [
+      `/api/v1/invitations/${token}`,
+      `/api/v1/invitations/${token}/`,
+      `/api/v1/invitations/${token}/accept?x=1`,
+      `/convite/${token}?y=2`,
+    ]) {
+      expect(maskInvitationUrl(url), url).not.toContain(token);
+    }
+    expect(maskInvitationUrl("/api/v1/technicians/abc/access/invite")).toBe(
+      "/api/v1/technicians/abc/access/invite",
+    );
   });
 
   it("LogMailer: mensagem confidencial grava só o tamanho", async () => {
