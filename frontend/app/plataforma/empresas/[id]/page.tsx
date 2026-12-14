@@ -18,8 +18,16 @@ type Detail = {
   createdAt: string;
 };
 
+/**
+ * Ficha da empresa. A `key` recomeça a tela do zero quando a busca do topo leva de uma
+ * empresa direto para outra: nome, plano e link de convite de uma nunca sobram na outra.
+ */
 export default function OrganizationDetailPage() {
   const { id } = useParams<{ id: string }>();
+  return <OrganizationDetail key={id} id={id} />;
+}
+
+function OrganizationDetail({ id }: { id: string }) {
   const [data, setData] = useState<Detail | null>(null);
   const [name, setName] = useState("");
   const [plan, setPlan] = useState("BASIC");

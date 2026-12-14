@@ -4,12 +4,14 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
   BriefcaseBusiness,
+  Building2,
   ClipboardList,
   FileSignature,
   FileText,
   Headset,
   Loader2,
   Search,
+  TriangleAlert,
   Users,
   Wrench,
   X,
@@ -23,10 +25,12 @@ import {
   MIN_SEARCH_LENGTH,
   moveSelection,
   SEARCH_DEBOUNCE_MS,
+  SEARCH_SCOPES,
   searchPath,
   visibleGroups,
   type SearchItem,
   type SearchResponse,
+  type SearchScope,
 } from "@/lib/busca";
 
 /** Ícone de cada tipo de resultado. */
@@ -39,6 +43,9 @@ const TYPE_ICONS: Record<SearchItem["type"], typeof Search> = {
   equipment: BriefcaseBusiness,
   contract: FileSignature,
   ticket: Headset,
+  // Busca do dono da plataforma.
+  company: Building2,
+  systemError: TriangleAlert,
 };
 
 /**
@@ -48,9 +55,9 @@ const TYPE_ICONS: Record<SearchItem["type"], typeof Search> = {
  * - lista suspensa agrupada, com setas, Enter (abre) e Esc (fecha);
  * - Ctrl+K / Cmd+K leva o foco para cá de qualquer tela; clique fora fecha.
  * O que aparece já vem filtrado pela API (empresa e permissões de quem está logado).
- * `enabled` falso (dono da plataforma): mostra a caixa desligada, como antes.
+ * `scope` "platform" (dono da plataforma): procura empresas e erros do sistema.
  */
-export function GlobalSearch({ enabled }: { enabled: boolean }) {
+export function GlobalSearch({ scope }: { scope: SearchScope }) {
   const router = useRouter();
   const listId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -65,18 +72,18 @@ export function GlobalSearch({ enabled }: { enabled: boolean }) {
   });
 
   const debounced = useDebouncedValue(term, SEARCH_DEBOUNCE_MS);
-  const path = enabled && open ? searchPath(debounced) : null;
+  const path = open ? searchPath(debounced, scope) : null;
   const query = useApiQuery<SearchResponse>(path);
   const typed = term.trim();
+  const typedPath = searchPath(term, scope);
   // "Buscando": esperando a pausa na digitação ou a resposta da API.
-  const waiting = searchPath(term) !== null && (searchPath(term) !== path || query.loading);
+  const waiting = typedPath !== null && (typedPath !== path || query.loading);
   const groups = path ? visibleGroups(query.data) : [];
   const total = countItems(groups);
   const active = selection.path === path ? selection.index : -1;
 
   // Ctrl+K / Cmd+K em qualquer tela: foca a busca e seleciona o texto já digitado.
   useEffect(() => {
-    if (!enabled) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (!isSearchShortcut(e)) return;
       // Sem isto o Edge/Chrome abre a busca da barra de endereço.
@@ -87,7 +94,7 @@ export function GlobalSearch({ enabled }: { enabled: boolean }) {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [enabled]);
+  }, []);
 
   // Fecha a lista ao clicar (ou tocar) fora da busca.
   useEffect(() => {
@@ -103,20 +110,12 @@ export function GlobalSearch({ enabled }: { enabled: boolean }) {
     };
   }, [open]);
 
-  if (!enabled) {
-    return (
-      <div className="searchbox" title="Busca disponível dentro das empresas">
-        <Search size={18} />
-        <input placeholder="Buscar OS, cliente, serviço ou protocolo..." disabled />
-        <kbd>Ctrl K</kbd>
-      </div>
-    );
-  }
-
   /** Abre a tela do resultado e limpa a busca. */
   const go = (item: SearchItem) => {
     setOpen(false);
     setTerm("");
+    // Sem isto, repetir a mesma busca voltaria com o item antigo marcado.
+    setSelection({ path: null, index: -1 });
     inputRef.current?.blur();
     router.push(item.href);
   };
@@ -146,6 +145,7 @@ export function GlobalSearch({ enabled }: { enabled: boolean }) {
     }
   };
 
+  const { hint } = SEARCH_SCOPES[scope];
   const showPanel = open && typed.length > 0;
 
   return (
@@ -157,8 +157,8 @@ export function GlobalSearch({ enabled }: { enabled: boolean }) {
           type="search"
           value={term}
           maxLength={MAX_SEARCH_LENGTH}
-          placeholder="Buscar OS, cliente, serviço ou protocolo..."
-          aria-label="Buscar OS, cliente, serviço ou protocolo"
+          placeholder={`${hint}...`}
+          aria-label={hint}
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={showPanel}

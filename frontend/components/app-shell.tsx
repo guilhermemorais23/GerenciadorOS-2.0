@@ -221,8 +221,8 @@ function ShellLayout({ session, children }: { session: Session; children: ReactN
           >
             <Menu size={20} />
           </button>
-          {/* Busca global (Ctrl+K): só para usuários de empresa. */}
-          <GlobalSearch enabled={session.kind === "organization"} />
+          {/* Busca global (Ctrl+K): na plataforma procura empresas e erros. */}
+          <GlobalSearch scope={session.kind} />
           <div className="top-actions">
             <NotificationMenu enabled={session.kind === "organization"} />
             <button className="icon-btn" aria-label="Ajuda">

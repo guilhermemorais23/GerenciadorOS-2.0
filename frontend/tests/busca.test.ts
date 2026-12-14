@@ -32,6 +32,22 @@ describe("searchPath", () => {
   });
 });
 
+describe("busca do dono da plataforma", () => {
+  it("usa a rota da plataforma, com o mesmo mínimo de letras", () => {
+    expect(searchPath(" Alfa ", "platform")).toBe("/api/v1/platform/search?q=Alfa");
+    expect(searchPath("a", "platform")).toBeNull();
+  });
+  it("dá título aos grupos de empresas e erros", () => {
+    const groups = visibleGroups({
+      groups: [
+        { key: "companies", items: [item("e1", "company")] },
+        { key: "errors", items: [item("x1", "systemError")] },
+      ],
+    });
+    expect(groups.map((g) => g.label)).toEqual(["Empresas", "Erros do sistema"]);
+  });
+});
+
 describe("visibleGroups", () => {
   const response: SearchResponse = {
     groups: [

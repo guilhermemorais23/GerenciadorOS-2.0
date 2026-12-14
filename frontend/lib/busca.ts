@@ -9,13 +9,25 @@ export type SearchGroupKey =
   | "services"
   | "equipment"
   | "contracts"
-  | "tickets";
+  | "tickets"
+  // Só na busca do dono da plataforma.
+  | "companies"
+  | "errors";
 
-/** Um resultado, como vem de GET /api/v1/search?q=. */
+/** Um resultado, como vem da API (o formato é o mesmo nas duas buscas). */
 export type SearchItem = {
-  type: "workOrder" | "quote" | "customer" | "service" | "equipment" | "contract" | "ticket";
+  type:
+    | "workOrder"
+    | "quote"
+    | "customer"
+    | "service"
+    | "equipment"
+    | "contract"
+    | "ticket"
+    | "company"
+    | "systemError";
   id: string;
-  /** OS-00012, ORC-00003, EQ-0001, CT-0001, CH-0001; null em cliente e serviço. */
+  /** OS-00012, ORC-00003, EQ-0001, CT-0001, CH-0001; null no que não tem código. */
   code: string | null;
   label: string;
   detail: string;
@@ -35,6 +47,17 @@ export const SEARCH_GROUP_LABELS: Record<SearchGroupKey, string> = {
   equipment: "Equipamentos",
   contracts: "Contratos",
   tickets: "Chamados",
+  companies: "Empresas",
+  errors: "Erros do sistema",
+};
+
+/** Quem está pesquisando: usuário de empresa ou dono da plataforma (igual a session.kind). */
+export type SearchScope = "organization" | "platform";
+
+/** Rota da API e textos da barra para cada tipo de acesso. */
+export const SEARCH_SCOPES: Record<SearchScope, { api: string; hint: string }> = {
+  organization: { api: "/api/v1/search", hint: "Buscar OS, cliente, serviço ou protocolo" },
+  platform: { api: "/api/v1/platform/search", hint: "Buscar empresa, responsável ou erro" },
 };
 
 /** Mínimo de letras para buscar (igual ao da API). */
@@ -45,10 +68,10 @@ export const MAX_SEARCH_LENGTH = 100;
 export const SEARCH_DEBOUNCE_MS = 250;
 
 /** Caminho da API para o termo, ou null se ainda é curto demais para buscar. */
-export function searchPath(term: string): string | null {
+export function searchPath(term: string, scope: SearchScope = "organization"): string | null {
   const q = term.trim();
   if (q.length < MIN_SEARCH_LENGTH) return null;
-  return `/api/v1/search?q=${encodeURIComponent(q.slice(0, MAX_SEARCH_LENGTH))}`;
+  return `${SEARCH_SCOPES[scope].api}?q=${encodeURIComponent(q.slice(0, MAX_SEARCH_LENGTH))}`;
 }
 
 /** Grupo pronto para a tela: título e itens, cada item com a posição na lista inteira. */

@@ -1,19 +1,9 @@
 import type { FastifyInstance } from "fastify";
-import { z } from "zod";
 import type { PrismaClient } from "../../database.js";
 import { parse } from "../../shared/validation.js";
 import { actorOf } from "../work-orders/work-order-access.js";
-import { MAX_QUERY_LENGTH, MIN_QUERY_LENGTH } from "./search-rules.js";
+import { searchQuerySchema } from "./search.schemas.js";
 import { SearchService } from "./search.service.js";
-
-/** ?q=termo — de 2 a 100 caracteres (espaços nas pontas não contam). */
-const searchQuerySchema = z.object({
-  q: z
-    .string({ error: "Digite o que procurar." })
-    .trim()
-    .min(MIN_QUERY_LENGTH, `Digite pelo menos ${MIN_QUERY_LENGTH} caracteres.`)
-    .max(MAX_QUERY_LENGTH, `Use no máximo ${MAX_QUERY_LENGTH} caracteres.`),
-});
 
 /**
  * Prefixo: /api/v1/search
