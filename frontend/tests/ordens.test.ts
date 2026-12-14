@@ -39,6 +39,7 @@ import {
   priorityClass,
   startOfWeek,
   validateOrderForm,
+  hasPayableTotal,
   validateReopenReason,
   type ItemDraft,
   type OrderFormValues,
@@ -278,8 +279,8 @@ describe("validação do formulário de OS", () => {
     expect(validateOrderForm(base)).toEqual({});
   });
 
-  it("Nova OS direta nasce aprovada: precisa de pelo menos 1 item", () => {
-    expect(validateOrderForm(base, { requireItems: true }).items).toMatch(/pelo menos um/);
+  it("Nova OS direta aceita sem itens (item não é obrigatório)", () => {
+    expect(validateOrderForm(base, {}).items).toBeUndefined();
     const item: ItemDraft = {
       key: "s",
       kind: "SERVICE",
@@ -288,7 +289,13 @@ describe("validação do formulário de OS", () => {
       quantity: "1",
       price: "150,00",
     };
-    expect(validateOrderForm({ ...base, items: [item] }, { requireItems: true })).toEqual({});
+    expect(validateOrderForm({ ...base, items: [item] }, {})).toEqual({});
+  });
+
+  it("só oferece condição de pagamento quando há valor a pagar", () => {
+    expect(hasPayableTotal(0)).toBe(false);
+    expect(hasPayableTotal(-5)).toBe(false);
+    expect(hasPayableTotal(15000)).toBe(true);
   });
 
   it("aponta cada campo com problema usando as chaves da API", () => {
@@ -480,6 +487,26 @@ describe("histórico", () => {
     expect(describeEvent({ type: "QUOTE_AMENDED", fromValue: null, toValue: null }).detail).toBe(
       "Itens alterados",
     );
+  });
+
+  it("primeiros itens de uma OS aberta sem itens não são chamados de aditivo", () => {
+    // O servidor formata com espaço não separável (U+00A0) depois do R$.
+    expect(
+      describeEvent({
+        type: "QUOTE_AMENDED",
+        fromValue: "R$\u00a00,00",
+        toValue: "R$\u00a0430,00",
+      }),
+    ).toEqual({ title: "Itens incluídos", detail: "R$\u00a00,00 → R$\u00a0430,00" });
+    // Com motivo (recolocou itens depois de esvaziar) continua sendo aditivo.
+    expect(
+      describeEvent({
+        type: "QUOTE_AMENDED",
+        fromValue: "R$\u00a00,00",
+        toValue: "R$\u00a0430,00",
+        note: "Refeito",
+      }).title,
+    ).toBe("Orçamento alterado (aditivo)");
   });
 
   it("destaca falhas, aditivos e aprovações na linha do tempo", () => {

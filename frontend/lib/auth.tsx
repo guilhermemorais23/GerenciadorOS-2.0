@@ -5,8 +5,6 @@ import { ApiError, apiFetch } from "./api";
 
 /** Mesmas permissões do backend (backend/src/shared/permissions.ts). */
 export type Permission =
-  | "users:read"
-  | "users:manage"
   | "customers:read"
   | "customers:write"
   | "technicians:read"
@@ -40,7 +38,13 @@ export type Session =
   | (SessionBase & { kind: "platform" })
   | (SessionBase & {
       kind: "organization";
-      organization: { id: string; name: string; slug: string };
+      organization: {
+        id: string;
+        name: string;
+        slug: string;
+        /** 1º acesso: a empresa ainda não passou pelas boas-vindas (só vem true para quem gerencia). */
+        needsSetup?: boolean;
+      };
       plan: "BASIC" | "TEAM";
       addons: string[];
     });

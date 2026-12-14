@@ -121,12 +121,11 @@ e serão registrados em `src/app.ts` sob o prefixo `/api/v1`.
 
 ## Autenticação
 
-| Rota                       | O que faz                                                                          |
-| -------------------------- | ---------------------------------------------------------------------------------- |
-| `POST /api/v1/auth/login`  | `{ email, password }` → dados do usuário, empresa e permissões + cookie de sessão  |
-| `POST /api/v1/auth/logout` | Encerra a sessão atual (sempre 204)                                                |
-| `GET /api/v1/auth/me`      | Quem está logado (401 se não houver sessão válida)                                 |
-| `GET /api/v1/users`        | Usuários **da empresa da sessão** (`?page=&pageSize=&search=`); exige `users:read` |
+| Rota                       | O que faz                                                                         |
+| -------------------------- | --------------------------------------------------------------------------------- |
+| `POST /api/v1/auth/login`  | `{ email, password }` → dados do usuário, empresa e permissões + cookie de sessão |
+| `POST /api/v1/auth/logout` | Encerra a sessão atual (sempre 204)                                               |
+| `GET /api/v1/auth/me`      | Quem está logado (401 se não houver sessão válida)                                |
 
 **Como funciona a sessão**
 

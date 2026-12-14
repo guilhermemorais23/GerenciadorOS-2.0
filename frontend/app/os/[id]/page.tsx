@@ -645,6 +645,14 @@ export default function OrderDetailsPage() {
             {order.items.length === 0 ? (
               <div className="detail-empty">
                 <Package size={18} /> Nenhum item registrado nesta OS.
+                {order.permissions.canEdit && order.permissions.canEditItems && !finished && (
+                  <>
+                    {" "}
+                    <Link className="text-link" href={editHref}>
+                      Incluir serviços e materiais
+                    </Link>
+                  </>
+                )}
               </div>
             ) : (
               <div className="os-table-scroll">

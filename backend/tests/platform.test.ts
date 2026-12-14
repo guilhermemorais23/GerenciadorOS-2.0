@@ -98,7 +98,7 @@ describe("acesso às rotas da plataforma", () => {
 
   it("dono da plataforma não acessa rotas de negócio da empresa -> 403", async () => {
     const cookie = await platformAdminCookie();
-    const res = await app.inject({ method: "GET", url: "/api/v1/users", headers: { cookie } });
+    const res = await app.inject({ method: "GET", url: "/api/v1/customers", headers: { cookie } });
     expect(res.statusCode).toBe(403);
   });
 
@@ -372,7 +372,7 @@ describe("planos", () => {
 
     const res = await app.inject({
       method: "GET",
-      url: "/api/v1/users",
+      url: "/api/v1/technicians",
       headers: { cookie: ownerCookie },
     });
     expect(res.statusCode).toBe(403);

@@ -81,9 +81,13 @@ export function canApproveQuote(role: string, quoteStatus: string): boolean {
   return MANAGEMENT_ROLES.includes(role) && isQuoteDraft(quoteStatus);
 }
 
-/** Depois de aprovado, mudar os itens exige motivo (fica no histórico como aditivo). */
-export function itemsChangeNeedsReason(quoteStatus: string): boolean {
-  return quoteStatus === "APPROVED";
+/**
+ * Depois de aprovado, mudar os itens exige motivo (fica no histórico como aditivo).
+ * Exceção: OS aprovada que ainda não tem nenhum item (aberta sem itens) — incluir os
+ * primeiros itens não é aditivo, é o preenchimento inicial.
+ */
+export function itemsChangeNeedsReason(quoteStatus: string, hasItems: boolean): boolean {
+  return quoteStatus === "APPROVED" && hasItems;
 }
 
 /** Próximos status que ESTE usuário pode escolher (o botão da tela usa a mesma lista). */

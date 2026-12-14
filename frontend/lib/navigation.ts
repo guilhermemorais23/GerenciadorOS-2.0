@@ -11,7 +11,6 @@ import {
   LayoutDashboard,
   MapPin,
   Settings,
-  ShieldCheck,
   UserRound,
   Users,
   Wrench,
@@ -91,12 +90,6 @@ export const navGroups: NavGroup[] = [
   {
     section: "CONFIGURAÇÕES",
     items: [
-      {
-        label: "Usuários e Permissões",
-        icon: ShieldCheck,
-        href: "/usuarios",
-        permission: "users:read",
-      },
       {
         label: "Configurações",
         icon: Settings,

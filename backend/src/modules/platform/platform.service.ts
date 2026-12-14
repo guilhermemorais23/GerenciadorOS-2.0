@@ -366,6 +366,7 @@ export class PlatformService {
           name: user.organization!.name,
           slug: user.organization!.slug,
         },
+        setupCompleted: user.organization!.setupCompletedAt !== null,
         plan: user.organization!.plan,
         addons,
         permissions: effectivePermissions(

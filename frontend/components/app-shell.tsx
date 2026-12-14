@@ -26,6 +26,8 @@ import { initials, ROLE_LABELS, useAuth, type Session } from "@/lib/auth";
 import { BackLink } from "@/components/ui";
 import { BrandLogo } from "@/components/brand-logo";
 import { NotificationMenu } from "@/components/notification-menu";
+import { WelcomeScreen } from "@/components/welcome-screen";
+import { needsSetupScreen } from "@/lib/empresa";
 import { GlobalSearch } from "@/components/global-search";
 import { useThemePreference } from "@/components/theme-sync";
 import { THEME_OPTIONS, type ThemePreference } from "@/lib/theme";
@@ -86,6 +88,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     );
   }
 
+  // 1º acesso da empresa: tela de boas-vindas no lugar do sistema (o servidor só manda
+  // needsSetup para quem pode gerenciar; técnico, gestor e plataforma nunca veem).
+  if (needsSetupScreen(state.session)) {
+    return <WelcomeScreen userName={state.session.user.name} />;
+  }
+
   return <ShellLayout session={state.session}>{children}</ShellLayout>;
 }
 
@@ -140,8 +148,8 @@ function ShellLayout({ session, children }: { session: Session; children: ReactN
           <button
             className="sidebar-toggle"
             onClick={() => setCollapsed(!collapsed)}
-            title="Recolher menu"
-            aria-label="Recolher menu"
+            title={isCollapsed ? "Expandir menu" : "Recolher menu"}
+            aria-label={isCollapsed ? "Expandir menu" : "Recolher menu"}
           >
             <Menu size={17} />
           </button>
@@ -203,12 +211,6 @@ function ShellLayout({ session, children }: { session: Session; children: ReactN
             );
           })}
         </nav>
-        <div className="sidebar-bottom">
-          <button className="nav-item" onClick={() => setCollapsed(!collapsed)}>
-            <Menu size={18} />
-            {!isCollapsed && <span>Recolher menu</span>}
-          </button>
-        </div>
       </aside>
       <div className="main-area">
         <header className="topbar">

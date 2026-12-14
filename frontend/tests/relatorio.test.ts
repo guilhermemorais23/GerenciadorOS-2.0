@@ -426,42 +426,26 @@ describe("Configurações › Relatório PDF", () => {
     expect(settingsDraftFrom(settings)).toEqual({
       template: "CLASSIC",
       brandColor: "#1264ed",
-      document: "11.222.333/0001-81",
-      phone: "(83) 99999-8888",
-      email: "contato@climatiza.com",
-      address: "",
       warrantyTerms: "",
       options: { ...ALL_REPORT_OPTIONS, showPayment: false },
     });
   });
 
-  it("valida documento, telefone, e-mail e tamanhos", () => {
+  it("valida cor e tamanho da garantia", () => {
     const draft = settingsDraftFrom(settings);
     expect(validateReportSettings(draft)).toEqual({});
     const bad: ReportSettingsDraft = {
       ...draft,
       brandColor: "azul",
-      document: "11.222.333/0001-00",
-      phone: "8399",
-      email: "x@",
-      address: "a".repeat(201),
       warrantyTerms: "b".repeat(301),
     };
     expect(Object.keys(validateReportSettings(bad)).sort()).toEqual([
-      "address",
       "brandColor",
-      "document",
-      "email",
-      "phone",
       "warrantyTerms",
     ]);
-    // Campos vazios são permitidos (apagam o dado).
-    expect(validateReportSettings({ ...draft, document: "", phone: "", email: "" })).toEqual({});
-    // CPF válido também serve (empresa individual).
-    expect(validateReportSettings({ ...draft, document: "123.456.789-09" })).toEqual({});
   });
 
-  it("manda só o que mudou, com números puros e null para apagar", () => {
+  it("manda só o que mudou e null para apagar (sem dados da empresa)", () => {
     const saved = settingsDraftFrom(settings);
     expect(reportSettingsPayload(saved, saved)).toEqual({});
     expect(
@@ -470,21 +454,14 @@ describe("Configurações › Relatório PDF", () => {
           ...saved,
           template: "BAND",
           brandColor: "#0F7A55",
-          phone: "(83) 3333-4444",
-          document: "",
-          email: " NOVO@Climatiza.com ",
-          address: " Rua A, 10 ",
-          warrantyTerms: "  ",
+          warrantyTerms: " Garantia de 90 dias ",
         },
         saved,
       ),
     ).toEqual({
       template: "BAND",
       brandColor: "#0f7a55",
-      phone: "8333334444",
-      document: null,
-      email: "novo@climatiza.com",
-      address: "Rua A, 10",
+      warrantyTerms: "Garantia de 90 dias",
     });
   });
 
