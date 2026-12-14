@@ -1442,7 +1442,6 @@ export class WorkOrdersService {
     });
   }
 
-  /** Registra uma linha no histórico da OS (auditoria). */
   /**
    * A OS já teve itens antes (mesmo estando vazia agora)? Sinal confiável: todo esvaziamento
    * e todo preenchimento de OS aprovada gravam um evento QUOTE_AMENDED. OS vinda de
@@ -1455,6 +1454,7 @@ export class WorkOrdersService {
     return count > 0;
   }
 
+  /** Registra uma linha no histórico da OS (auditoria). */
   private async event(
     tx: Prisma.TransactionClient,
     actor: Actor,

@@ -949,8 +949,10 @@ export function describeEvent(
       const totals =
         event.fromValue && event.toValue ? `${event.fromValue} → ${event.toValue}` : "";
       const reason = event.note?.trim() ? `Motivo: ${event.note.trim()}` : "";
+      // Primeiros itens de uma OS aberta sem itens: partem de R$ 0,00 e não pedem motivo.
+      const firstItems = !reason && /^R\$\s0,00$/.test(event.fromValue ?? "");
       return {
-        title: "Orçamento alterado (aditivo)",
+        title: firstItems ? "Itens incluídos" : "Orçamento alterado (aditivo)",
         detail: [totals, reason].filter(Boolean).join(" · ") || "Itens alterados",
       };
     }

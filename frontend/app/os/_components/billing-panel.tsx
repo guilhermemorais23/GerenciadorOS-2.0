@@ -60,7 +60,8 @@ export function BillingPanel({
     <Panel>
       <div className="detail-panel-title">
         <h2>Pagamento</h2>
-        {billing?.permissions.canEditTerms && (
+        {/* Sem valor não há o que dividir: a condição só muda depois que entram itens. */}
+        {billing?.permissions.canEditTerms && totalCents > 0 && (
           <button
             type="button"
             className="btn-secondary"

@@ -2,6 +2,7 @@
 
 import { Loader2, RefreshCw } from "lucide-react";
 import { CompanyForm } from "@/components/company-form";
+import { useAuth } from "@/lib/auth";
 import { companyPaths, type Company } from "@/lib/empresa";
 import { useApiQuery } from "@/lib/use-api";
 
@@ -10,6 +11,8 @@ import { useApiQuery } from "@/lib/use-api";
  * Mesmo formulário das boas-vindas. Vazio fica vazio: nada aqui é dado de exemplo.
  */
 export function CompanySettingsSection() {
+  // Depois de salvar, relê a sessão: o nome da empresa no menu lateral muda na hora.
+  const { refresh } = useAuth();
   const query = useApiQuery<Company>(companyPaths.company);
   return (
     <>
@@ -18,7 +21,7 @@ export function CompanySettingsSection() {
         <p>Estas informações aparecem nos relatórios em PDF enviados aos clientes.</p>
       </div>
       {query.data ? (
-        <CompanyForm initial={query.data} mode="settings" onDone={() => undefined} />
+        <CompanyForm initial={query.data} mode="settings" onDone={() => void refresh()} />
       ) : query.error ? (
         <div className="cad-notice danger" role="alert">
           {query.error.status === 403

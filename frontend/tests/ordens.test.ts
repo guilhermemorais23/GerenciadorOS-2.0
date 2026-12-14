@@ -489,6 +489,26 @@ describe("histórico", () => {
     );
   });
 
+  it("primeiros itens de uma OS aberta sem itens não são chamados de aditivo", () => {
+    // O servidor formata com espaço não separável (U+00A0) depois do R$.
+    expect(
+      describeEvent({
+        type: "QUOTE_AMENDED",
+        fromValue: "R$\u00a00,00",
+        toValue: "R$\u00a0430,00",
+      }),
+    ).toEqual({ title: "Itens incluídos", detail: "R$\u00a00,00 → R$\u00a0430,00" });
+    // Com motivo (recolocou itens depois de esvaziar) continua sendo aditivo.
+    expect(
+      describeEvent({
+        type: "QUOTE_AMENDED",
+        fromValue: "R$\u00a00,00",
+        toValue: "R$\u00a0430,00",
+        note: "Refeito",
+      }).title,
+    ).toBe("Orçamento alterado (aditivo)");
+  });
+
   it("destaca falhas, aditivos e aprovações na linha do tempo", () => {
     expect(eventTone("REPORT_SEND_FAILED")).toBe("danger");
     expect(eventTone("REPORT_FAILED")).toBe("danger");
