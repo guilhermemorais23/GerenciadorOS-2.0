@@ -14,10 +14,14 @@ export type MailMessage = {
   text: string;
   html: string;
   attachments?: MailAttachment[];
+  /** Mensagem com link/segredo (ex.: convite): o LogMailer nunca grava o texto dela. */
+  confidential?: boolean;
 };
 
 /** Quem envia e-mails. Trocável nos testes por um que só guarda em memória. */
 export interface Mailer {
+  /** false = não entrega de verdade (só registra no log). Ausente = entrega. */
+  readonly delivers?: boolean;
   send(message: MailMessage): Promise<void>;
 }
 
@@ -62,9 +66,19 @@ export class ResendMailer implements Mailer {
 
 /** Sem chave do Resend (desenvolvimento): só registra no log o que seria enviado. */
 export class LogMailer implements Mailer {
+  readonly delivers = false;
+
   constructor(private readonly log: FastifyBaseLogger) {}
 
   async send(message: MailMessage) {
+    if (message.confidential) {
+      // Convite: o texto traz o link de acesso, então nem assunto com texto nem corpo vão ao log.
+      this.log.info(
+        { kind: "convite", textChars: message.text.length },
+        "E-mail de convite NÃO enviado (RESEND_API_KEY vazio) — conteúdo omitido por conter link de acesso",
+      );
+      return;
+    }
     // Com anexo = relatório da OS para o cliente; sem anexo = alerta da plataforma.
     const kind = message.attachments?.length ? "relatório" : "alerta";
     this.log.info(

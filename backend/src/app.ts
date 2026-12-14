@@ -126,7 +126,12 @@ export async function buildApp({
   });
   // Cadastros (Fase C): clientes, técnicos (só plano Equipe) e serviços.
   await app.register(customersRoutes, { prefix: "/api/v1/customers", prisma });
-  await app.register(techniciansRoutes, { prefix: "/api/v1/technicians", prisma });
+  await app.register(techniciansRoutes, {
+    prefix: "/api/v1/technicians",
+    prisma,
+    appUrl: config.APP_URL,
+    mailer: appMailer,
+  });
   await app.register(servicesRoutes, { prefix: "/api/v1/services", prisma });
   // Equipamentos dos clientes (Fase G).
   await app.register(equipmentRoutes, { prefix: "/api/v1/equipment", prisma });

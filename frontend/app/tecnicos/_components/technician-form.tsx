@@ -30,6 +30,7 @@ import {
 } from "@/lib/cadastros";
 import { formatPhone, maskPhone, onlyDigits } from "@/lib/format";
 import { useApiQuery } from "@/lib/use-api";
+import { TechnicianAccessCard } from "./technician-access";
 
 const LIST_HREF = "/tecnicos";
 /** Campos que têm lugar para mostrar erro embaixo. */
@@ -86,6 +87,8 @@ function initialValues(technician?: Technician): TechnicianInput {
 
 function TechnicianForm({ initial, specialties }: { initial?: Technician; specialties: string[] }) {
   const router = useRouter();
+  const { can } = useAuth();
+  const canInvite = can("users:manage");
   const [values, setValues] = useState<TechnicianInput>(() => initialValues(initial));
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState("");
@@ -121,8 +124,9 @@ function TechnicianForm({ initial, specialties }: { initial?: Technician; specia
     setSaving(true);
     try {
       if (initial) await techniciansApi.update(initial.id, body);
-      else await techniciansApi.create(body);
-      router.push(LIST_HREF);
+      const created = initial ? null : await techniciansApi.create(body);
+      // Quem pode convidar vai direto para a edição do técnico novo, onde o convite aparece.
+      router.push(created && canInvite ? `${LIST_HREF}/${created.id}` : LIST_HREF);
     } catch (err) {
       setSaving(false);
       const fromServer = fieldErrorsFromApi(err);
@@ -227,20 +231,6 @@ function TechnicianForm({ initial, specialties }: { initial?: Technician; specia
           </Field>
         </div>
 
-        {/* O convite para o técnico usar o app ainda não existe: card só informativo. */}
-        <div className="cad-card">
-          <div>
-            <b>Acesso ao aplicativo — em breve</b>
-            <p>
-              Em breve: mandar um convite para o técnico entrar e ver só as OS dele. Hoje o técnico
-              é só um cadastro para você atribuir as OS.
-            </p>
-          </div>
-          <button type="button" className="btn-secondary" disabled>
-            Convidar · em breve
-          </button>
-        </div>
-
         {formError && <FormError message={formError} />}
 
         <div className="new-os-actions">
@@ -252,6 +242,13 @@ function TechnicianForm({ initial, specialties }: { initial?: Technician; specia
           </button>
         </div>
       </form>
+
+      {canInvite && !initial && (
+        <p className="cad-field-hint">
+          O convite para o técnico entrar no aplicativo aparece depois de salvar o cadastro.
+        </p>
+      )}
+      {canInvite && initial && !initial.archivedAt && <TechnicianAccessCard technician={initial} />}
 
       {initial && (
         <ArchiveZone

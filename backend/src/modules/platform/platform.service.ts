@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type { PrismaClient } from "../../database.js";
 import { AppError } from "../../errors/app-error.js";
 import { normalizeEmail } from "../../shared/email.js";
@@ -8,15 +8,23 @@ import { hashPassword } from "../auth/password.js";
 import { generateSessionToken, hashSessionToken } from "../auth/session-token.js";
 import { toSessionResponse } from "../auth/auth.service.js";
 import type { PlatformAlerts } from "../alerts/platform-alerts.js";
+import {
+  INVITATION_DAYS,
+  buildInvitationUrl,
+  generateInvitationToken,
+  hashInvitationToken,
+} from "./invitation-token.js";
 
-const INVITATION_DAYS = 7;
 const invalidInvitation = () =>
   new AppError(
     400,
     "INVITATION_INVALID",
     "Convite inválido ou expirado. Peça um novo link a quem te convidou.",
   );
-const tokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
+const tokenHash = hashInvitationToken;
+/** Convite de técnico só vale enquanto a empresa está no plano Equipe. */
+const teamPlanOk = (invitation: { role: string; organization: { plan: string } }) =>
+  invitation.role !== "TECHNICIAN" || invitation.organization.plan === "TEAM";
 const slugBase = (name: string) =>
   name
     .normalize("NFD")
@@ -150,7 +158,7 @@ export class PlatformService {
         "Este e-mail já está sendo usado por uma conta.",
       );
     }
-    const token = randomBytes(32).toString("base64url");
+    const token = generateInvitationToken();
     const expiresAt = new Date(Date.now() + INVITATION_DAYS * 24 * 60 * 60 * 1000);
     const orgId = await this.prisma.$transaction(async (tx) => {
       const organization = await tx.organization.create({
@@ -249,11 +257,12 @@ export class PlatformService {
       owner.archivedAt
     )
       throw invalidInvitation();
-    const token = randomBytes(32).toString("base64url");
+    const token = generateInvitationToken();
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
       await tx.invitation.updateMany({
-        where: { organizationId, usedAt: null, revokedAt: null },
+        // Só os convites do responsável: convites de técnicos seguem valendo.
+        where: { organizationId, role: "OWNER", usedAt: null, revokedAt: null },
         data: { revokedAt: now },
       });
       await tx.invitation.create({
@@ -273,22 +282,27 @@ export class PlatformService {
   async inspectInvitation(token: string) {
     const invitation = await this.prisma.invitation.findUnique({
       where: { tokenHash: tokenHash(token) },
-      include: {
-        organization: { include: { users: { where: { role: "OWNER" }, select: { name: true } } } },
-      },
+      include: { organization: true },
     });
     if (
       !invitation ||
       invitation.usedAt ||
       invitation.revokedAt ||
       invitation.expiresAt <= new Date() ||
-      invitation.organization.status !== "ACTIVE"
+      invitation.organization.status !== "ACTIVE" ||
+      !teamPlanOk(invitation)
     )
       throw invalidInvitation();
+    // Nome da conta convidada (responsável ou técnico), para a tela dar boas-vindas.
+    const account = await this.prisma.user.findFirst({
+      where: { organizationId: invitation.organizationId, email: invitation.email },
+      select: { name: true },
+    });
     return {
       organization: { id: invitation.organization.id, name: invitation.organization.name },
       email: invitation.email,
-      ownerName: invitation.organization.users[0]?.name ?? "",
+      ownerName: account?.name ?? "",
+      role: invitation.role,
     };
   }
 
@@ -307,7 +321,8 @@ export class PlatformService {
       invitation.usedAt ||
       invitation.revokedAt ||
       invitation.expiresAt <= new Date() ||
-      invitation.organization.status !== "ACTIVE"
+      invitation.organization.status !== "ACTIVE" ||
+      !teamPlanOk(invitation)
     )
       throw invalidInvitation();
     const passwordHash = await hashPassword(password);
@@ -337,19 +352,32 @@ export class PlatformService {
       });
       if (!account?.organization || account.organization.status !== "ACTIVE")
         throw invalidInvitation();
+      if (invitation.role === "TECHNICIAN") {
+        // Convite de técnico: o cadastro precisa existir e estar ativo; o nome vale nos dois lugares.
+        const technician = await tx.technician.findFirst({
+          where: { userId: account.id, organizationId: invitation.organizationId },
+          select: { id: true, name: true, archivedAt: true },
+        });
+        if (!technician || technician.archivedAt) throw invalidInvitation();
+        if (name && name.trim() !== technician.name) {
+          await tx.technician.update({ where: { id: technician.id }, data: { name: name.trim() } });
+        }
+      }
       await tx.session.create({
         data: { tokenHash: hashSessionToken(sessionToken), userId: account.id, expiresAt },
       });
       return account;
     });
     // Avisa o dono da plataforma por e-mail, sem atrasar a resposta para quem aceitou.
-    void this.alerts?.organizationActivated({
-      organizationId: user.organization!.id,
-      organizationName: user.organization!.name,
-      ownerName: user.name,
-      ownerEmail: user.email,
-      at: acceptedAt,
-    });
+    // O aviso é só da ativação da empresa (responsável), não de cada técnico que entra.
+    if (invitation.role === "OWNER")
+      void this.alerts?.organizationActivated({
+        organizationId: user.organization!.id,
+        organizationName: user.organization!.name,
+        ownerName: user.name,
+        ownerEmail: user.email,
+        at: acceptedAt,
+      });
     const addons = user.organization!.addons.map((addon) => addon.addon);
     return {
       token: sessionToken,
@@ -379,6 +407,6 @@ export class PlatformService {
   }
 
   private invitationUrl(token: string) {
-    return `${this.appUrl.replace(/\/$/, "")}/convite/${token}`;
+    return buildInvitationUrl(this.appUrl, token);
   }
 }

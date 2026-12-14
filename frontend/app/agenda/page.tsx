@@ -64,7 +64,8 @@ export default function AgendaPage() {
   const session = state.status === "authenticated" ? state.session : null;
   // Mudar a data e abrir OS são da gestão (o técnico só acompanha a própria agenda).
   const canManage = canOpenOrders(session?.user.role, session?.permissions ?? []);
-  const canSeeTeam = can("technicians:read");
+  // O técnico só vê as próprias OS: filtrar por técnico não serve e expõe os colegas.
+  const canSeeTeam = can("technicians:read") && session?.user.role !== "TECHNICIAN";
 
   const [view, setView] = useState<View>("Semana");
   const [anchor, setAnchor] = useState(() => startOfDay(new Date()));

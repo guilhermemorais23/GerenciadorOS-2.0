@@ -5,6 +5,8 @@ import { ApiError, apiFetch } from "./api";
 
 /** Mesmas permissões do backend (backend/src/shared/permissions.ts). */
 export type Permission =
+  | "users:read"
+  | "users:manage"
   | "customers:read"
   | "customers:write"
   | "technicians:read"

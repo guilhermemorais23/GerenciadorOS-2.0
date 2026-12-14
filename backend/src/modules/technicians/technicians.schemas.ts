@@ -23,6 +23,11 @@ const technicianFields = {
   notes: optionalText(1000),
 };
 
+/** Convite de acesso: e-mail obrigatório (vira o login). */
+export const inviteTechnicianSchema = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email("E-mail inválido.").max(254)),
+});
+
 export const createTechnicianSchema = z.object(technicianFields);
 export type CreateTechnicianInput = z.infer<typeof createTechnicianSchema>;
 
