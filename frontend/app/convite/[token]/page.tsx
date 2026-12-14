@@ -2,7 +2,8 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { Activity, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { BrandMark } from "@/components/brand-logo";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -69,9 +70,8 @@ export default function AcceptInvitationPage() {
     <main className="grid min-h-screen place-items-center p-5">
       <section className="w-full max-w-lg space-y-5 rounded-2xl border border-slate-700 bg-slate-900 p-7 shadow-2xl">
         <div className="flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-blue-950 text-blue-300">
-            <Activity size={22} />
-          </span>
+          {/* Primeira tela que o cliente vê: a mesma logo do sistema. */}
+          <BrandMark size={40} />
           <div>
             <b>Gerenciador OS</b>
             <p className="text-xs text-slate-400">Ativação de acesso</p>

@@ -125,6 +125,17 @@ input {
   padding: 7px;
   border-radius: 8px;
 }
+/* Menu recolhido: logo e botão não cabem lado a lado, então o botão vai para baixo da logo.
+   Ele é o único jeito de abrir o menu de volta. */
+.sidebar-collapsed .brand {
+  height: auto;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 0 8px;
+}
+.sidebar-collapsed .sidebar-toggle {
+  margin-left: 0;
+}
 .company-switch {
   display: flex;
   align-items: center;
@@ -196,11 +207,6 @@ input {
 .sidebar-collapsed .nav-item {
   justify-content: center;
   padding: 11px 8px;
-}
-.sidebar-bottom {
-  margin-top: auto;
-  border-top: 1px solid var(--borda-1a2b40);
-  padding-top: 10px;
 }
 .main-area {
   min-width: 0;
@@ -816,8 +822,7 @@ tbody td small {
   .sidebar-toggle,
   .company-switch,
   .nav-label,
-  .nav-item span,
-  .sidebar-bottom button:not(svg) {
+  .nav-item span {
     display: none;
   }
   .nav-item {
@@ -3974,8 +3979,7 @@ a.text-link,
   .app-shell .sidebar .nav-item span {
     display: inline;
   }
-  .app-shell .sidebar .sidebar-toggle,
-  .app-shell .sidebar .sidebar-bottom {
+  .app-shell .sidebar .sidebar-toggle {
     display: none;
   }
   .app-shell .drawer-close {

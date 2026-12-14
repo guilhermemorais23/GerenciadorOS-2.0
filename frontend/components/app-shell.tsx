@@ -140,8 +140,8 @@ function ShellLayout({ session, children }: { session: Session; children: ReactN
           <button
             className="sidebar-toggle"
             onClick={() => setCollapsed(!collapsed)}
-            title="Recolher menu"
-            aria-label="Recolher menu"
+            title={isCollapsed ? "Expandir menu" : "Recolher menu"}
+            aria-label={isCollapsed ? "Expandir menu" : "Recolher menu"}
           >
             <Menu size={17} />
           </button>
@@ -203,12 +203,6 @@ function ShellLayout({ session, children }: { session: Session; children: ReactN
             );
           })}
         </nav>
-        <div className="sidebar-bottom">
-          <button className="nav-item" onClick={() => setCollapsed(!collapsed)}>
-            <Menu size={18} />
-            {!isCollapsed && <span>Recolher menu</span>}
-          </button>
-        </div>
       </aside>
       <div className="main-area">
         <header className="topbar">
