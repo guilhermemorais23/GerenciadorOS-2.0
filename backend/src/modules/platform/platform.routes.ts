@@ -17,6 +17,8 @@ import {
 import { PlatformService } from "./platform.service.js";
 import type { PlatformAlerts } from "../alerts/platform-alerts.js";
 import { PlatformMetricsService } from "./platform-metrics.service.js";
+import { searchQuerySchema } from "../search/search.schemas.js";
+import { PlatformSearchService } from "./platform-search.service.js";
 import { SystemErrorsService } from "./system-errors.service.js";
 
 export type PlatformRoutesOptions = {
@@ -62,6 +64,20 @@ export async function platformRoutes(app: FastifyInstance, opts: PlatformRoutesO
   // Métricas do negócio para o painel do dono da plataforma.
   const metrics = new PlatformMetricsService(opts.prisma);
   app.get("/metrics", { preHandler: platformOnly }, async () => metrics.summary());
+
+  // Busca da barra do topo: empresas e erros. Mesmo limite por minuto da busca das empresas.
+  const platformSearch = new PlatformSearchService(opts.prisma);
+  app.get(
+    "/search",
+    {
+      preHandler: platformOnly,
+      config: { rateLimit: { max: 120, timeWindow: "1 minute" } },
+    },
+    async (request) => {
+      const { q } = parse(searchQuerySchema, request.query);
+      return platformSearch.search(q);
+    },
+  );
 
   // Erros inesperados agrupados (painel /plataforma/erros).
   const errors = new SystemErrorsService(opts.prisma);

@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { CheckCircle2, ChevronDown, ChevronUp, Loader2, TriangleAlert } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 
@@ -20,7 +22,8 @@ type SystemError = {
 type ErrorList = {
   items: SystemError[];
   total: number;
-  open: number;
+  /** null quando a tela mostra um erro só (aberto pela busca). */
+  open: number | null;
   page: number;
   pageSize: number;
 };
@@ -35,13 +38,33 @@ const TABS: { id: Status; label: string }[] = [
 const when = (iso: string) =>
   new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
-/** Painel de erros inesperados do sistema, agrupados, para o dono da plataforma. */
+/** Um erro só, com o stack, como vem de GET /api/v1/platform/errors/:id. */
+type SystemErrorDetail = SystemError & { stack: string | null };
+
+const NO_STACK = "(sem detalhes técnicos)";
+
 export default function PlatformErrorsPage() {
+  return (
+    // useSearchParams exige Suspense no Next.
+    <Suspense fallback={null}>
+      <ErrorsFromUrl />
+    </Suspense>
+  );
+}
+
+/** ?erro=id (vem da busca do topo) abre a tela só com aquele erro, já com os detalhes. */
+function ErrorsFromUrl() {
+  const focusId = useSearchParams().get("erro");
+  return <PlatformErrors key={focusId ?? "lista"} focusId={focusId} />;
+}
+
+/** Painel de erros inesperados do sistema, agrupados, para o dono da plataforma. */
+function PlatformErrors({ focusId }: { focusId: string | null }) {
   const [status, setStatus] = useState<Status>("open");
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<ErrorList | null>(null);
   const [error, setError] = useState("");
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(focusId);
   const [stack, setStack] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   // Muda para forçar recarregar a lista depois de resolver um erro.
@@ -49,7 +72,15 @@ export default function PlatformErrorsPage() {
 
   useEffect(() => {
     let cancelled = false;
-    apiFetch<ErrorList>(`/api/v1/platform/errors?status=${status}&page=${page}&pageSize=20`)
+    const request: Promise<ErrorList> = focusId
+      ? apiFetch<SystemErrorDetail>(`/api/v1/platform/errors/${encodeURIComponent(focusId)}`).then(
+          (item) => {
+            if (!cancelled) setStack({ [item.id]: item.stack ?? NO_STACK });
+            return { items: [item], total: 1, open: null, page: 1, pageSize: 20 };
+          },
+        )
+      : apiFetch<ErrorList>(`/api/v1/platform/errors?status=${status}&page=${page}&pageSize=20`);
+    request
       .then((data) => {
         if (cancelled) return;
         setResult(data);
@@ -62,7 +93,7 @@ export default function PlatformErrorsPage() {
     return () => {
       cancelled = true;
     };
-  }, [status, page, reloadKey]);
+  }, [focusId, status, page, reloadKey]);
 
   // Abre/fecha os detalhes; busca o stack só na primeira vez.
   async function toggle(id: string) {
@@ -71,7 +102,7 @@ export default function PlatformErrorsPage() {
     if (stack[id] !== undefined) return;
     try {
       const detail = await apiFetch<{ stack: string | null }>(`/api/v1/platform/errors/${id}`);
-      setStack((s) => ({ ...s, [id]: detail.stack ?? "(sem detalhes técnicos)" }));
+      setStack((s) => ({ ...s, [id]: detail.stack ?? NO_STACK }));
     } catch {
       setStack((s) => ({ ...s, [id]: "Não foi possível carregar os detalhes." }));
     }
@@ -100,27 +131,36 @@ export default function PlatformErrorsPage() {
         </p>
       </header>
 
-      <div className="flex flex-wrap gap-2" role="tablist">
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            role="tab"
-            aria-selected={status === tab.id}
-            onClick={() => {
-              setStatus(tab.id);
-              setPage(1);
-            }}
-            className={`rounded-lg border px-4 py-2 text-sm ${
-              status === tab.id
-                ? "border-blue-500 bg-blue-600/20 text-blue-200"
-                : "border-slate-700 text-slate-300 hover:bg-slate-800"
-            }`}
-          >
-            {tab.label}
-            {tab.id === "open" && result ? ` (${result.open})` : ""}
-          </button>
-        ))}
-      </div>
+      {focusId ? (
+        <p className="text-sm text-slate-400">
+          Mostrando só o erro escolhido na busca.{" "}
+          <Link href="/plataforma/erros" className="font-semibold text-blue-300 hover:underline">
+            Ver todos os erros
+          </Link>
+        </p>
+      ) : (
+        <div className="flex flex-wrap gap-2" role="tablist">
+          {TABS.map((tab) => (
+            <button
+              key={tab.id}
+              role="tab"
+              aria-selected={status === tab.id}
+              onClick={() => {
+                setStatus(tab.id);
+                setPage(1);
+              }}
+              className={`rounded-lg border px-4 py-2 text-sm ${
+                status === tab.id
+                  ? "border-blue-500 bg-blue-600/20 text-blue-200"
+                  : "border-slate-700 text-slate-300 hover:bg-slate-800"
+              }`}
+            >
+              {tab.label}
+              {tab.id === "open" && result && result.open !== null ? ` (${result.open})` : ""}
+            </button>
+          ))}
+        </div>
+      )}
 
       {error && (
         <p

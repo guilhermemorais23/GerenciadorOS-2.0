@@ -37,13 +37,12 @@
 - `POST /auth/refresh`
 - `GET /auth/me`
 
-### Organização e usuários
-- `GET /organization`
-- `PATCH /organization`
-- `GET /users`
-- `POST /users`
-- `PATCH /users/:id`
-- `POST /users/:id/invite`
+### Empresa
+- `GET|PATCH /settings/company`
+
+### Busca da barra do topo
+- `GET /search?q=` (usuário de empresa)
+- `GET /platform/search?q=` (dono da plataforma: empresas e erros do sistema)
 
 ### Cadastros
 - `GET|POST /customers`
