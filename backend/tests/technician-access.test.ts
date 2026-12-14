@@ -82,8 +82,14 @@ const invite = (c: Company, techId: string, email: string, cookie = c.owner) =>
   req(cookie, "POST", `/${techId}/access/invite`, { email });
 const tokenOf = (res: { json(): { invitationUrl: string } }) =>
   res.json().invitationUrl.split("/convite/")[1]!;
+// IP fictício diferente a cada aceite: a rota pública tem limite próprio por IP.
 const accept = (token: string, body: object = { password: "senha-nova-123" }) =>
-  app.inject({ method: "POST", url: `/api/v1/invitations/${token}/accept`, payload: body });
+  app.inject({
+    method: "POST",
+    url: `/api/v1/invitations/${token}/accept`,
+    payload: body,
+    remoteAddress: `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`,
+  });
 const email = () => `tec-${uniq()}@teste.local`;
 
 describe("convite do técnico: fluxo completo", () => {
@@ -335,6 +341,31 @@ describe("convite do técnico: regras do servidor", () => {
     // Convite pendente também é cancelado ao arquivar.
     await req(c.owner, "POST", `/${c.other.id}/archive`);
     expect((await accept(pending)).statusCode).toBe(400);
+  });
+
+  it("cancelar o convite de quem nunca entrou volta para NONE (não é acesso removido)", async () => {
+    const c = await company();
+    const login = email();
+    expect((await invite(c, c.tech.id, login)).statusCode).toBe(201);
+    const canceled = await req(c.owner, "DELETE", `/${c.tech.id}/access`);
+    expect(canceled.json()).toMatchObject({ status: "NONE", email: login });
+    const again = await invite(c, c.tech.id, login);
+    expect(again.statusCode).toBe(201);
+    expect(again.json().access.status).toBe("PENDING");
+  });
+
+  it("convidar de novo derruba sessão que tenha sobrado da conta removida", async () => {
+    const c = await company();
+    const login = email();
+    await accept(tokenOf(await invite(c, c.tech.id, login)));
+    await req(c.owner, "DELETE", `/${c.tech.id}/access`);
+    const user = await prisma.user.findUniqueOrThrow({ where: { email: login } });
+    // Simula o login que terminou no mesmo instante da remoção e gravou a sessão depois.
+    await prisma.session.create({
+      data: { tokenHash: sha(uniq()), userId: user.id, expiresAt: new Date(Date.now() + 60_000) },
+    });
+    expect((await invite(c, c.tech.id, login)).statusCode).toBe(201);
+    expect(await prisma.session.count({ where: { userId: user.id } })).toBe(0);
   });
 
   it("remover cancela convite pendente", async () => {

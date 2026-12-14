@@ -61,7 +61,7 @@ export function isPendingInvite(access: TechnicianAccess): boolean {
 export function accessSummary(access: TechnicianAccess): string {
   switch (access.status) {
     case "PENDING":
-      return `Convite enviado, esperando ${access.email ?? "o técnico"} criar a senha. O link vale até ${formatDateTime(access.expiresAt)}.`;
+      return `Convite criado, esperando ${access.email ?? "o técnico"} criar a senha. O link vale até ${formatDateTime(access.expiresAt)}.`;
     case "ACTIVE":
       return access.lastLoginAt
         ? `Acesso ativo com ${access.email ?? "o e-mail cadastrado"}. Último acesso: ${formatDateTime(access.lastLoginAt)}.`

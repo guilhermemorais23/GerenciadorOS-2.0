@@ -107,12 +107,13 @@ export class TechniciansService {
       // Arquivar corta o acesso ao app na mesma transação; desarquivar NÃO devolve o acesso
       // (é preciso convidar de novo).
       await this.prisma.$transaction(async (tx) => {
-        await tx.technician.update({
+        // O vínculo vem do próprio update: um convite feito neste instante também é cortado.
+        const { userId } = await tx.technician.update({
           where: { id, organizationId },
           data: { archivedAt: archived ? new Date() : null },
+          select: { userId: true },
         });
-        if (archived && current.userId)
-          await cutTechnicianAccess(tx, organizationId, current.userId);
+        if (archived && userId) await cutTechnicianAccess(tx, organizationId, userId);
       });
     }
     return this.get(organizationId, id);

@@ -175,32 +175,57 @@ export function TechnicianAccessCard({ technician }: { technician: Technician })
         </div>
       )}
 
+      {pending && confirmingRemove && (
+        <div className="cad-notice warning">
+          O link atual deixa de funcionar e o técnico não consegue criar a senha.
+        </div>
+      )}
+
       {formError && <FormError message={formError} />}
 
       {showEmailField && (
         <div className="new-os-actions">
-          {pending && (
-            <button
-              type="button"
-              className="btn-secondary"
-              disabled={busy}
-              onClick={() => {
-                if (window.confirm("Cancelar o convite? O link atual deixa de funcionar.")) {
-                  void removeAccess();
-                }
-              }}
-            >
-              Cancelar convite
-            </button>
+          {pending && confirmingRemove ? (
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={busy}
+                onClick={() => setConfirmingRemove(false)}
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                className="btn-danger solid"
+                disabled={busy}
+                onClick={() => void removeAccess()}
+              >
+                {busy ? "Aguarde…" : "Sim, cancelar convite"}
+              </button>
+            </>
+          ) : (
+            <>
+              {pending && (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={busy}
+                  onClick={() => setConfirmingRemove(true)}
+                >
+                  Cancelar convite
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={busy}
+                onClick={() => void sendInvite()}
+              >
+                {busy ? "Aguarde…" : accessActionLabel(access.status)}
+              </button>
+            </>
           )}
-          <button
-            type="button"
-            className="btn-primary"
-            disabled={busy}
-            onClick={() => void sendInvite()}
-          >
-            {busy ? "Aguarde…" : accessActionLabel(access.status)}
-          </button>
         </div>
       )}
 

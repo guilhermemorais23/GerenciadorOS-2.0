@@ -98,6 +98,12 @@ export class TechnicianAccessService {
     let accountId = technician.userId;
     try {
       await this.prisma.$transaction(async (tx) => {
+        // Relê dentro da transação: alguém pode ter arquivado o técnico neste instante, e aí
+        // o convite ficaria guardado e voltaria a valer ao desarquivar.
+        const stillActive = await tx.technician.count({
+          where: { id: technician.id, organizationId, archivedAt: null },
+        });
+        if (stillActive !== 1) throw new AppError(409, "ACCESS_CONFLICT", conflictMessage);
         let userId = technician.userId;
         let oldEmail: string | null = null;
         if (!userId) {
@@ -117,16 +123,20 @@ export class TechnicianAccessService {
             select: { email: true },
           });
           oldEmail = user?.email ?? null;
-          // Reaproveita a mesma conta; REMOVED volta limpa (sem senha e desarquivada).
+          // Reaproveita a mesma conta; removida volta limpa (sem senha e desarquivada).
           const reopened = await tx.user.updateMany({
             where: {
               id: userId,
               organizationId,
-              ...(current.status === "REMOVED" ? {} : { passwordHash: null }),
+              // Conta em uso (com senha e não arquivada) nunca é reaberta por aqui.
+              OR: [{ passwordHash: null }, { archivedAt: { not: null } }],
             },
             data: { email, passwordHash: null, archivedAt: null },
           });
           if (reopened.count !== 1) throw new AppError(409, "ACCESS_CONFLICT", conflictMessage);
+          // Login que terminou junto com a remoção pode ter deixado uma sessão: ela não pode
+          // voltar a valer agora que a conta foi reaberta.
+          await tx.session.deleteMany({ where: { userId } });
         }
         // Convites anteriores desta conta (também os do e-mail antigo) deixam de valer.
         const emails = oldEmail && oldEmail !== email ? [oldEmail, email] : [email];
@@ -231,7 +241,10 @@ export class TechnicianAccessService {
       select: { email: true, passwordHash: true, archivedAt: true, lastLoginAt: true },
     });
     if (!user) return { status: "NONE", ...empty };
-    if (user.archivedAt) return { status: "REMOVED", ...empty, email: user.email };
+    if (user.archivedAt) {
+      // Quem nunca entrou só teve o convite cancelado: não é "acesso removido".
+      return { status: user.lastLoginAt ? "REMOVED" : "NONE", ...empty, email: user.email };
+    }
     if (user.passwordHash) {
       return {
         status: "ACTIVE",
