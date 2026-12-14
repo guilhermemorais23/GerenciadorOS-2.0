@@ -441,7 +441,7 @@ export class WorkOrdersService {
         // Aprovar o orçamento: gestão, OS em aberto e orçamento em rascunho.
         canApproveQuote: canWrite && !final && canApproveQuote(actor.role, row.quoteStatus),
         // Mudar itens de orçamento aprovado pede motivo (itemsChangeReason).
-        itemsChangeNeedsReason: itemsChangeNeedsReason(row.quoteStatus),
+        itemsChangeNeedsReason: itemsChangeNeedsReason(row.quoteStatus, row.items.length > 0),
         canReopen: canWrite && canReopen(actor.role, row.status),
         // Fotos e assinatura: quem edita a OS (técnico nas dele), enquanto não concluída.
         canCollect: canWrite && !final,
@@ -507,9 +507,9 @@ export class WorkOrdersService {
         ? [{ kind: "SERVICE", serviceId: service.id, quantity: 1 }]
         : input.items;
     const items = await this.resolveItems(actor, rawItems, []);
-    // OS direta = orçamento aprovado na hora: as mesmas exigências da aprovação (pelo menos
-    // 1 item e nenhum preço a definir).
-    assertQuoteApprovable(items);
+    // OS direta = orçamento aprovado na hora, mas pode nascer SEM itens (total zero, sem
+    // cobranças; os itens entram depois). Havendo itens, nenhum pode estar com preço a definir.
+    if (items.length > 0) assertQuoteApprovable(items);
 
     const scheduledDate = input.scheduledDate ?? null;
     const status: WorkOrderStatus = scheduledDate ? "SCHEDULED" : "OPEN";
@@ -738,7 +738,7 @@ export class WorkOrdersService {
       if (!sameItems(resolved, current.items)) {
         items = resolved;
         data.totalCents = sumItems(items);
-        if (itemsChangeNeedsReason(current.quoteStatus)) {
+        if (itemsChangeNeedsReason(current.quoteStatus, current.items.length > 0)) {
           if (!input.itemsChangeReason) {
             throw invalid(
               "itemsChangeReason",

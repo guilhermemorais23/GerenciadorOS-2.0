@@ -72,26 +72,34 @@ export function optionsFromApi(input: Partial<OptionFields>): Partial<ReportOpti
   return out;
 }
 
+/**
+ * Dados da empresa que saem no cabeçalho do PDF. Compartilhados com Configurações › Empresa
+ * (company-settings): null/"" apaga o campo, CNPJ/CPF e telefone guardam só dígitos.
+ */
+export const companyContactFields = {
+  document: z
+    .union([z.string().max(40), z.null()])
+    .transform((v) => (v ? onlyDigits(v) || null : null))
+    .refine((v) => v === null || v.length === 11 || v.length === 14, "CNPJ ou CPF inválido.")
+    .optional(),
+  phone: z
+    .union([z.string().max(40), z.null()])
+    .transform((v) => (v ? onlyDigits(v) || null : null))
+    .refine((v) => v === null || (v.length >= 10 && v.length <= 11), "Telefone inválido.")
+    .optional(),
+  email: z
+    .union([z.email("E-mail inválido.").max(160), z.literal(""), z.null()])
+    .transform((v) => (v ? v.trim().toLowerCase() : null))
+    .optional(),
+  address: optionalText(200),
+};
+
 /** Configurações › Relatório PDF (e os dados da empresa que saem no cabeçalho). */
 export const updateReportSettingsSchema = z
   .object({
     template: z.enum(REPORT_TEMPLATES, { error: "Modelo inválido." }).optional(),
     brandColor: hexColor.optional(),
-    document: z
-      .union([z.string().max(40), z.null()])
-      .transform((v) => (v ? onlyDigits(v) || null : null))
-      .refine((v) => v === null || v.length === 11 || v.length === 14, "CNPJ ou CPF inválido.")
-      .optional(),
-    phone: z
-      .union([z.string().max(40), z.null()])
-      .transform((v) => (v ? onlyDigits(v) || null : null))
-      .refine((v) => v === null || (v.length >= 10 && v.length <= 11), "Telefone inválido.")
-      .optional(),
-    email: z
-      .union([z.email("E-mail inválido.").max(160), z.literal(""), z.null()])
-      .transform((v) => (v ? v.trim().toLowerCase() : null))
-      .optional(),
-    address: optionalText(200),
+    ...companyContactFields,
     warrantyTerms: optionalText(300),
     // O que sai no PDF (sim/não). Valem para os PRÓXIMOS PDFs gerados.
     ...optionsSchema,

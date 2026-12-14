@@ -1,3 +1,4 @@
+import { companySettingsRoutes } from "./modules/settings/company-settings.routes.js";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { AppConfig } from "./config/env.js";
 import { resolveFromBackend, type PrismaClient } from "./database.js";
@@ -8,7 +9,6 @@ import { PlatformAlerts } from "./modules/alerts/platform-alerts.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
 import { AuthService } from "./modules/auth/auth.service.js";
 import { healthRoutes } from "./modules/health/health.routes.js";
-import { usersRoutes } from "./modules/users/users.routes.js";
 import { customersRoutes } from "./modules/customers/customers.routes.js";
 import { servicesRoutes } from "./modules/services/services.routes.js";
 import { techniciansRoutes } from "./modules/technicians/technicians.routes.js";
@@ -124,7 +124,6 @@ export async function buildApp({
     cookie: { secure: config.COOKIE_SECURE },
     loginRateLimit: { max: config.LOGIN_RATE_LIMIT_MAX, timeWindow: "15 minutes" },
   });
-  await app.register(usersRoutes, { prefix: "/api/v1/users", prisma });
   // Cadastros (Fase C): clientes, técnicos (só plano Equipe) e serviços.
   await app.register(customersRoutes, { prefix: "/api/v1/customers", prisma });
   await app.register(techniciansRoutes, { prefix: "/api/v1/technicians", prisma });
@@ -165,6 +164,7 @@ export async function buildApp({
   await app.register(workOrdersRoutes, { prefix: "/api/v1/work-orders", prisma, reports });
   await app.register(workOrderMediaRoutes, { prefix: "/api/v1/work-orders", ...reportOptions });
   await app.register(reportSettingsRoutes, { prefix: "/api/v1/settings/report", ...reportOptions });
+  await app.register(companySettingsRoutes, { prefix: "/api/v1/settings/company", prisma });
   await app.register(publicReportRoutes, { prefix: "/api/v1/public", ...reportOptions });
   await app.register(notificationsRoutes, { prefix: "/api/v1/notifications", prisma });
   // Orçamentos (Fase F): aprovar cria a OS. Financeiro: a receber e recebidos (das OS).

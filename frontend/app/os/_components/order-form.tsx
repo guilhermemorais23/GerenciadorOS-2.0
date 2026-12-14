@@ -8,8 +8,9 @@
  * - Sem horário (Fase F): a OS tem só uma data opcional ("Data do atendimento").
  * - Itens: o serviço entra com o preço sugerido do cadastro e o valor pode ser editado.
  *   O total mostrado é só prévia — o servidor recalcula ao salvar.
- * - "Nova OS" direta é para urgência: a gestão abre a OS já aprovada e precisa de pelo menos
- *   1 item. O caminho normal é Orçamentos -> Aprovar (que cria a OS sozinho).
+ * - "Nova OS" direta é para urgência: a gestão abre a OS já aprovada. Os itens são
+ *   opcionais (podem entrar depois). Sem valor a pagar, a condição de pagamento não é
+ *   oferecida nem enviada. O caminho normal é Orçamentos -> Aprovar (que cria a OS sozinho).
  * - Perfil Técnico edita só a descrição. Os itens são da gestão em qualquer OS: para o
  *   técnico a lista é só leitura e NÃO vai na requisição.
  * - OS antiga com orçamento em rascunho: não dá para marcar data. Com o orçamento aprovado,
@@ -59,6 +60,7 @@ import {
   PRIORITY_LABELS,
   draftsTotal,
   formatDay,
+  hasPayableTotal,
   formatQuantity,
   isDraftPricePending,
   itemsChanged,
@@ -170,6 +172,8 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
   const activeServices = services.data?.data ?? [];
   const activeTechnicians = technicians.data?.data ?? [];
 
+  const total = draftsTotal(values.items);
+
   /* ---------------------------------------------- itens */
   function addServiceItem(serviceId: string) {
     const service = activeServices.find((s) => s.id === serviceId);
@@ -236,13 +240,16 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
     const found = validateOrderForm(values, {
       itemsLocked,
       scheduleBlocked,
-      requireItems: !editing,
     });
     if (needsReason) {
       const problem = validateItemsChangeReason(changeReason);
       if (problem) found.itemsChangeReason = problem;
     }
-    const terms = editing ? null : termsFromDraft(termsDraft, draftsTotal(values.items));
+    // Condição de pagamento: só na Nova OS e só quando há valor a pagar.
+    const terms =
+      editing || !hasPayableTotal(draftsTotal(values.items))
+        ? null
+        : termsFromDraft(termsDraft, draftsTotal(values.items));
     if (terms && !terms.ok) found.paymentTerms = terms.message;
     setErrors(found);
     setFormError("");
@@ -299,7 +306,6 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
     }
   }
 
-  const total = draftsTotal(values.items);
   // Itens ainda sem preço (OS antiga): o total mostrado não inclui eles.
   const pendingCount = values.items.filter(isDraftPricePending).length;
   const backHref = order ? `/os/${encodeURIComponent(order.id)}` : "/os";
@@ -506,24 +512,50 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
             errors={errors}
             services={activeServices}
             itemsLocked={itemsLocked}
+            optional={!editing}
+            hint={
+              editing
+                ? undefined
+                : "O que será feito e usado. Pode incluir depois. O valor vem do cadastro do serviço e pode ser ajustado só nesta OS."
+            }
             onAddService={addServiceItem}
             onAddMaterial={addMaterial}
             onChange={updateItem}
             onRemove={removeItem}
           />
 
-          {/* Nova OS: a condição de pagamento (a OS direta nasce aprovada e já gera as parcelas). */}
+          {/* Nova OS: bloco próprio de pagamento (a OS direta nasce aprovada e já gera as
+              parcelas). Sem valor, só um aviso. Na edição, a condição se troca na OS salva. */}
           {!editing && (
-            <PaymentTermsPicker
-              id="os-terms"
-              draft={termsDraft}
-              totalCents={draftsTotal(values.items)}
-              error={errors.paymentTerms}
-              onChange={(next) => {
-                setTermsDraft(next);
-                clearErrors((k) => k === "paymentTerms");
-              }}
-            />
+            <section className="os-pay-block" aria-labelledby="os-pay-title">
+              <h3 id="os-pay-title">Pagamento</h3>
+              {hasPayableTotal(total) ? (
+                <>
+                  <p>Como o cliente vai pagar o total de {formatMoney(total)}.</p>
+                  <PaymentTermsPicker
+                    id="os-terms"
+                    draft={termsDraft}
+                    totalCents={total}
+                    error={errors.paymentTerms}
+                    onChange={(next) => {
+                      setTermsDraft(next);
+                      clearErrors((k) => k === "paymentTerms");
+                    }}
+                  />
+                </>
+              ) : (
+                <p>
+                  O pagamento é definido quando houver valor. Inclua itens com preço acima, ou
+                  depois, em Pagamento na própria OS (Trocar condição).
+                </p>
+              )}
+            </section>
+          )}
+          {editing && !itemsLocked && order!.items.length === 0 && values.items.length > 0 && (
+            <div className="cad-notice info">
+              A condição de pagamento é definida depois de salvar, em Pagamento na própria OS
+              (Trocar condição).
+            </div>
           )}
 
           {/* Orçamento aprovado e itens mudados: o motivo do aditivo é obrigatório. Também

@@ -15,37 +15,43 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
-const listUsers = (cookie: string, query = "") =>
-  app.inject({ method: "GET", url: `/api/v1/users${query}`, headers: { cookie } });
+const listCustomers = (cookie: string, query = "") =>
+  app.inject({ method: "GET", url: `/api/v1/customers${query}`, headers: { cookie } });
+
+const addCustomer = (organizationId: string, name: string) =>
+  prisma.customer.create({ data: { organizationId, type: "PERSON", name } });
+
+const namesOf = (res: { json: () => { data: { name: string }[] } }) =>
+  res.json().data.map((c) => c.name);
 
 describe("isolamento entre empresas (tenant)", () => {
-  it("cada empresa só enxerga os próprios usuários", async () => {
+  it("cada empresa só enxerga os próprios clientes", async () => {
     const orgA = await createTestOrganization(prisma, "Empresa A");
     const orgB = await createTestOrganization(prisma, "Empresa B");
     const adminA = await createTestUser(prisma, orgA.id, { name: "Admin A" });
-    await createTestUser(prisma, orgA.id, { name: "Colega A", role: "TECHNICIAN" });
     const adminB = await createTestUser(prisma, orgB.id, { name: "Admin B" });
+    await addCustomer(orgA.id, "Cliente A1");
+    await addCustomer(orgA.id, "Cliente A2");
+    await addCustomer(orgB.id, "Cliente B1");
 
     const { cookie: cookieA } = await loginAs(app, adminA.email);
-    const resA = await listUsers(cookieA);
+    const resA = await listCustomers(cookieA);
     expect(resA.statusCode).toBe(200);
-    const namesA = resA.json().data.map((u: { name: string }) => u.name);
-    expect(namesA.sort()).toEqual(["Admin A", "Colega A"]);
+    expect(namesOf(resA).sort()).toEqual(["Cliente A1", "Cliente A2"]);
     expect(resA.json().meta).toMatchObject({ total: 2, page: 1 });
 
     const { cookie: cookieB } = await loginAs(app, adminB.email);
-    const namesB = (await listUsers(cookieB)).json().data.map((u: { name: string }) => u.name);
-    expect(namesB).toEqual(["Admin B"]);
+    expect(namesOf(await listCustomers(cookieB))).toEqual(["Cliente B1"]);
   });
 
   it("enviar organizationId de outra empresa na query é ignorado", async () => {
     const orgA = await createTestOrganization(prisma, "Empresa A2");
     const orgB = await createTestOrganization(prisma, "Empresa B2");
     const adminA = await createTestUser(prisma, orgA.id, { name: "Somente A" });
-    await createTestUser(prisma, orgB.id, { name: "Segredo de B" });
+    await addCustomer(orgB.id, "Segredo de B");
 
     const { cookie } = await loginAs(app, adminA.email);
-    const res = await listUsers(cookie, `?organizationId=${orgB.id}`);
+    const res = await listCustomers(cookie, `?organizationId=${orgB.id}`);
     expect(res.statusCode).toBe(200);
     expect(res.body).not.toContain("Segredo de B");
   });
@@ -53,42 +59,33 @@ describe("isolamento entre empresas (tenant)", () => {
   it("busca também respeita a empresa", async () => {
     const orgA = await createTestOrganization(prisma, "Empresa A3");
     const orgB = await createTestOrganization(prisma, "Empresa B3");
-    const adminA = await createTestUser(prisma, orgA.id, { name: "Carlos de A" });
-    await createTestUser(prisma, orgB.id, { name: "Carlos de B" });
+    const adminA = await createTestUser(prisma, orgA.id, { name: "Admin A3" });
+    await addCustomer(orgA.id, "Carlos de A");
+    await addCustomer(orgB.id, "Carlos de B");
 
     const { cookie } = await loginAs(app, adminA.email);
-    const names = (await listUsers(cookie, "?search=Carlos"))
-      .json()
-      .data.map((u: { name: string }) => u.name);
-    expect(names).toEqual(["Carlos de A"]);
-  });
-
-  it("nunca devolve hash de senha", async () => {
-    const org = await createTestOrganization(prisma);
-    const admin = await createTestUser(prisma, org.id);
-    const { cookie } = await loginAs(app, admin.email);
-    const res = await listUsers(cookie);
-    expect(res.body).not.toMatch(/passwordHash|argon2/);
+    expect(namesOf(await listCustomers(cookie, "?search=Carlos"))).toEqual(["Carlos de A"]);
   });
 });
 
 describe("permissões por papel", () => {
   it("sem login -> 401", async () => {
-    const res = await app.inject({ method: "GET", url: "/api/v1/users" });
+    const res = await app.inject({ method: "GET", url: "/api/v1/customers" });
     expect(res.statusCode).toBe(401);
   });
 
+  // Orçamentos: técnico não vê (quotes:read); os demais papéis sim.
   it.each([
     ["OWNER", 200],
     ["ADMIN", 200],
     ["MANAGER", 200],
     ["TECHNICIAN", 403],
-    ["FINANCE", 403],
-  ])("%s ao listar usuários -> %i", async (role, expected) => {
+    ["FINANCE", 200],
+  ])("%s ao listar orçamentos -> %i", async (role, expected) => {
     const org = await createTestOrganization(prisma);
     const user = await createTestUser(prisma, org.id, { role });
     const { cookie } = await loginAs(app, user.email);
-    const res = await listUsers(cookie);
+    const res = await app.inject({ method: "GET", url: "/api/v1/quotes", headers: { cookie } });
     expect(res.statusCode).toBe(expected);
     if (expected === 403) expect(res.json().error.code).toBe("FORBIDDEN");
   });
@@ -97,7 +94,7 @@ describe("permissões por papel", () => {
     const org = await createTestOrganization(prisma);
     const user = await createTestUser(prisma, org.id);
     const { cookie } = await loginAs(app, user.email);
-    expect((await listUsers(cookie, "?pageSize=1000")).statusCode).toBe(400);
-    expect((await listUsers(cookie, "?page=0")).statusCode).toBe(400);
+    expect((await listCustomers(cookie, "?pageSize=1000")).statusCode).toBe(400);
+    expect((await listCustomers(cookie, "?page=0")).statusCode).toBe(400);
   });
 });

@@ -155,9 +155,11 @@ describe("regras do orçamento (puras)", () => {
       expect(canEditItems(role)).toBe(false);
       expect(canApproveQuote(role, "DRAFT")).toBe(false);
     }
-    expect(itemsChangeNeedsReason("APPROVED")).toBe(true);
-    expect(itemsChangeNeedsReason("DRAFT")).toBe(false);
-    expect(itemsChangeNeedsReason("NONE")).toBe(false);
+    expect(itemsChangeNeedsReason("APPROVED", true)).toBe(true);
+    // Aprovada sem nenhum item: os primeiros itens entram sem motivo.
+    expect(itemsChangeNeedsReason("APPROVED", false)).toBe(false);
+    expect(itemsChangeNeedsReason("DRAFT", true)).toBe(false);
+    expect(itemsChangeNeedsReason("NONE", true)).toBe(false);
   });
 
   it("rascunho bloqueia agendar, iniciar, aguardar e concluir; cancelar continua", () => {
@@ -248,7 +250,7 @@ describe("orçamento: fluxo completo", () => {
     expect(reopened.json().quoteApprovedBy).toBe("Gestor Bruno");
   });
 
-  it("Nova OS nasce aprovada: grava a aprovação e o evento; sem item dá 409 QUOTE_EMPTY", async () => {
+  it("Nova OS nasce aprovada: grava a aprovação e o evento; sem item também nasce (total zero)", async () => {
     const c = await company();
     const os = await draftOrder(c, { approveQuote: true });
     expect(os).toMatchObject({ quoteStatus: "APPROVED", quoteApprovedBy: "Dona Ana" });
@@ -259,8 +261,8 @@ describe("orçamento: fluxo completo", () => {
       title: "Sem itens",
       items: [],
     });
-    expect(empty.statusCode).toBe(409);
-    expect(empty.json().error.code).toBe("QUOTE_EMPTY");
+    expect(empty.statusCode).toBe(201);
+    expect(empty.json()).toMatchObject({ quoteStatus: "APPROVED", totalCents: 0, items: [] });
   });
 
   it("OS antiga (sem orçamento) continua concluindo e não tem o que aprovar", async () => {

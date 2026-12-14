@@ -47,6 +47,9 @@ model Organization {
   email    String?
   address  String?
 
+  // Quando o dono concluiu (ou dispensou) as boas-vindas do primeiro acesso. Nula = ainda não.
+  setupCompletedAt DateTime?
+
   // Relatório PDF da OS (Configurações › Relatório PDF). Vale para as PRÓXIMAS OS
   // concluídas: cada PDF gerado guarda o modelo usado.
   reportTemplate String  @default("CLASSIC") // CLASSIC | BAND | MINIMAL | COMPACT | FORM

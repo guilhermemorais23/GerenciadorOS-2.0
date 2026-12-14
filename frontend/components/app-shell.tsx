@@ -26,6 +26,8 @@ import { initials, ROLE_LABELS, useAuth, type Session } from "@/lib/auth";
 import { BackLink } from "@/components/ui";
 import { BrandLogo } from "@/components/brand-logo";
 import { NotificationMenu } from "@/components/notification-menu";
+import { WelcomeScreen } from "@/components/welcome-screen";
+import { needsSetupScreen } from "@/lib/empresa";
 import { GlobalSearch } from "@/components/global-search";
 import { useThemePreference } from "@/components/theme-sync";
 import { THEME_OPTIONS, type ThemePreference } from "@/lib/theme";
@@ -84,6 +86,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     return (
       <FullScreenMessage icon={<Loader2 size={26} className="spin" />} title="Carregando..." />
     );
+  }
+
+  // 1º acesso da empresa: tela de boas-vindas no lugar do sistema (o servidor só manda
+  // needsSetup para quem pode gerenciar; técnico, gestor e plataforma nunca veem).
+  if (needsSetupScreen(state.session)) {
+    return <WelcomeScreen userName={state.session.user.name} />;
   }
 
   return <ShellLayout session={state.session}>{children}</ShellLayout>;

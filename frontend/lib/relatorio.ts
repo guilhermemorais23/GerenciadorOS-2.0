@@ -5,15 +5,7 @@
  * tests/relatorio.test.ts. Quem decide de verdade é sempre o servidor.
  */
 import { apiFetch, apiFetchBlob } from "./api";
-import {
-  isValidCnpj,
-  isValidCpf,
-  isValidEmail,
-  maskCnpj,
-  maskCpf,
-  maskPhone,
-  onlyDigits,
-} from "./format";
+import { isValidEmail, maskCnpj, maskCpf, onlyDigits } from "./format";
 
 /* ----------------------------------------------------------------------------------------
  * Tipos devolvidos pela API
@@ -396,10 +388,6 @@ export type ReportSettingsPayload = Partial<
   ReportOptionFlags & {
     template: ReportTemplate;
     brandColor: string;
-    document: string | null;
-    phone: string | null;
-    email: string | null;
-    address: string | null;
     warrantyTerms: string | null;
   }
 >;
@@ -772,10 +760,6 @@ export function normalizeHexColor(value: string | null | undefined): string | nu
 export type ReportSettingsDraft = {
   template: ReportTemplate;
   brandColor: string;
-  document: string;
-  phone: string;
-  email: string;
-  address: string;
   warrantyTerms: string;
   /** O que sai no PDF (sim/não). */
   options: ReportOptionFlags;
@@ -795,10 +779,6 @@ export function settingsDraftFrom(settings: ReportSettings): ReportSettingsDraft
   return {
     template: settings.template,
     brandColor: normalizeHexColor(settings.brandColor) ?? "#1264ed",
-    document: maskCpfOrCnpj(settings.document ?? ""),
-    phone: maskPhone(settings.phone ?? ""),
-    email: settings.email ?? "",
-    address: settings.address ?? "",
     warrantyTerms: settings.warrantyTerms ?? "",
     // Interruptor que não vier da API (servidor antigo) conta como ligado.
     options: Object.fromEntries(
@@ -811,22 +791,6 @@ export function settingsDraftFrom(settings: ReportSettings): ReportSettingsDraft
 export function validateReportSettings(draft: ReportSettingsDraft): Record<string, string> {
   const errors: Record<string, string> = {};
   if (!normalizeHexColor(draft.brandColor)) errors.brandColor = "Use uma cor no formato #1264ed.";
-  const document = onlyDigits(draft.document);
-  if (document) {
-    const valid =
-      (document.length === 11 && isValidCpf(document)) ||
-      (document.length === 14 && isValidCnpj(document));
-    if (!valid) errors.document = "CNPJ ou CPF inválido.";
-  }
-  const phone = onlyDigits(draft.phone);
-  if (phone && (phone.length < 10 || phone.length > 11)) {
-    errors.phone = "Telefone com DDD (10 ou 11 números).";
-  }
-  const email = draft.email.trim();
-  if (email && (!isValidEmail(email) || email.length > 160)) errors.email = "E-mail inválido.";
-  if (draft.address.trim().length > SETTINGS_ADDRESS_MAX) {
-    errors.address = `Use no máximo ${SETTINGS_ADDRESS_MAX} caracteres.`;
-  }
   if (draft.warrantyTerms.trim().length > SETTINGS_WARRANTY_MAX) {
     errors.warrantyTerms = `Use no máximo ${SETTINGS_WARRANTY_MAX} caracteres.`;
   }
@@ -834,8 +798,8 @@ export function validateReportSettings(draft: ReportSettingsDraft): Record<strin
 }
 
 /**
- * Só o que mudou vai no PATCH (só chamar depois de validar). Documento e telefone vão só
- * com os números; campo apagado vai como null.
+ * Só o que mudou vai no PATCH (só chamar depois de validar). Campo apagado vai como null. Dados da
+ * empresa não vão aqui (têm o próprio PATCH em lib/empresa.ts).
  */
 export function reportSettingsPayload(
   draft: ReportSettingsDraft,
@@ -845,13 +809,7 @@ export function reportSettingsPayload(
   if (draft.template !== saved.template) body.template = draft.template;
   const color = normalizeHexColor(draft.brandColor);
   if (color && color !== normalizeHexColor(saved.brandColor)) body.brandColor = color;
-  const digits = (v: string) => onlyDigits(v) || null;
   const text = (v: string) => v.trim() || null;
-  if (digits(draft.document) !== digits(saved.document)) body.document = digits(draft.document);
-  if (digits(draft.phone) !== digits(saved.phone)) body.phone = digits(draft.phone);
-  const email = (v: string) => text(v)?.toLowerCase() ?? null;
-  if (email(draft.email) !== email(saved.email)) body.email = email(draft.email);
-  if (text(draft.address) !== text(saved.address)) body.address = text(draft.address);
   if (text(draft.warrantyTerms) !== text(saved.warrantyTerms)) {
     body.warrantyTerms = text(draft.warrantyTerms);
   }

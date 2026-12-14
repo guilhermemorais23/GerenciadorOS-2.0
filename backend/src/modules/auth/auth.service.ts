@@ -19,6 +19,8 @@ export type OrganizationAuthContext = AuthContextBase & {
   kind: "organization";
   organizationId: string;
   organization: { id: string; name: string; slug: string };
+  // Já passou pelas boas-vindas (Organization.setupCompletedAt preenchida)?
+  setupCompleted: boolean;
   plan: string;
   addons: readonly string[];
 };
@@ -33,7 +35,11 @@ export function toSessionResponse(auth: AuthContext) {
     : {
         kind: auth.kind,
         user: auth.user,
-        organization: auth.organization,
+        // needsSetup: empresa ainda sem boas-vindas E a pessoa pode editar os dados dela.
+        organization: {
+          ...auth.organization,
+          needsSetup: !auth.setupCompleted && auth.permissions.includes("settings:manage"),
+        },
         plan: auth.plan,
         addons: auth.addons,
         permissions: auth.permissions,
@@ -113,6 +119,7 @@ export class AuthService {
               name: user.organization!.name,
               slug: user.organization!.slug,
             },
+            setupCompleted: user.organization!.setupCompletedAt !== null,
             plan: user.organization!.plan,
             addons: loginAddons,
             permissions: effectivePermissions(
@@ -178,6 +185,7 @@ export class AuthService {
         name: user.organization!.name,
         slug: user.organization!.slug,
       },
+      setupCompleted: user.organization!.setupCompletedAt !== null,
       plan: user.organization!.plan,
       addons,
       permissions: effectivePermissions(permissionsFor(user.role), user.organization!.plan, addons),

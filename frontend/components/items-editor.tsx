@@ -27,6 +27,8 @@ export function ItemsEditor({
   errors,
   services,
   itemsLocked,
+  title = "Serviços e materiais",
+  optional = false,
   hint = "O valor vem do cadastro do serviço e pode ser ajustado só nesta OS.",
   onAddService,
   onAddMaterial,
@@ -37,6 +39,10 @@ export function ItemsEditor({
   errors: OrderFormErrors;
   services: Service[];
   itemsLocked: boolean;
+  /** Título do bloco (a moldura é do próprio editor). */
+  title?: string;
+  /** Mostra "(opcional)" ao lado do título (Nova OS: item não é obrigatório). */
+  optional?: boolean;
   /** Texto de ajuda acima da lista (muda entre OS e orçamento). */
   hint?: string;
   onAddService: (serviceId: string) => void;
@@ -48,7 +54,10 @@ export function ItemsEditor({
   return (
     <div className="os-items">
       <div className="os-items-head">
-        <h3>Serviços e materiais</h3>
+        <h3>
+          {title}
+          {optional && <small className="os-items-optional"> (opcional)</small>}
+        </h3>
         <span>
           {itemsLocked ? (
             <>
@@ -106,7 +115,7 @@ export function ItemsEditor({
                   {item.pricePending && <span className="os-price-pending">Preço a definir</span>}
                 </span>
                 <label className="os-item-desc">
-                  <span className="sr-only">Descrição do item {i + 1}</span>
+                  <span>Descrição</span>
                   <input
                     className="form-input"
                     placeholder="Descrição"
@@ -151,7 +160,7 @@ export function ItemsEditor({
                 <b className="os-item-total os-money">
                   {pending ? "A definir" : formatMoney(draftTotal(item))}
                 </b>
-                {rules.canRemove && (
+                {rules.canRemove ? (
                   <button
                     type="button"
                     className="icon-btn small os-item-remove"
@@ -160,6 +169,8 @@ export function ItemsEditor({
                   >
                     <Trash2 size={16} />
                   </button>
+                ) : (
+                  <span className="os-item-remove" aria-hidden />
                 )}
               </li>
             );
@@ -180,7 +191,7 @@ export function ItemsEditor({
                   if (e.target.value) onAddService(e.target.value);
                 }}
               >
-                <option value="">Escolher serviço…</option>
+                <option value="">Escolher…</option>
                 {services.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name} · {formatMoney(s.basePriceCents)}
@@ -194,7 +205,7 @@ export function ItemsEditor({
           </>
         )}
         <b className="os-items-sum">
-          Total: <span className="os-money">{formatMoney(draftsTotal(items))}</span>
+          Total dos itens: <span className="os-money">{formatMoney(draftsTotal(items))}</span>
         </b>
       </div>
     </div>

@@ -704,6 +704,11 @@ export function draftsTotal(
   return items.reduce((sum, item) => sum + draftTotal(item), 0);
 }
 
+/** Só há o que pagar quando o total dos itens é maior que zero (OS sem itens não tem cobrança). */
+export function hasPayableTotal(totalCents: number): boolean {
+  return totalCents > 0;
+}
+
 /**
  * Regras do formulário de OS:
  * - `itemsLocked` = quem edita NÃO mexe nos itens (técnico, em qualquer OS): a lista
@@ -713,8 +718,6 @@ export function draftsTotal(
 export type ItemRules = {
   itemsLocked?: boolean;
   scheduleBlocked?: boolean;
-  /** Nova OS direta: nasce com o orçamento aprovado, então precisa de pelo menos 1 item. */
-  requireItems?: boolean;
 };
 
 export type OrderFormValues = {
@@ -748,9 +751,6 @@ export function validateOrderForm(values: OrderFormValues, rules: ItemRules = {}
   // Itens travados (técnico): não vão na requisição, então não há o que validar.
   if (rules.itemsLocked) return errors;
   if (values.items.length > 50) errors.items = "No máximo 50 itens por OS.";
-  if (rules.requireItems && values.items.length === 0) {
-    errors.items = "Inclua pelo menos um serviço ou material (a OS já nasce aprovada).";
-  }
   values.items.forEach((item, i) => {
     if (!item.description.trim()) errors[`items.${i}.description`] = "Informe a descrição.";
     if (parseQuantity(item.quantity) === null) {

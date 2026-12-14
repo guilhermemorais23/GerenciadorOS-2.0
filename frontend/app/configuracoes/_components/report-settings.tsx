@@ -1,29 +1,16 @@
 "use client";
 
-import { useState, type ChangeEvent, type CSSProperties, type FormEvent } from "react";
-import {
-  CheckCircle2,
-  Eye,
-  ImagePlus,
-  Info,
-  Loader2,
-  Palette,
-  RefreshCw,
-  Save,
-  Trash2,
-} from "lucide-react";
+import { useState, type CSSProperties, type FormEvent } from "react";
+import { CheckCircle2, Eye, Info, Loader2, Palette, RefreshCw, Save } from "lucide-react";
 import { ApiError } from "@/lib/api";
 import { openPdfInNewTab } from "@/lib/arquivos";
 import { fieldErrorsFromApi } from "@/lib/cadastros";
 import { maskPhone } from "@/lib/format";
 import {
   BRAND_COLOR_SUGGESTIONS,
-  MAX_UPLOAD_BYTES,
   REPORT_OPTIONS,
   REPORT_TEMPLATES,
-  SETTINGS_ADDRESS_MAX,
   SETTINGS_WARRANTY_MAX,
-  isSupportedImageType,
   maskCpfOrCnpj,
   normalizeHexColor,
   reportPaths,
@@ -37,15 +24,15 @@ import {
   type ReportTemplate,
 } from "@/lib/relatorio";
 import { useApiQuery } from "@/lib/use-api";
-import { useBlobUrl } from "@/lib/use-blob-url";
 
 /**
  * Configurações › Relatório PDF (só dono e administrador — settings:manage).
- * Modelo (5 cards), cor da empresa, logo, dados que saem no cabeçalho do PDF, texto
+ * Modelo (5 cards), cor da empresa, resumo dos dados da empresa (editados em "Dados da
+ * empresa", junto com a logo), texto
  * padrão da garantia e os interruptores "o que sai no PDF" (sim/não). "Ver exemplo" usa o
  * modelo, a cor e os interruptores escolhidos mesmo antes de salvar.
  */
-export function ReportSettingsSection() {
+export function ReportSettingsSection({ onEditCompany }: { onEditCompany: () => void }) {
   const query = useApiQuery<ReportSettings>(reportPaths.settings);
   if (!query.data) {
     return query.error ? (
@@ -65,10 +52,16 @@ export function ReportSettingsSection() {
       </div>
     );
   }
-  return <ReportSettingsForm initial={query.data} />;
+  return <ReportSettingsForm initial={query.data} onEditCompany={onEditCompany} />;
 }
 
-function ReportSettingsForm({ initial }: { initial: ReportSettings }) {
+function ReportSettingsForm({
+  initial,
+  onEditCompany,
+}: {
+  initial: ReportSettings;
+  onEditCompany: () => void;
+}) {
   // "saved" = o que está no servidor; "draft" = o que está na tela.
   const [saved, setSaved] = useState(initial);
   const [draft, setDraft] = useState<ReportSettingsDraft>(() => settingsDraftFrom(initial));
@@ -209,73 +202,40 @@ function ReportSettingsForm({ initial }: { initial: ReportSettings }) {
             {errors.brandColor || `Cor escolhida: ${color}`}
           </small>
         </fieldset>
-        <LogoField
-          hasLogo={saved.hasLogo}
-          onChanged={(next) => setSaved((s) => ({ ...s, hasLogo: next.hasLogo }))}
-        />
       </div>
 
       <section className="pdf-company" aria-labelledby="pdf-company-title">
         <h3 id="pdf-company-title">Dados da empresa no PDF</h3>
         <p className="pdf-muted-line">
-          Nome: <b>{saved.name}</b>
+          Nome, logo, CNPJ/CPF, telefone, e-mail e endereço saem do cabeçalho do PDF. Edite em
+          “Dados da empresa”.
         </p>
+        <ul className="pdf-company-summary">
+          <li>
+            Nome: <b>{saved.name}</b>
+          </li>
+          <li>
+            CNPJ/CPF: <b>{saved.document ? maskCpfOrCnpj(saved.document) : "não informado"}</b>
+          </li>
+          <li>
+            Telefone: <b>{saved.phone ? maskPhone(saved.phone) : "não informado"}</b>
+          </li>
+          <li>
+            E-mail: <b>{saved.email || "não informado"}</b>
+          </li>
+          <li>
+            Endereço: <b>{saved.address || "não informado"}</b>
+          </li>
+          <li>
+            Logo: <b>{saved.hasLogo ? "enviada" : "não enviada"}</b>
+          </li>
+        </ul>
+        <div>
+          <button type="button" className="btn-secondary" onClick={onEditCompany}>
+            Editar dados da empresa
+          </button>
+        </div>
         <div className="pdf-form-grid">
-          <label className="pdf-field" htmlFor="pdf-document">
-            <span>CNPJ ou CPF</span>
-            <input
-              id="pdf-document"
-              className="form-input"
-              inputMode="numeric"
-              placeholder="00.000.000/0000-00"
-              value={draft.document}
-              aria-invalid={errors.document ? true : undefined}
-              onChange={(e) => set("document", maskCpfOrCnpj(e.target.value))}
-            />
-            {errors.document && <small className="cad-field-error">{errors.document}</small>}
-          </label>
-          <label className="pdf-field" htmlFor="pdf-phone">
-            <span>Telefone</span>
-            <input
-              id="pdf-phone"
-              className="form-input"
-              type="tel"
-              inputMode="tel"
-              placeholder="(00) 00000-0000"
-              value={draft.phone}
-              aria-invalid={errors.phone ? true : undefined}
-              onChange={(e) => set("phone", maskPhone(e.target.value))}
-            />
-            {errors.phone && <small className="cad-field-error">{errors.phone}</small>}
-          </label>
-          <label className="pdf-field" htmlFor="pdf-email">
-            <span>E-mail</span>
-            <input
-              id="pdf-email"
-              className="form-input"
-              type="email"
-              inputMode="email"
-              maxLength={160}
-              placeholder="contato@empresa.com.br"
-              value={draft.email}
-              aria-invalid={errors.email ? true : undefined}
-              onChange={(e) => set("email", e.target.value)}
-            />
-            {errors.email && <small className="cad-field-error">{errors.email}</small>}
-          </label>
-          <label className="pdf-field" htmlFor="pdf-address">
-            <span>Endereço</span>
-            <input
-              id="pdf-address"
-              className="form-input"
-              maxLength={SETTINGS_ADDRESS_MAX * 2}
-              placeholder="Rua, número, bairro, cidade"
-              value={draft.address}
-              aria-invalid={errors.address ? true : undefined}
-              onChange={(e) => set("address", e.target.value)}
-            />
-            {errors.address && <small className="cad-field-error">{errors.address}</small>}
-          </label>
           <label className="pdf-field pdf-field-wide" htmlFor="pdf-warranty-terms">
             <span>Texto padrão da garantia</span>
             <textarea
@@ -373,121 +333,6 @@ function ReportSettingsForm({ initial }: { initial: ReportSettings }) {
         </button>
       </div>
     </form>
-  );
-}
-
-/** Logo da empresa: prévia, enviar e remover. Salva na hora (não espera o "Salvar"). */
-function LogoField({
-  hasLogo,
-  onChanged,
-}: {
-  hasLogo: boolean;
-  onChanged: (settings: ReportSettings) => void;
-}) {
-  // Número da versão no endereço da prévia: muda a cada envio para buscar a logo nova.
-  const [version, setVersion] = useState(0);
-  const [busy, setBusy] = useState<"upload" | "remove" | null>(null);
-  const [confirmRemove, setConfirmRemove] = useState(false);
-  const [error, setError] = useState("");
-  const preview = useBlobUrl(hasLogo ? `${reportPaths.logo}?v=${version}` : null);
-
-  async function upload(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    setError("");
-    if (!isSupportedImageType(file.type)) {
-      setError("Use uma imagem PNG, JPG ou WebP.");
-      return;
-    }
-    if (file.size > MAX_UPLOAD_BYTES) {
-      setError("Imagem grande demais (máximo 8 MB).");
-      return;
-    }
-    setBusy("upload");
-    try {
-      const next = await reportsApi.uploadLogo(file);
-      setVersion((v) => v + 1);
-      onChanged(next);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Não foi possível enviar a logo.");
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function remove() {
-    setBusy("remove");
-    setError("");
-    try {
-      const next = await reportsApi.removeLogo();
-      setConfirmRemove(false);
-      onChanged(next);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Não foi possível remover a logo.");
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  return (
-    <fieldset className="pdf-logo">
-      <legend>Logo</legend>
-      <div className="pdf-logo-row">
-        <div className="pdf-logo-preview">
-          {preview.url ? (
-            // eslint-disable-next-line @next/next/no-img-element -- imagem local (blob:)
-            <img src={preview.url} alt="Logo atual da empresa" />
-          ) : hasLogo && preview.loading ? (
-            <Loader2 size={16} className="spin" aria-label="Carregando logo" />
-          ) : (
-            <span>LOGO</span>
-          )}
-        </div>
-        <label className={`btn-secondary ${busy ? "is-busy" : ""}`}>
-          <input
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            className="sr-only"
-            disabled={busy !== null}
-            onChange={(e) => void upload(e)}
-          />
-          <ImagePlus size={16} aria-hidden />
-          {busy === "upload" ? "Enviando…" : hasLogo ? "Trocar imagem" : "Enviar imagem"}
-        </label>
-        {hasLogo &&
-          (confirmRemove ? (
-            <span className="pdf-inline-confirm">
-              <button
-                type="button"
-                className="btn-secondary"
-                disabled={busy !== null}
-                onClick={() => setConfirmRemove(false)}
-              >
-                Não
-              </button>
-              <button
-                type="button"
-                className="btn-danger solid"
-                disabled={busy !== null}
-                onClick={() => void remove()}
-              >
-                {busy === "remove" ? "Removendo…" : "Remover"}
-              </button>
-            </span>
-          ) : (
-            <button type="button" className="btn-danger" onClick={() => setConfirmRemove(true)}>
-              <Trash2 size={16} aria-hidden /> Remover
-            </button>
-          ))}
-      </div>
-      <small
-        className={error ? "cad-field-error" : "cad-field-hint"}
-        role={error ? "alert" : undefined}
-      >
-        {error || "PNG, JPG ou WebP. A logo é salva na hora."}
-      </small>
-    </fieldset>
   );
 }
 
