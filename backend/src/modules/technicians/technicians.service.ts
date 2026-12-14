@@ -2,6 +2,7 @@ import type { PrismaClient } from "../../database.js";
 import { AppError } from "../../errors/app-error.js";
 import { paginate } from "../../shared/pagination.js";
 import { archivedFilter, searchTerms } from "../../shared/registry.js";
+import { cutTechnicianAccess } from "./technician-access.service.js";
 import type {
   CreateTechnicianInput,
   ListTechniciansQuery,
@@ -103,9 +104,16 @@ export class TechniciansService {
   async setArchived(organizationId: string, id: string, archived: boolean) {
     const current = await this.findOwned(organizationId, id);
     if (Boolean(current.archivedAt) !== archived) {
-      await this.prisma.technician.update({
-        where: { id, organizationId },
-        data: { archivedAt: archived ? new Date() : null },
+      // Arquivar corta o acesso ao app na mesma transação; desarquivar NÃO devolve o acesso
+      // (é preciso convidar de novo).
+      await this.prisma.$transaction(async (tx) => {
+        // O vínculo vem do próprio update: um convite feito neste instante também é cortado.
+        const { userId } = await tx.technician.update({
+          where: { id, organizationId },
+          data: { archivedAt: archived ? new Date() : null },
+          select: { userId: true },
+        });
+        if (archived && userId) await cutTechnicianAccess(tx, organizationId, userId);
       });
     }
     return this.get(organizationId, id);
@@ -133,6 +141,23 @@ export class TechniciansService {
           _count: { _all: true },
         })
       : [];
+    // "Com acesso" = conta com senha e não arquivada (convite pendente ou removido não conta).
+    const userIds = rows.flatMap((r) => (r.userId ? [r.userId] : []));
+    const activeUsers = new Set(
+      userIds.length
+        ? (
+            await this.prisma.user.findMany({
+              where: {
+                id: { in: userIds },
+                organizationId,
+                archivedAt: null,
+                passwordHash: { not: null },
+              },
+              select: { id: true },
+            })
+          ).map((u) => u.id)
+        : [],
+    );
     return rows.map(({ userId, ...rest }) => {
       let activeWorkOrders = 0;
       let completedWorkOrders = 0;
@@ -141,7 +166,12 @@ export class TechniciansService {
         if (DONE_STATUSES.includes(g.status)) completedWorkOrders += g._count._all;
         else if (!INACTIVE_STATUSES.includes(g.status)) activeWorkOrders += g._count._all;
       }
-      return { ...rest, hasAccess: userId !== null, activeWorkOrders, completedWorkOrders };
+      return {
+        ...rest,
+        hasAccess: userId !== null && activeUsers.has(userId),
+        activeWorkOrders,
+        completedWorkOrders,
+      };
     });
   }
 }

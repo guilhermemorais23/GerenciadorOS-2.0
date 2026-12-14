@@ -59,7 +59,8 @@ export default function OrdersPage() {
   const session = state.status === "authenticated" ? state.session : null;
   // Técnico e Financeiro não abrem OS (o servidor também recusa).
   const canCreate = canOpenOrders(session?.user.role, session?.permissions ?? []);
-  const canSeeTeam = can("technicians:read");
+  // O técnico só vê as próprias OS: filtrar por técnico não serve e expõe os colegas.
+  const canSeeTeam = can("technicians:read") && session?.user.role !== "TECHNICIAN";
 
   const [searchInput, setSearchInput] = useState("");
   const search = useDebouncedValue(searchInput.trim());

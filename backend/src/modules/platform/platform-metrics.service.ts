@@ -67,13 +67,14 @@ export class PlatformMetricsService {
       }),
       this.prisma.organization.groupBy({ by: ["plan"], _count: { _all: true } }),
       this.prisma.organizationAddon.count({ where: { addon: "TIME_CLOCK" } }),
-      this.prisma.invitation.count(),
+      // Só convites do responsável da empresa; os de técnicos não entram nos números.
+      this.prisma.invitation.count({ where: { role: "OWNER" } }),
       this.prisma.invitation.findMany({
-        where: { usedAt: { not: null } },
+        where: { role: "OWNER", usedAt: { not: null } },
         select: { createdAt: true, usedAt: true },
       }),
       this.prisma.invitation.count({
-        where: { usedAt: null, revokedAt: null, expiresAt: { lte: now } },
+        where: { role: "OWNER", usedAt: null, revokedAt: null, expiresAt: { lte: now } },
       }),
       this.prisma.organization.findMany({
         select: { id: true, name: true, plan: true, status: true, createdAt: true },

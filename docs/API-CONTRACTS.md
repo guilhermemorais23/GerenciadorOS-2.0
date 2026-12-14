@@ -49,6 +49,10 @@
 - `GET|PATCH|DELETE /customers/:id`
 - `GET|POST /technicians`
 - `GET|PATCH|DELETE /technicians/:id`
+- `GET /technicians/:id/access` (permissão `users:manage`, plano Equipe): `{ status: NONE|PENDING|EXPIRED|ACTIVE|REMOVED, email, expiresAt, lastLoginAt }`
+- `POST /technicians/:id/access/invite` body `{ email }` -> 201 `{ access, invitationUrl, emailSent }` (o link só aparece aqui; limite de 20 por 15 min). Erros: 404 `TECHNICIAN_NOT_FOUND`, 409 `TECHNICIAN_ARCHIVED`, `ACCESS_ALREADY_ACTIVE`, `EMAIL_ALREADY_USED`, 400 de validação em `email`
+- `DELETE /technicians/:id/access` -> `access` (arquiva a conta, derruba sessões e cancela convites; idempotente). Arquivar o técnico faz o mesmo corte; desarquivar não devolve o acesso
+- `GET /invitations/:token` agora devolve também `role` (OWNER | TECHNICIAN); `ownerName` é o nome da conta convidada
 - `GET|POST /services`
 - `GET|PATCH|DELETE /services/:id`
 

@@ -14,6 +14,7 @@ import { servicesRoutes } from "./modules/services/services.routes.js";
 import { techniciansRoutes } from "./modules/technicians/technicians.routes.js";
 import { notificationsRoutes } from "./modules/notifications/notifications.routes.js";
 import { workOrdersRoutes } from "./modules/work-orders/work-orders.routes.js";
+import { maskInvitationUrl } from "./modules/platform/invitation-token.js";
 import { invitationRoutes, platformRoutes } from "./modules/platform/platform.routes.js";
 import {
   publicReportRoutes,
@@ -85,6 +86,16 @@ export async function buildApp({
         ],
         censor: "[oculto]",
       },
+      serializers: {
+        // Mesmos campos do padrão do Fastify, com o código do convite escondido no endereço.
+        req: (request) => ({
+          method: request.method,
+          url: maskInvitationUrl(request.url),
+          host: request.host,
+          remoteAddress: request.ip,
+          remotePort: request.socket?.remotePort,
+        }),
+      },
     },
     // Atrás de proxy, só o limite por IP usa o IP do visitante (TRUST_X_REAL_IP).
     trustProxy: false,
@@ -126,7 +137,12 @@ export async function buildApp({
   });
   // Cadastros (Fase C): clientes, técnicos (só plano Equipe) e serviços.
   await app.register(customersRoutes, { prefix: "/api/v1/customers", prisma });
-  await app.register(techniciansRoutes, { prefix: "/api/v1/technicians", prisma });
+  await app.register(techniciansRoutes, {
+    prefix: "/api/v1/technicians",
+    prisma,
+    appUrl: config.APP_URL,
+    mailer: appMailer,
+  });
   await app.register(servicesRoutes, { prefix: "/api/v1/services", prisma });
   // Equipamentos dos clientes (Fase G).
   await app.register(equipmentRoutes, { prefix: "/api/v1/equipment", prisma });

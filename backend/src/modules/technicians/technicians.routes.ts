@@ -1,13 +1,16 @@
 import type { FastifyInstance } from "fastify";
 import type { PrismaClient } from "../../database.js";
+import type { Mailer } from "../alerts/mailer.js";
 import { requireOrganizationAuth, requirePermission } from "../../plugins/auth.js";
 import { hideNotes, idParamsSchema } from "../../shared/registry.js";
 import { parse } from "../../shared/validation.js";
 import {
   createTechnicianSchema,
+  inviteTechnicianSchema,
   listTechniciansQuerySchema,
   updateTechnicianSchema,
 } from "./technicians.schemas.js";
+import { TechnicianAccessService } from "./technician-access.service.js";
 import { TechniciansService } from "./technicians.service.js";
 
 /**
@@ -15,8 +18,14 @@ import { TechniciansService } from "./technicians.service.js";
  * Só existe no plano Equipe: technicians:read/write vêm da função TEAM do plano, então no
  * plano Básico requirePermission responde 403 em todas as rotas abaixo.
  */
-export async function techniciansRoutes(app: FastifyInstance, opts: { prisma: PrismaClient }) {
+export async function techniciansRoutes(
+  app: FastifyInstance,
+  opts: { prisma: PrismaClient; appUrl: string; mailer: Mailer },
+) {
   const service = new TechniciansService(opts.prisma);
+  const access = new TechnicianAccessService(opts.prisma, opts.appUrl, opts.mailer, app.log);
+  // Acesso ao app: só quem gerencia usuários (dono/administrador do plano Equipe).
+  const canManageUsers = { preHandler: requirePermission("users:manage") };
   const canRead = { preHandler: requirePermission("technicians:read") };
   const canWrite = { preHandler: requirePermission("technicians:write") };
 
@@ -67,5 +76,29 @@ export async function techniciansRoutes(app: FastifyInstance, opts: { prisma: Pr
     const { organizationId } = requireOrganizationAuth(request);
     const { id } = parse(idParamsSchema, request.params);
     return service.setArchived(organizationId, id, false);
+  });
+
+  app.get("/:id/access", canManageUsers, async (request) => {
+    const { organizationId } = requireOrganizationAuth(request);
+    const { id } = parse(idParamsSchema, request.params);
+    return access.get(organizationId, id);
+  });
+
+  // Convida (ou gera novo link). O link só aparece nesta resposta; limite próprio de envios.
+  app.post(
+    "/:id/access/invite",
+    { ...canManageUsers, config: { rateLimit: { max: 20, timeWindow: "15 minutes" } } },
+    async (request, reply) => {
+      const { organizationId, userId } = requireOrganizationAuth(request);
+      const { id } = parse(idParamsSchema, request.params);
+      const { email } = parse(inviteTechnicianSchema, request.body);
+      return reply.status(201).send(await access.invite(organizationId, id, email, userId));
+    },
+  );
+
+  app.delete("/:id/access", canManageUsers, async (request) => {
+    const { organizationId } = requireOrganizationAuth(request);
+    const { id } = parse(idParamsSchema, request.params);
+    return access.remove(organizationId, id);
   });
 }

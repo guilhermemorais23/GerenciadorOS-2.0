@@ -3,8 +3,16 @@ import type { PlatformAlerts } from "./platform-alerts.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Convite "pendente": não usado, não revogado e de empresa ativa. */
-const pending = { usedAt: null, revokedAt: null, organization: { status: "ACTIVE" } } as const;
+/**
+ * Convite "pendente": não usado, não revogado e de empresa ativa. Só os do responsável
+ * (OWNER): convite de técnico é assunto da própria empresa, não da plataforma.
+ */
+const pending = {
+  role: "OWNER",
+  usedAt: null,
+  revokedAt: null,
+  organization: { status: "ACTIVE" },
+} as const;
 
 /**
  * Procura convites que vencem nas próximas 24 h ou que já venceram sem uso e avisa o dono
