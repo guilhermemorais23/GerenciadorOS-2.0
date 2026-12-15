@@ -20,6 +20,18 @@ describe("tabela de permissões", () => {
     expect(hasPermission("TECHNICIAN", "work-orders:write")).toBe(true);
   });
 
+  it("técnico só vê o que é dele: sem clientes, técnicos e serviços; gestão e financeiro mantêm", () => {
+    for (const p of ["customers:read", "technicians:read", "services:read"] as const) {
+      expect(hasPermission("TECHNICIAN", p)).toBe(false);
+      for (const role of ["OWNER", "ADMIN", "MANAGER", "FINANCE"]) {
+        expect(hasPermission(role, p)).toBe(true);
+      }
+    }
+    for (const p of ["equipment:read", "work-orders:read", "work-orders:write"] as const) {
+      expect(hasPermission("TECHNICIAN", p)).toBe(true);
+    }
+  });
+
   it("somente OWNER e ADMIN gerenciam usuários e configurações", () => {
     const managers = USER_ROLES.filter((r) => hasPermission(r, "users:manage"));
     expect(managers).toEqual(["OWNER", "ADMIN"]);

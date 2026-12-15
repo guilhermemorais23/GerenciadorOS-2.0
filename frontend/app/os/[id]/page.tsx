@@ -50,6 +50,7 @@ import {
 import {
   PAYMENT_METHOD_LABELS,
   PAYMENT_STATUS_LABELS,
+  canDownloadReport,
   reportPaths,
   type WorkOrderSignature,
 } from "@/lib/relatorio";
@@ -97,7 +98,10 @@ export default function OrderDetailsPage() {
   const order = query.data && query.data.id === id ? query.data : undefined;
   // Envios do PDF ao cliente (só existem com a OS concluída).
   const deliveries = useApiQuery<DeliveryList>(
-    order?.status === "COMPLETED" ? deliveryPaths.list(id) : null,
+    // Técnico não vê o histórico de envios (403): nem pede.
+    order?.status === "COMPLETED" && canDownloadReport(order.permissions)
+      ? deliveryPaths.list(id)
+      : null,
   );
   // Avisos no canto da tela (envio saiu / falhou).
   const toasts = useToasts();

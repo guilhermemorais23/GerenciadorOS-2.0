@@ -89,6 +89,11 @@ Filtros, busca e paginação devem ser consistentes:
 }
 ```
 
+### O que o técnico (convite do plano Equipe) pode ver
+- Permissões do técnico: `equipment:read` (só os das OS dele), `work-orders:read` e `work-orders:write` (só as OS dele). Ele NÃO tem mais `customers:read`, `technicians:read` nem `services:read`: `GET /customers`, `/technicians`, `/services` (e `/:id`) respondem 403 `FORBIDDEN`, e a busca do topo não devolve clientes nem serviços para ele. Nome e contato do cliente e o serviço da OS continuam vindo dentro da própria OS. Gestão e financeiro mantêm o acesso.
+- PDF da OS: `GET /work-orders/:id/reports/:reportId/pdf`, `GET /work-orders/:id/reports/deliveries` e `GET /work-orders/:id/reports/deliveries/:deliveryId` respondem 403 `FORBIDDEN` ("O PDF da OS fica com a gestão.") para o técnico, porque o PDF mostra forma e situação do pagamento. `GET /work-orders/:id/reports` (situação, sem o arquivo) e "gerar de novo" (`POST /work-orders/:id/reports`) continuam liberados.
+- `GET /work-orders/:id` traz `permissions.canDownloadReport` (false para o técnico); a tela usa esse campo para trocar o botão de baixar e o histórico de envios pelo aviso "PDF pronto. A gestão envia ao cliente."
+
 ## Regras críticas
 1. Autenticar antes de acessar dados de negócio.
 2. Obter organização da sessão e validar membership no servidor.

@@ -449,8 +449,23 @@ describe("geração do PDF na conclusão", () => {
       template: "CLASSIC",
     });
     expect(report!.verifyUrl).toBe(`https://app.exemplo.com/v/${report!.verifyCode}`);
-    const pdf = await call(
+    // O técnico NÃO baixa o PDF (mostra pagamento): 403, e o detalhe avisa pela permissão.
+    const techPdf = await call(
       c.cookies.tech,
+      "GET",
+      `/work-orders/${os.id}/reports/${report!.id}/pdf?download=1`,
+    );
+    expect(techPdf.statusCode).toBe(403);
+    expect(techPdf.json().error.code).toBe("FORBIDDEN");
+    expect(techPdf.json().error.message).toBe("O PDF da OS fica com a gestão.");
+    expect(done.permissions.canDownloadReport).toBe(false);
+    expect(ownerView.permissions.canDownloadReport).toBe(true);
+    // Ele continua vendo a situação do PDF (sem o arquivo).
+    expect((await call(c.cookies.tech, "GET", `/work-orders/${os.id}/reports`)).statusCode).toBe(
+      200,
+    );
+    const pdf = await call(
+      c.cookies.owner,
       "GET",
       `/work-orders/${os.id}/reports/${report!.id}/pdf?download=1`,
     );

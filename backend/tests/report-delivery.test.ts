@@ -247,6 +247,38 @@ describe("quem envia o PDF", () => {
     expect(byOwner.statusCode).toBe(202);
     await drain();
     expect(await prisma.reportDelivery.count({ where: { workOrderId: os.id } })).toBe(2);
+
+    // Depois dos envios, o técnico não vê eventos de envio nem e-mail de ninguém no detalhe.
+    const techRes = await call(c.cookies.tech, "GET", `/work-orders/${os.id}`);
+    const techTypes = techRes.json().events.map((e: { type: string }) => e.type);
+    expect(techTypes).not.toContain("REPORT_SENT");
+    expect(techTypes).not.toContain("REPORT_SEND_FAILED");
+    expect(techRes.body).not.toContain("gestor@cliente.com");
+    expect(techRes.body).not.toContain("dono@cliente.com");
+    // A gestão continua vendo os eventos de envio.
+    const ownerTypes = (await call(c.cookies.owner, "GET", `/work-orders/${os.id}`))
+      .json()
+      .events.map((e: { type: string }) => e.type);
+    expect(ownerTypes).toContain("REPORT_SENT");
+  });
+
+  it("técnico não vê o motivo de uma falha de envio", async () => {
+    const c = await company();
+    const os = await completedOrder(c);
+    await prisma.workOrderEvent.create({
+      data: {
+        organizationId: c.org.id,
+        workOrderId: os.id,
+        userName: "Sistema",
+        type: "REPORT_SEND_FAILED",
+        toValue: "falha@cliente.com",
+        note: "Caixa cheia em falha@cliente.com",
+      },
+    });
+    const techRes = await call(c.cookies.tech, "GET", `/work-orders/${os.id}`);
+    expect(techRes.body).not.toContain("falha@cliente.com");
+    const ownerRes = await call(c.cookies.owner, "GET", `/work-orders/${os.id}`);
+    expect(ownerRes.body).toContain("falha@cliente.com");
   });
 
   it("plano Básico: o dono envia", async () => {
@@ -639,7 +671,7 @@ describe("limites de envio", () => {
 
 // ------------------------------------------------------------------ consulta
 describe("lista e acompanhamento dos envios", () => {
-  it("mais novo primeiro, com a versão do PDF; técnico da OS lê; outra empresa não", async () => {
+  it("mais novo primeiro, com a versão do PDF; técnico não; outra empresa não", async () => {
     const a = await company();
     const b = await company("Outra Empresa");
     const os = await completedOrder(a);
@@ -648,7 +680,15 @@ describe("lista e acompanhamento dos envios", () => {
     const second = (await send(a.cookies.manager, os.id, { to: "dois@x.com" })).json();
     await drain();
 
-    const list = await call(a.cookies.tech, "GET", `/work-orders/${os.id}/reports/deliveries`);
+    // O técnico não vê o histórico de envios ao cliente.
+    const techList = await call(a.cookies.tech, "GET", `/work-orders/${os.id}/reports/deliveries`);
+    expect(techList.statusCode).toBe(403);
+    expect(techList.json().error.message).toBe("O PDF da OS fica com a gestão.");
+    expect(
+      (await call(a.cookies.tech, "GET", `/work-orders/${os.id}/reports/deliveries/${first.id}`))
+        .statusCode,
+    ).toBe(403);
+    const list = await call(a.cookies.manager, "GET", `/work-orders/${os.id}/reports/deliveries`);
     expect(list.statusCode).toBe(200);
     const data = list.json().data;
     expect(data.map((d: { id: string }) => d.id)).toEqual([second.id, first.id]);
@@ -673,14 +713,14 @@ describe("lista e acompanhamento dos envios", () => {
       await call(b.cookies.owner, "GET", `/work-orders/${otherOs.id}/reports/deliveries`)
     ).json();
     expect(bList.data).toEqual([]);
-    // Técnico de outra OS da mesma empresa: 404.
+    // Técnico (de outra OS ou não): 403 antes mesmo de olhar a OS.
     const otherTech = await createTestUser(prisma, a.org.id, { role: "TECHNICIAN" });
     await prisma.technician.create({
       data: { organizationId: a.org.id, name: "Outro", userId: otherTech.id },
     });
     const cookie = (await loginAs(app, otherTech.email)).cookie;
     expect((await call(cookie, "GET", `/work-orders/${os.id}/reports/deliveries`)).statusCode).toBe(
-      404,
+      403,
     );
     // Financeiro consulta.
     expect(
@@ -710,8 +750,8 @@ describe("lista e acompanhamento dos envios", () => {
       expect(detail.copyTo).toBe(c.owner.email);
       expect(detail).not.toHaveProperty("message");
     }
-    // Técnico (a OS é dele) e financeiro: lêem o envio, mas sem a cópia e sem a mensagem.
-    for (const cookie of [c.cookies.tech, c.cookies.finance]) {
+    // Financeiro lê o envio, mas sem a cópia e sem a mensagem (técnico nem lê: 403).
+    for (const cookie of [c.cookies.finance]) {
       const listRes = await call(cookie, "GET", list);
       expect(listRes.statusCode).toBe(200);
       const row = listRes.json().data[0];

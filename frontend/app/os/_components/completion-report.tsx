@@ -64,10 +64,13 @@ export function CompletionReport({
             <dd>{order.technicianNotes || "Nenhuma."}</dd>
           </div>
           <div className="pdf-readonly-row">
-            <div>
-              <dt>Pagamento</dt>
-              <dd>{paymentText(order)}</dd>
-            </div>
+            {/* Técnico (sem acesso ao PDF) não vê o pagamento: o servidor nem o entrega. */}
+            {order.permissions.canDownloadReport !== false && (
+              <div>
+                <dt>Pagamento</dt>
+                <dd>{paymentText(order)}</dd>
+              </div>
+            )}
             <div>
               <dt>Garantia</dt>
               <dd>{formatOrderWarranty(order)}</dd>
@@ -299,10 +302,10 @@ function CompletionForm({ order, onSaved }: { order: WorkOrderDetail; onSaved: (
             )}
           </div>
         ) : (
-          // Técnico vê, mas não muda pagamento e garantia (o servidor recusaria).
+          // Técnico vê a garantia, mas não muda (o servidor recusaria). O pagamento não aparece:
+          // o servidor não o entrega ao técnico, e "Não informado" daria a ideia errada.
           <p className="pdf-muted-line">
-            Pagamento: <b>{paymentText(order)}</b> · Garantia: <b>{formatOrderWarranty(order)}</b>{" "}
-            <span>(a gestão preenche)</span>
+            Garantia: <b>{formatOrderWarranty(order)}</b> <span>(a gestão preenche)</span>
           </p>
         )}
 

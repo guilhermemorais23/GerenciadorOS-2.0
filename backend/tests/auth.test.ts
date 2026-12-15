@@ -152,11 +152,8 @@ describe("sessão: /me e /logout", () => {
     expect(res.json()).toMatchObject({
       user: { id: user.id, role: "TECHNICIAN" },
       organization: { id: org.id },
-      // Técnico consulta a equipe (Fase C); no plano Equipe isso inclui technicians:read.
+      // Técnico vê só o que é dele: sem clientes, técnicos e serviços.
       permissions: [
-        "customers:read",
-        "technicians:read",
-        "services:read",
         // Fase G: técnico consulta os equipamentos das OS dele.
         "equipment:read",
         "work-orders:read",

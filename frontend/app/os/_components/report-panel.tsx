@@ -21,6 +21,7 @@ import {
 } from "@/lib/envios";
 import type { WorkOrderDetail } from "@/lib/ordens";
 import {
+  canDownloadReport,
   currentReport,
   formatDateTimeLong,
   previousReports,
@@ -61,6 +62,8 @@ export function ReportPanel({
   const reports = query.data?.data ?? [];
   const current = currentReport(reports);
   const previous = previousReports(reports);
+  // Técnico não baixa o PDF nem vê os envios (mostra o pagamento): só o aviso de que está pronto.
+  const canDownload = canDownloadReport(order.permissions);
 
   return (
     <Panel>
@@ -80,6 +83,10 @@ export function ReportPanel({
       ) : !query.data ? (
         <div className="detail-empty" role="status">
           <Loader2 size={16} className="spin" aria-hidden /> Carregando o PDF…
+        </div>
+      ) : current && !canDownload ? (
+        <div className="cad-notice info" role="status">
+          <FileText size={15} aria-hidden /> <b>PDF pronto.</b> A gestão envia ao cliente.
         </div>
       ) : current ? (
         <>
@@ -144,9 +151,9 @@ export function ReportPanel({
         </div>
       )}
 
-      <DeliveryHistory deliveries={deliveries} />
+      {canDownload && <DeliveryHistory deliveries={deliveries} />}
 
-      {previous.length > 0 && (
+      {canDownload && previous.length > 0 && (
         <div className="pdf-versions">
           <h3>Versões anteriores</h3>
           <ul>

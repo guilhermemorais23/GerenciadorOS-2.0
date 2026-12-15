@@ -39,6 +39,7 @@ import {
   canApproveQuote,
   canEditItems,
   canReopen,
+  canDownloadReport,
   canSetPrices,
   canTransition,
   isQuoteDraft,
@@ -194,6 +195,9 @@ function hidePayment<R extends { paymentStatus: string | null }>(actor: Actor, i
 
 /** Eventos do histórico com valor, forma ou condição de pagamento (só para o Financeiro). */
 const PAYMENT_EVENTS = ["PAYMENT_UPDATED", "PAYMENT_TERMS_UPDATED"];
+// Eventos de envio do PDF ao cliente: levam o e-mail do cliente, a cópia da gestão e o motivo
+// da falha. O técnico não os vê (ver canDownloadReport).
+const REPORT_SEND_EVENTS = ["REPORT_SENT", "REPORT_SEND_FAILED"];
 
 /** Erro de campo no mesmo formato do Zod (a tela mostra embaixo do campo). */
 function invalid(path: string, message: string) {
@@ -408,9 +412,11 @@ export class WorkOrdersService {
       // Pagamento (forma, dia e as linhas do histórico): só para quem vê o Financeiro.
       paymentMethod: seesFinance ? row.paymentMethod : null,
       paidAt: seesFinance ? row.paidAt : null,
-      events: seesFinance
-        ? row.events
-        : row.events.filter((event) => !PAYMENT_EVENTS.includes(event.type)),
+      events: row.events.filter(
+        (event) =>
+          (seesFinance || !PAYMENT_EVENTS.includes(event.type)) &&
+          (canDownloadReport(actor.role) || !REPORT_SEND_EVENTS.includes(event.type)),
+      ),
       equipment: sortedSummaries(equipment),
       // Preventiva gerada por contrato: o vínculo (código CT-0001) e o período.
       // Só para quem vê contratos (o técnico não vê nem o código do contrato).
@@ -454,6 +460,8 @@ export class WorkOrdersService {
           canSetPrices(actor.role) &&
           row.status === "COMPLETED" &&
           latestReport?.status === "READY",
+        // Baixar o PDF e ver o histórico de envios: o técnico não (o PDF mostra pagamento).
+        canDownloadReport: canDownloadReport(actor.role),
         canRegenerateReport:
           canWrite && row.status === "COMPLETED" && latestReport?.status !== "READY",
         // Técnico edita só itens e descrição; a gestão edita tudo.

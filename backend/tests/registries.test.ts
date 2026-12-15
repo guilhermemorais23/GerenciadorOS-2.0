@@ -596,43 +596,79 @@ describe("permissões por papel nos cadastros", () => {
     }
   });
 
-  it.each(["TECHNICIAN", "FINANCE"])(
-    "%s só consulta (403 ao criar, editar ou arquivar)",
-    async (role) => {
-      const { org, cookie } = await session(role);
-      const ids = {
-        customers: (
-          await prisma.customer.create({
-            data: { organizationId: org.id, type: "PERSON", name: "C", phone: "11988881234" },
-          })
-        ).id,
-        technicians: (
-          await prisma.technician.create({
-            data: { organizationId: org.id, name: "T", phone: "11988881234" },
-          })
-        ).id,
-        services: (
-          await prisma.service.create({
-            data: { organizationId: org.id, name: "S", category: "Elétrica" },
-          })
-        ).id,
-      };
-      for (const [resource, payload] of resources) {
-        const id = ids[resource];
-        expect((await call(cookie, "GET", `/${resource}`)).statusCode).toBe(200);
-        expect((await call(cookie, "GET", `/${resource}/${id}`)).statusCode).toBe(200);
-        for (const res of [
-          await call(cookie, "POST", `/${resource}`, payload),
-          await call(cookie, "PATCH", `/${resource}/${id}`, { name: "Mudou" }),
-          await call(cookie, "POST", `/${resource}/${id}/archive`),
-          await call(cookie, "POST", `/${resource}/${id}/unarchive`),
-        ]) {
-          expect(res.statusCode).toBe(403);
-        }
+  it("TECHNICIAN não lê clientes, técnicos nem serviços (403 em lista e detalhe)", async () => {
+    const { org, cookie } = await session("TECHNICIAN");
+    const c = await prisma.customer.create({
+      data: { organizationId: org.id, type: "PERSON", name: "C", phone: "11988881234" },
+    });
+    const t = await prisma.technician.create({
+      data: { organizationId: org.id, name: "T", phone: "11988881234" },
+    });
+    const s = await prisma.service.create({
+      data: { organizationId: org.id, name: "S", category: "Elétrica" },
+    });
+    for (const url of [
+      "/customers",
+      `/customers/${c.id}`,
+      "/technicians",
+      `/technicians/${t.id}`,
+      "/services",
+      `/services/${s.id}`,
+    ]) {
+      const res = await call(cookie, "GET", url);
+      expect(res.statusCode, url).toBe(403);
+      expect(res.json().error.code).toBe("FORBIDDEN");
+    }
+    // E também não cria, edita nem arquiva.
+    const ids = { customers: c.id, technicians: t.id, services: s.id };
+    for (const [resource, payload] of resources) {
+      const id = ids[resource];
+      for (const res of [
+        await call(cookie, "POST", `/${resource}`, payload),
+        await call(cookie, "PATCH", `/${resource}/${id}`, { name: "Mudou" }),
+        await call(cookie, "POST", `/${resource}/${id}/archive`),
+        await call(cookie, "POST", `/${resource}/${id}/unarchive`),
+      ]) {
+        expect(res.statusCode).toBe(403);
       }
-      expect((await prisma.customer.findUnique({ where: { id: ids.customers } }))?.name).toBe("C");
-    },
-  );
+    }
+    expect((await prisma.customer.findUnique({ where: { id: c.id } }))?.name).toBe("C");
+  });
+
+  it.each(["FINANCE"])("%s só consulta (403 ao criar, editar ou arquivar)", async (role) => {
+    const { org, cookie } = await session(role);
+    const ids = {
+      customers: (
+        await prisma.customer.create({
+          data: { organizationId: org.id, type: "PERSON", name: "C", phone: "11988881234" },
+        })
+      ).id,
+      technicians: (
+        await prisma.technician.create({
+          data: { organizationId: org.id, name: "T", phone: "11988881234" },
+        })
+      ).id,
+      services: (
+        await prisma.service.create({
+          data: { organizationId: org.id, name: "S", category: "Elétrica" },
+        })
+      ).id,
+    };
+    for (const [resource, payload] of resources) {
+      const id = ids[resource];
+      expect((await call(cookie, "GET", `/${resource}`)).statusCode).toBe(200);
+      expect((await call(cookie, "GET", `/${resource}/${id}`)).statusCode).toBe(200);
+      for (const res of [
+        await call(cookie, "POST", `/${resource}`, payload),
+        await call(cookie, "PATCH", `/${resource}/${id}`, { name: "Mudou" }),
+        await call(cookie, "POST", `/${resource}/${id}/archive`),
+        await call(cookie, "POST", `/${resource}/${id}/unarchive`),
+      ]) {
+        expect(res.statusCode).toBe(403);
+      }
+    }
+    expect((await prisma.customer.findUnique({ where: { id: ids.customers } }))?.name).toBe("C");
+  });
 
   it("sessão da plataforma não acessa cadastros de empresa", async () => {
     const admin = await prisma.user.create({
@@ -766,8 +802,9 @@ describe("ajustes do parecer de segurança", () => {
       `/technicians/${t.id}`,
       "/technicians",
     ]) {
+      // O técnico nem consulta esses cadastros (403), então as observações não vazam.
       const res = await call(techCookie, "GET", url);
-      expect(res.statusCode).toBe(200);
+      expect(res.statusCode).toBe(403);
       expect(res.body).not.toContain("Paga atrasado");
       expect(res.body).not.toContain("Avaliação interna");
     }
