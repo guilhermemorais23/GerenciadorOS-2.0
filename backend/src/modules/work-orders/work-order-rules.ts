@@ -164,6 +164,11 @@ export function canSetPrices(role: string): boolean {
   return MANAGEMENT_ROLES.includes(role);
 }
 
+/** Baixar o PDF da OS e ver os envios ao cliente: todos, menos o técnico (o PDF mostra pagamento). */
+export function canDownloadReport(role: string): boolean {
+  return role !== "TECHNICIAN";
+}
+
 /**
  * Reabrir OS concluída: só a gestão ("o responsável libera"), nunca o técnico. Cancelada
  * continua final para todos (se for preciso, abre-se outra OS).

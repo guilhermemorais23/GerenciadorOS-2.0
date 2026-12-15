@@ -173,6 +173,8 @@ export type WorkOrderDetail = Omit<WorkOrderSummaryRow, "customer" | "technician
     canSendReport: boolean;
     /** Pode pedir "Gerar de novo" (OS concluída e a última versão não está pronta). */
     canRegenerateReport: boolean;
+    /** Pode baixar o PDF e ver os envios (técnico não). Ausente = pode. */
+    canDownloadReport?: boolean;
     transitions: WorkOrderStatus[];
   };
 };

@@ -163,8 +163,9 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
   };
 
   // Cadastros ATIVOS para os seletores.
+  // Técnico (campos travados) não tem acesso ao catálogo de serviços: não pede (daria 403).
   const services = useApiQuery<Paginated<Service>>(
-    servicesApi.listPath({ page: 1, pageSize: 100 }),
+    restricted ? null : servicesApi.listPath({ page: 1, pageSize: 100 }),
   );
   const technicians = useApiQuery<Paginated<Technician>>(
     canAssign ? techniciansApi.listPath({ page: 1, pageSize: 100 }) : null,
@@ -413,6 +414,10 @@ export function OrderForm({ order }: { order?: WorkOrderDetail }) {
                 <option value="">Sem serviço definido</option>
                 {order?.service?.archived && (
                   <option value={order.service.id}>{order.service.name} (arquivado)</option>
+                )}
+                {/* Técnico não recebe o catálogo: mostra só o serviço que a OS já tem. */}
+                {restricted && order?.service && !order.service.archived && (
+                  <option value={order.service.id}>{order.service.name}</option>
                 )}
                 {activeServices.map((s) => (
                   <option key={s.id} value={s.id}>

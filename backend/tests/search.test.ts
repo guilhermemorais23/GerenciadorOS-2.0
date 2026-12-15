@@ -255,16 +255,11 @@ describe("GET /api/v1/search", () => {
     const byText = group((await search(c.cookies.tech, "do")).json(), "workOrders")!;
     expect(byText.map((i) => i.id)).toEqual([c.mine.id]);
     expect(group((await search(c.cookies.tech, c.verifyCode)).json(), "workOrders")).toEqual([]);
-    // Orçamento exige quotes:read (o técnico não tem); clientes e serviços ele consulta.
+    // Orçamento, clientes e serviços exigem permissões que o técnico não tem.
     const body = (await search(c.cookies.tech, "padaria")).json() as Body;
     // Equipamentos: só os das OS dele (Fase G). Contratos: o técnico não vê.
-    expect(body.groups.map((g) => g.key)).toEqual([
-      "workOrders",
-      "customers",
-      "services",
-      "equipment",
-    ]);
-    expect(group(body, "customers")!.map((i) => i.id)).toEqual([c.padaria.id]);
+    expect(body.groups.map((g) => g.key)).toEqual(["workOrders", "equipment"]);
+    expect(group(body, "customers")).toBeUndefined();
   });
 
   it("financeiro vê orçamentos e todas as OS da empresa", async () => {
@@ -371,7 +366,7 @@ describe("regras puras da busca", () => {
 
   it("grupos seguem a permissão efetiva (papel ∩ plano)", () => {
     const tech = effectivePermissions(permissionsFor("TECHNICIAN"), "TEAM", []);
-    expect(allowedGroups(tech)).toEqual(["workOrders", "customers", "services", "equipment"]);
+    expect(allowedGroups(tech)).toEqual(["workOrders", "equipment"]);
     const owner = effectivePermissions(permissionsFor("OWNER"), "BASIC", []);
     expect(allowedGroups(owner)).toEqual([
       "workOrders",

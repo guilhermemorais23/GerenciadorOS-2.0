@@ -12,7 +12,7 @@ import {
   type Actor,
 } from "../work-orders/work-order-access.js";
 import { formatWorkOrderNumber } from "../work-orders/work-order-number.js";
-import { itemTotal, MANAGEMENT_ROLES } from "../work-orders/work-order-rules.js";
+import { canDownloadReport, itemTotal, MANAGEMENT_ROLES } from "../work-orders/work-order-rules.js";
 import type { QueuedDelivery } from "./delivery-queue.js";
 import {
   AVAILABLE_CHANNELS,
@@ -475,6 +475,16 @@ export class ReportsService {
 
   /* ------------------------------------------------------------------ consulta */
 
+  /**
+   * O PDF guardado mostra forma e situação do pagamento: o técnico não baixa o arquivo
+   * nem vê o histórico de envios ao cliente (só a situação do PDF, em `list`).
+   */
+  private assertCanSeeReportFile(actor: Actor) {
+    if (!canDownloadReport(actor.role)) {
+      throw new AppError(403, "FORBIDDEN", "O PDF da OS fica com a gestão.");
+    }
+  }
+
   async list(actor: Actor, workOrderId: string) {
     await findScopedWorkOrder(this.prisma, actor, workOrderId, { id: true });
     const rows = await this.prisma.workOrderReport.findMany({
@@ -487,6 +497,7 @@ export class ReportsService {
 
   /** Bytes do PDF de uma versão (sempre conferindo empresa e escopo da OS). */
   async file(actor: Actor, workOrderId: string, reportId: string) {
+    this.assertCanSeeReportFile(actor);
     const order = await findScopedWorkOrder(this.prisma, actor, workOrderId, { number: true });
     const row = await this.prisma.workOrderReport.findFirst({
       where: { id: reportId, workOrderId, organizationId: actor.organizationId, status: "READY" },
@@ -696,6 +707,7 @@ export class ReportsService {
 
   /** Envios da OS, mais novo primeiro (escopo: empresa; técnico só nas OS dele). */
   async listDeliveries(actor: Actor, workOrderId: string) {
+    this.assertCanSeeReportFile(actor);
     await findScopedWorkOrder(this.prisma, actor, workOrderId, { id: true });
     const rows = await this.prisma.reportDelivery.findMany({
       where: { workOrderId, organizationId: actor.organizationId },
@@ -708,6 +720,7 @@ export class ReportsService {
 
   /** Um envio (a tela consulta até sair de PENDING/SENDING e mostra o aviso). */
   async getDelivery(actor: Actor, workOrderId: string, deliveryId: string) {
+    this.assertCanSeeReportFile(actor);
     await findScopedWorkOrder(this.prisma, actor, workOrderId, { id: true });
     const row = await this.prisma.reportDelivery.findFirst({
       where: { id: deliveryId, workOrderId, organizationId: actor.organizationId },

@@ -852,3 +852,11 @@ export function formatDateTimeLong(value: string | Date | null | undefined): str
   if (Number.isNaN(d.getTime())) return "—";
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} às ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
+
+/**
+ * O usuário pode baixar o PDF e ver o histórico de envios? O servidor decide (técnico não: o
+ * PDF mostra o pagamento). Campo ausente = pode, para não esconder nada de um servidor antigo.
+ */
+export function canDownloadReport(permissions: { canDownloadReport?: boolean }): boolean {
+  return permissions.canDownloadReport !== false;
+}

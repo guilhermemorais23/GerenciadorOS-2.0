@@ -5,6 +5,7 @@ import {
   ALL_REPORT_OPTIONS,
   REPORT_OPTIONS,
   bufferToHex,
+  canDownloadReport,
   completionPayload,
   completionValuesFrom,
   currentReport,
@@ -560,5 +561,15 @@ describe("código de verificação da página pública", () => {
     expect(parseVerifyCodeParam("%E0%A4%A")).toBeNull();
     expect(parseVerifyCodeParam(["7F3K", "92QA"])).toBeNull();
     expect(parseVerifyCodeParam(undefined)).toBeNull();
+  });
+});
+
+describe("canDownloadReport", () => {
+  it("campo ausente (servidor antigo) libera o PDF", () => {
+    expect(canDownloadReport({})).toBe(true);
+  });
+  it("true libera e false esconde o arquivo e o histórico de envios", () => {
+    expect(canDownloadReport({ canDownloadReport: true })).toBe(true);
+    expect(canDownloadReport({ canDownloadReport: false })).toBe(false);
   });
 });
