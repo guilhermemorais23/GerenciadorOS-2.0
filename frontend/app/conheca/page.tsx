@@ -137,7 +137,7 @@ export default function LandingPage() {
               </div>
               <ul className="lp-checks">
                 <li>
-                  <CheckCircle2 size={16} /> Funciona no computador e no celular
+                  <CheckCircle2 size={16} /> Feito para o celular do técnico
                 </li>
                 <li>
                   <CheckCircle2 size={16} /> Tema claro e escuro
@@ -145,42 +145,80 @@ export default function LandingPage() {
               </ul>
             </div>
 
-            <div className="lp-mock" aria-hidden>
-              <div className="lp-mock-bar">
-                <span /> <span /> <span />
+            <div className="lp-phone-stage" aria-hidden>
+              <div className="lp-float lp-float-a">
+                <CheckCircle2 size={16} /> OS-00229 concluída
               </div>
-              <div className="lp-mock-body">
-                <div className="lp-mock-stats">
-                  <div>
-                    <small>Abertas</small>
-                    <b>12</b>
+              <div className="lp-float lp-float-b">
+                <FileSignature size={16} /> PDF assinado enviado
+              </div>
+              <div className="lp-phone">
+                <div className="lp-phone-notch" />
+                <div className="lp-phone-screen">
+                  <div className="lp-app-top">
+                    <div>
+                      <small>Quinta, 17 dez</small>
+                      <b>Minha agenda</b>
+                    </div>
+                    <span className="lp-app-avatar">JS</span>
                   </div>
-                  <div>
-                    <small>Em andamento</small>
-                    <b>5</b>
+                  <div className="lp-app-stats">
+                    <div>
+                      <b>4</b>
+                      <small>Hoje</small>
+                    </div>
+                    <div>
+                      <b>1</b>
+                      <small>Em andamento</small>
+                    </div>
+                    <div className="ok">
+                      <b>2</b>
+                      <small>Concluídas</small>
+                    </div>
                   </div>
-                  <div className="warn">
-                    <small>Atrasadas</small>
-                    <b>2</b>
+                  <div className="lp-app-os active">
+                    <div className="lp-app-os-head">
+                      <span className="lp-mock-code">OS-00231</span>
+                      <span className="lp-mock-status blue">Em andamento</span>
+                    </div>
+                    <b>Manutenção ar-condicionado</b>
+                    <small>Clínica Boa Saúde · Rua das Flores, 120</small>
+                    <div className="lp-app-actions">
+                      <span>
+                        <Camera size={14} /> Foto
+                      </span>
+                      <span>
+                        <FileSignature size={14} /> Assinar
+                      </span>
+                      <span className="primary">
+                        <CheckCircle2 size={14} /> Concluir
+                      </span>
+                    </div>
                   </div>
-                  <div className="ok">
-                    <small>Concluídas</small>
-                    <b>48</b>
-                  </div>
-                </div>
-                <div className="lp-mock-list">
                   {[
-                    ["OS-00231", "Manutenção ar-condicionado", "Em andamento", "blue"],
-                    ["OS-00230", "Instalação elétrica", "Agendada", "purple"],
-                    ["OS-00229", "Troca de compressor", "Concluída", "green"],
-                    ["ORC-00112", "Revisão preventiva", "Aguardando", "amber"],
-                  ].map(([code, title, status, tone]) => (
-                    <div key={code} className="lp-mock-row">
-                      <span className="lp-mock-code">{code}</span>
-                      <span className="lp-mock-title">{title}</span>
-                      <span className={`lp-mock-status ${tone}`}>{status}</span>
+                    ["OS-00232", "Instalação elétrica", "Padaria Central", "Agendada", "purple"],
+                    ["OS-00229", "Troca de compressor", "Mercado Bom Preço", "Concluída", "green"],
+                  ].map(([code, title, client, status, tone]) => (
+                    <div key={code} className="lp-app-os">
+                      <div className="lp-app-os-head">
+                        <span className="lp-mock-code">{code}</span>
+                        <span className={`lp-mock-status ${tone}`}>{status}</span>
+                      </div>
+                      <b>{title}</b>
+                      <small>{client}</small>
                     </div>
                   ))}
+                  <div className="lp-app-tabbar">
+                    <span className="on">
+                      <CalendarDays size={16} />
+                    </span>
+                    <span>
+                      <ClipboardList size={16} />
+                    </span>
+                    <span>
+                      <Camera size={16} />
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -258,7 +296,9 @@ export default function LandingPage() {
           <div className="lp-wrap">
             <div className="lp-head">
               <h2>Planos</h2>
-              <p>Comece no Básico e mude para o Equipe quando a operação crescer.</p>
+              <p>
+                Comece no Básico e mude para o Equipe quando a operação crescer. Valores em breve.
+              </p>
             </div>
             <div className="lp-plans">
               {PLANS.map((p) => (
@@ -277,7 +317,7 @@ export default function LandingPage() {
                     href="/login"
                     className={`lp-btn ${p.featured ? "lp-btn-primary" : "lp-btn-ghost"}`}
                   >
-                    Quero o {p.name}
+                    Quero conhecer o {p.name}
                   </Link>
                 </article>
               ))}
@@ -295,6 +335,12 @@ export default function LandingPage() {
           </div>
         </section>
       </main>
+
+      <div className="lp-mobile-cta">
+        <Link href="/login" className="lp-btn lp-btn-primary">
+          Começar agora <ArrowRight size={18} />
+        </Link>
+      </div>
 
       <footer className="lp-footer">
         <div className="lp-wrap lp-footer-inner">
