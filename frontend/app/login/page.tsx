@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, EyeOff, Loader2, LogIn } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
@@ -110,6 +111,10 @@ function LoginForm() {
         {submitting ? <Loader2 size={17} className="spin" /> : <LogIn size={17} />}
         {submitting ? "Entrando..." : "Entrar"}
       </button>
+
+      <Link href="/conheca" className="login-about">
+        Conheça o Gerenciador OS 2.0
+      </Link>
     </form>
   );
 }
