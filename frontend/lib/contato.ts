@@ -15,7 +15,7 @@ export type PedidoTeste = {
 /** Monta a mensagem que a pessoa manda no WhatsApp pedindo o acesso de teste. */
 export function montarMensagemTeste(p: PedidoTeste): string {
   const linhas = [
-    "Olá! Vi o Gerenciador OS 2.0 e quero testar.",
+    "Olá! Vi o OSmart e quero testar.",
     "",
     `Meu nome: ${p.nome.trim()}`,
     `Empresa: ${p.empresa.trim()}`,

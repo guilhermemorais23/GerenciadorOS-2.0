@@ -19,7 +19,7 @@ import { PedidoTesteForm } from "./pedido-teste";
 import "./landing.css";
 
 export const metadata: Metadata = {
-  title: "Gerenciador OS 2.0 — Orçamentos, OS, agenda e recebimentos num só lugar",
+  title: "OSmart — Orçamentos, OS, agenda e recebimentos num só lugar",
   description:
     "Sistema para empresas de serviço técnico: orçamento que vira OS com um clique, agenda da equipe, relatório com fotos e assinatura, PDF por e-mail e controle do que falta receber.",
 };
@@ -103,7 +103,7 @@ export default function LandingPage() {
     <div className="lp">
       <header className="lp-nav">
         <div className="lp-wrap lp-nav-inner">
-          <Link href="/conheca" className="lp-brand" aria-label="Gerenciador OS 2.0">
+          <Link href="/conheca" className="lp-brand" aria-label="OSmart">
             <BrandLogo size={38} />
           </Link>
           <nav className="lp-nav-links" aria-label="Seções">
@@ -356,7 +356,7 @@ export default function LandingPage() {
       <footer className="lp-footer">
         <div className="lp-wrap lp-footer-inner">
           <BrandLogo size={28} />
-          <small>© {new Date().getFullYear()} Gerenciador OS 2.0</small>
+          <small>© {new Date().getFullYear()} OSmart</small>
         </div>
       </footer>
     </div>

@@ -158,7 +158,7 @@ export default function VerifyReportPage() {
         ) : null}
 
         <p className="verify-foot">
-          Verificação feita pelo Gerenciador OS. Esta página não mostra dados pessoais do cliente.
+          Verificação feita pelo OSmart. Esta página não mostra dados pessoais do cliente.
         </p>
       </main>
     </div>

@@ -98,7 +98,7 @@ export function whatsappInviteUrl(
   let digits = onlyDigits(phone);
   if (digits.length === 10 || digits.length === 11) digits = `55${digits}`;
   if (!/^55\d{10,11}$/.test(digits)) return null;
-  const text = `Olá, ${technicianName}! ${companyName} te convidou para acessar o Gerenciador OS. Crie sua senha por este link: ${link}`;
+  const text = `Olá, ${technicianName}! ${companyName} te convidou para acessar o OSmart. Crie sua senha por este link: ${link}`;
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 }
 

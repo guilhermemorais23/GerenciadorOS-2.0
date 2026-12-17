@@ -36,7 +36,7 @@ const envSchema = z.object({
   RESEND_API_KEY: z.preprocess((v) => (v === "" ? undefined : v), z.string().min(1).optional()),
   // Remetente dos e-mails. O endereço de teste do Resend só entrega para o e-mail da conta
   // Resend; com domínio próprio verificado, use algo como alertas@seudominio.com.br.
-  MAIL_FROM: z.string().min(3).default("Gerenciador OS <onboarding@resend.dev>"),
+  MAIL_FROM: z.string().min(3).default("OSmart <onboarding@resend.dev>"),
   // Pasta onde ficam fotos, assinaturas, logos e PDFs (relativa à pasta backend/). Quando
   // houver hospedagem, troca-se o armazenamento em disco por S3/R2 (ver modules/storage).
   STORAGE_DIR: z.string().min(1).default("./storage"),

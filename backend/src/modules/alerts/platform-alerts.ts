@@ -34,7 +34,7 @@ function layout(title: string, lines: Line[], link?: { label: string; url: strin
   const button = link
     ? `<p style="margin-top:20px"><a href="${esc(link.url)}" style="background:#1264ed;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">${esc(link.label)}</a></p>`
     : "";
-  const html = `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#0f172a"><h2 style="margin:0 0 12px">${esc(title)}</h2><table>${rows}</table>${button}<p style="margin-top:24px;color:#94a3b8;font-size:12px">Gerenciador OS 2.0 — aviso automático da plataforma</p></div>`;
+  const html = `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#0f172a"><h2 style="margin:0 0 12px">${esc(title)}</h2><table>${rows}</table>${button}<p style="margin-top:24px;color:#94a3b8;font-size:12px">OSmart — aviso automático da plataforma</p></div>`;
   return { text, html };
 }
 
