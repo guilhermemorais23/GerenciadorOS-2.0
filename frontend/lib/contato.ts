@@ -3,7 +3,7 @@
  * WHATSAPP_NUMBER: só números, com 55 + DDD (ex.: "5585999998888"). Vazio = o formulário
  * mostra o texto pronto para copiar, em vez de abrir o WhatsApp.
  */
-export const WHATSAPP_NUMBER = "";
+export const WHATSAPP_NUMBER = "5511945249105";
 
 export type PedidoTeste = {
   nome: string;
