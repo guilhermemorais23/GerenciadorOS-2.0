@@ -7871,3 +7871,17 @@ label.btn-secondary:focus-within {
   color: var(--text);
   overflow-wrap: anywhere;
 }
+
+/* Link do login para a landing page pública (/conheca). */
+.login-about {
+  display: block;
+  margin-top: 14px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+  text-decoration: none;
+}
+.login-about:hover {
+  color: var(--blue2);
+  text-decoration: underline;
+}

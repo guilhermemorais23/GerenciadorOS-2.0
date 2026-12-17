@@ -33,7 +33,7 @@ import { useThemePreference } from "@/components/theme-sync";
 import { THEME_OPTIONS, type ThemePreference } from "@/lib/theme";
 
 /** Rotas abertas, sem login e sem o layout do sistema. */
-const PUBLIC_ROUTES = ["/login"];
+const PUBLIC_ROUTES = ["/login", "/conheca"];
 
 /**
  * Porteiro do sistema: decide o que mostrar conforme a sessão.
