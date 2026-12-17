@@ -748,3 +748,166 @@
     animation: none;
   }
 }
+
+/* ===== Pedido de teste pelo WhatsApp (#testar) ===== */
+.lp-final {
+  scroll-margin-top: 68px;
+}
+.lp-final-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.1fr;
+  gap: 48px;
+  align-items: center;
+  text-align: left;
+}
+.lp-final-grid p {
+  margin: 12px 0 20px;
+}
+.lp-final-passos {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: passo;
+}
+.lp-final-passos li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 600;
+  counter-increment: passo;
+}
+.lp-final-passos li::before {
+  content: counter(passo);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--blue);
+  color: #fff;
+  font-size: 13px;
+}
+.lp-form {
+  display: grid;
+  gap: 16px;
+  padding: 26px;
+  border-radius: 18px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: 0 30px 70px -40px var(--blue);
+}
+.lp-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.lp-form label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.lp-form small {
+  color: var(--muted);
+  font-weight: 400;
+}
+.lp-form input:not([type="radio"]) {
+  min-height: 46px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px; /* 16px evita o zoom automático no iPhone */
+}
+.lp-form input:focus {
+  outline: 2px solid var(--blue2);
+  outline-offset: 1px;
+}
+.lp-form-planos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.lp-form-planos legend {
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.lp-form .lp-form-planos label {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  cursor: pointer;
+  font-weight: 500;
+}
+.lp-form-planos label.on {
+  border-color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 16%, transparent);
+  color: var(--blue2);
+}
+.lp-form-planos input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.lp-form-planos label:has(input:focus-visible) {
+  outline: 2px solid var(--blue2);
+}
+.lp-btn-whats {
+  min-height: 52px;
+  background: #1fa855;
+  color: #fff;
+  font-size: 16px;
+  cursor: pointer;
+}
+.lp-btn-whats:hover {
+  background: #188f47;
+}
+.lp-form .lp-form-nota {
+  margin: -6px 0 0;
+  text-align: center;
+  font-size: 13px;
+}
+.lp-form-erro {
+  margin: 0;
+  color: #f05252;
+  font-size: 14px;
+}
+.lp-form-pronta {
+  display: grid;
+  gap: 10px;
+}
+.lp-form-pronta pre {
+  margin: 0;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px dashed var(--line);
+  white-space: pre-wrap;
+  font: inherit;
+  font-size: 14px;
+}
+@media (max-width: 960px) {
+  .lp-final-grid {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+}
+@media (max-width: 640px) {
+  .lp-form {
+    padding: 18px;
+  }
+  .lp-form-row {
+    grid-template-columns: 1fr;
+  }
+}

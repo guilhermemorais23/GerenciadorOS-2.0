@@ -15,6 +15,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
+import { PedidoTesteForm } from "./pedido-teste";
 import "./landing.css";
 
 export const metadata: Metadata = {
@@ -74,6 +75,7 @@ const STEPS = [
 const PLANS = [
   {
     name: "Básico",
+    slug: "basico",
     tagline: "Para quem atende sozinho ou com equipe pequena.",
     items: [
       "Orçamentos e ordens de serviço",
@@ -84,6 +86,7 @@ const PLANS = [
   },
   {
     name: "Equipe",
+    slug: "equipe",
     tagline: "Para empresas com técnicos em campo.",
     featured: true,
     items: [
@@ -128,9 +131,9 @@ export default function LandingPage() {
                 assinado.
               </p>
               <div className="lp-cta">
-                <Link href="/login" className="lp-btn lp-btn-primary">
-                  Começar agora <ArrowRight size={18} />
-                </Link>
+                <a href="#testar" className="lp-btn lp-btn-primary">
+                  Quero testar grátis <ArrowRight size={18} />
+                </a>
                 <a href="#recursos" className="lp-btn lp-btn-ghost">
                   Ver recursos
                 </a>
@@ -313,33 +316,41 @@ export default function LandingPage() {
                       </li>
                     ))}
                   </ul>
-                  <Link
-                    href="/login"
+                  <a
+                    href={`?plano=${p.slug}#testar`}
                     className={`lp-btn ${p.featured ? "lp-btn-primary" : "lp-btn-ghost"}`}
                   >
-                    Quero conhecer o {p.name}
-                  </Link>
+                    Quero testar o {p.name}
+                  </a>
                 </article>
               ))}
             </div>
           </div>
         </section>
 
-        <section className="lp-final">
-          <div className="lp-wrap">
-            <h2>Organize suas ordens de serviço hoje</h2>
-            <p>Menos papel, menos WhatsApp perdido e mais atendimentos concluídos.</p>
-            <Link href="/login" className="lp-btn lp-btn-primary">
-              Começar agora <ArrowRight size={18} />
-            </Link>
+        <section id="testar" className="lp-final">
+          <div className="lp-wrap lp-final-grid">
+            <div>
+              <h2>Teste com a sua empresa</h2>
+              <p>
+                Preencha e mande a mensagem pelo WhatsApp. Você recebe um link de acesso com a sua
+                empresa já criada, testa com sua equipe e depois a gente conversa sobre valores.
+              </p>
+              <ol className="lp-final-passos">
+                <li>Você manda a mensagem</li>
+                <li>Recebe o link de acesso</li>
+                <li>Testa com sua equipe</li>
+              </ol>
+            </div>
+            <PedidoTesteForm />
           </div>
         </section>
       </main>
 
       <div className="lp-mobile-cta">
-        <Link href="/login" className="lp-btn lp-btn-primary">
-          Começar agora <ArrowRight size={18} />
-        </Link>
+        <a href="#testar" className="lp-btn lp-btn-primary">
+          Quero testar grátis <ArrowRight size={18} />
+        </a>
       </div>
 
       <footer className="lp-footer">
