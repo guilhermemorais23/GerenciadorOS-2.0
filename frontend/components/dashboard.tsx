@@ -367,7 +367,7 @@ export default function Dashboard() {
         )}
       </section>
       <footer className="footer-note">
-        Gerenciador OS 2.0 <span>•</span> Números calculados a partir das OS da empresa
+        OSmart <span>•</span> Números calculados a partir das OS da empresa
       </footer>
     </>
   );

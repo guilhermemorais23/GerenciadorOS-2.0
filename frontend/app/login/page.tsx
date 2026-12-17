@@ -113,7 +113,7 @@ function LoginForm() {
       </button>
 
       <Link href="/conheca" className="login-about">
-        Conheça o Gerenciador OS 2.0
+        Conheça o OSmart
       </Link>
     </form>
   );

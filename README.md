@@ -1,4 +1,4 @@
-# Gerenciador OS 2.0
+# OSmart (Gerenciador OS 2.0)
 
 Sistema (SaaS) para empresas de serviço técnico organizarem **orçamentos, ordens de serviço (OS),
 agenda, equipe e recebimentos**. Várias empresas usam a mesma instalação, cada uma vendo só os

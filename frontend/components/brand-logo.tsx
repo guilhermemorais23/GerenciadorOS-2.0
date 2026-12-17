@@ -1,5 +1,5 @@
 /**
- * Logo do Gerenciador OS 2.0: engrenagem com chave inglesa e um arco azul, dentro de um
+ * Logo do OSmart: engrenagem com chave inglesa e um arco azul, dentro de um
  * quadrado arredondado com borda azul brilhante. Desenhada em SVG para ficar nítida em
  * qualquer tamanho (menu, menu recolhido e login).
  */
@@ -56,15 +56,15 @@ export function BrandMark({ size = 36 }: { size?: number }) {
   );
 }
 
-/** Ícone + nome "Gerenciador / OS 2.0". */
+/** Ícone + nome "OSmart / Gestão de serviços". */
 export function BrandLogo({ size = 36, showText = true }: { size?: number; showText?: boolean }) {
   return (
     <>
       <BrandMark size={size} />
       {showText && (
         <div className="brand-text">
-          <b>Gerenciador</b>
-          <span>OS 2.0</span>
+          <b>OSmart</b>
+          <span>Gestão de serviços</span>
         </div>
       )}
     </>

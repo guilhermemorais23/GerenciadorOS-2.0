@@ -104,8 +104,8 @@ export class Canvas {
       info: {
         Title: title,
         Subject: subject,
-        Producer: "Gerenciador OS",
-        Creator: "Gerenciador OS",
+        Producer: "OSmart",
+        Creator: "OSmart",
       },
     });
     for (const [name, data] of Object.entries(fonts())) this.doc.registerFont(name, data);

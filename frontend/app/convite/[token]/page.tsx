@@ -73,7 +73,7 @@ export default function AcceptInvitationPage() {
           {/* Primeira tela que o cliente vê: a mesma logo do sistema. */}
           <BrandMark size={40} />
           <div>
-            <b>Gerenciador OS</b>
+            <b>OSmart</b>
             <p className="text-xs text-slate-400">Ativação de acesso</p>
           </div>
         </div>

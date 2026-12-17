@@ -121,7 +121,7 @@ function footer(
 }
 
 function generatedLine(data: ReportData) {
-  return `${data.code} · Gerado por Gerenciador OS em ${data.generatedAt}`;
+  return `${data.code} · Gerado por OSmart em ${data.generatedAt}`;
 }
 
 /* ================================================================== 1. CLÁSSICO */
@@ -985,7 +985,7 @@ function minimal(c: Canvas, data: ReportData) {
   c.hline(X, PAGE_W - X, c.y);
 
   c.footers((cv, page, total) =>
-    footer(cv, page, total, `Gerado por Gerenciador OS em ${data.generatedAt}`, {
+    footer(cv, page, total, `Gerado por OSmart em ${data.generatedAt}`, {
       x: X,
       line: false,
       right: `${page} / ${total}`,
@@ -1234,7 +1234,7 @@ function compact(c: Canvas, data: ReportData) {
   c.y += boxH;
 
   c.footers((cv, page, total) =>
-    footer(cv, page, total, `Gerado por Gerenciador OS em ${data.generatedAt}`, {
+    footer(cv, page, total, `Gerado por OSmart em ${data.generatedAt}`, {
       x: X,
       line: true,
       right: total === 1 ? "Página única" : `Página ${page} de ${total}`,
@@ -1497,7 +1497,7 @@ function form(c: Canvas, data: ReportData) {
   verifyBox(c, data, X, W, { stroke: border, radius: 0, qr: 96, pad: 12 });
 
   c.footers((cv, page, total) =>
-    footer(cv, page, total, `${data.code} · Gerado por Gerenciador OS em ${data.generatedAt}`, {
+    footer(cv, page, total, `${data.code} · Gerado por OSmart em ${data.generatedAt}`, {
       x: X,
       line: false,
     }),

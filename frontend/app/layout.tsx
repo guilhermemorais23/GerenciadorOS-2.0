@@ -6,7 +6,7 @@ import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Gerenciador OS 2.0",
+  title: "OSmart",
   description: "Gestão de ordens de serviço para equipes de operação e campo.",
 };
 

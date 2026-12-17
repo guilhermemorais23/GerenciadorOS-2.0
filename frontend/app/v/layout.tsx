@@ -5,7 +5,7 @@ import type { Metadata } from "next";
  * (ver PUBLIC_ROUTES no AppShell) e não deve aparecer em buscadores.
  */
 export const metadata: Metadata = {
-  title: "Verificar documento · Gerenciador OS",
+  title: "Verificar documento · OSmart",
   description: "Confira se o relatório de OS que você recebeu é autêntico.",
   robots: { index: false, follow: false },
 };
